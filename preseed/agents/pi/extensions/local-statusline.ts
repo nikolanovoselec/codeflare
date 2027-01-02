@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { lstat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { recallActiveRepo } from "./active-repo-memory";
 
@@ -58,7 +59,17 @@ function sentinelRepoForDisplay(ctx: ExtensionContext): string | undefined {
   return insideSessionRoot ? value : undefined;
 }
 
-async function repositoryLabel(ctx: ExtensionContext, signal: AbortSignal): Promise<string | undefined> {
+// Reuse Git's own branch label, never parse a repository-supplied ref or
+// follow a linked worktree's gitdir pointer. The idle probe always asks Git.
+async function headStamp(repo: string): Promise<string | undefined> {
+  try {
+    const info = await lstat(join(repo, '.git', 'HEAD'), { bigint: true });
+    if (info.isFile()) return `${info.dev}:${info.ino}:${info.ctimeNs}:${info.mtimeNs}:${info.size}`;
+  } catch { /* Missing or nonstandard Git layout: use Git itself. */ }
+}
+
+async function repositoryLabel(session: StatusSession, force: boolean): Promise<string | undefined> {
+  const { context: ctx, controller: { signal } } = session;
   // The cwd git roots miss whenever the session cwd is a non-repo parent
   // workspace and work happens in a nested repo via `git -C` / `cd repo &&`.
   // Fall back to the repo codeflare-pi last resolved in this process, then the
@@ -67,10 +78,14 @@ async function repositoryLabel(ctx: ExtensionContext, signal: AbortSignal): Prom
   const repo = findGitRoot(ctx.sessionManager.getCwd()) ?? findGitRoot(ctx.cwd)
     ?? (remembered && existsSync(join(remembered, ".git")) ? remembered : undefined)
     ?? sentinelRepoForDisplay(ctx);
-  if (!repo) return undefined;
+  if (!repo) { session.branch = undefined; return undefined; }
 
+  const stamp = await headStamp(repo);
+  if (signal.aborted) return undefined;
+  if (!force && stamp && session.branch?.repo === repo && session.branch.stamp === stamp) return session.branch.label;
   const branch = await gitOutput(repo, ["branch", "--show-current"], signal);
   if (signal.aborted) return undefined;
+  session.branch = branch && stamp ? { repo, stamp, label: `${basename(repo)}:${branch}` } : undefined;
   const head = branch ?? await gitOutput(repo, ["rev-parse", "--short", "HEAD"], signal);
   return `${basename(repo)}:${head ?? "detached"}`;
 }
@@ -80,6 +95,8 @@ type StatusSession = {
   controller: AbortController;
   interval?: ReturnType<typeof setInterval>;
   label?: string;
+  branch?: { repo: string; stamp: string; label: string };
+  force?: boolean;
   checking: boolean;
   pending: boolean;
 };
@@ -105,7 +122,8 @@ export default function (pi: ExtensionAPI) {
     });
   }
 
-  async function refreshStatus(session: StatusSession): Promise<void> {
+  async function refreshStatus(session: StatusSession, force = false): Promise<void> {
+    session.force ||= force;
     if (session.checking) {
       session.pending = true;
       return;
@@ -115,8 +133,10 @@ export default function (pi: ExtensionAPI) {
       do {
         session.pending = false;
         let label: string | undefined;
+        const recheck = session.force;
+        session.force = false;
         try {
-          label = await repositoryLabel(session.context, session.controller.signal);
+          label = await repositoryLabel(session, recheck);
         } catch { /* Cosmetic metadata is optional. */ }
         if (current !== session) return;
         if (label !== session.label) {
@@ -150,7 +170,7 @@ export default function (pi: ExtensionAPI) {
     current = session;
     workflows.get(ctx.sessionManager)?.forEach((label, key) => ctx.ui.setStatus(key, label));
     void refreshStatus(session);
-    session.interval = setInterval(() => void refreshStatus(session), FALLBACK_INTERVAL_MS);
+    session.interval = setInterval(() => void refreshStatus(session, true), FALLBACK_INTERVAL_MS);
     session.interval.unref?.();
   });
   pi.on("session_shutdown", stop);

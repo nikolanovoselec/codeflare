@@ -1,23 +1,30 @@
-import { For, Show, createEffect, createMemo, createSignal, flush, onCleanup, type Component } from 'solid-js';
-import { mdiArrowRight, mdiAutoFix, mdiCheckCircleOutline, mdiChevronLeft, mdiChevronRight, mdiCogOutline, mdiLockOutline, mdiMagnify,
-  mdiPlus, mdiRefresh, mdiShieldCheckOutline, mdiShieldOutline, mdiTagOutline } from '@mdi/js';
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId, flush, onCleanup, untrack, type Component } from 'solid-js';
+import { mdiArrowRight, mdiCheckCircleOutline, mdiChevronLeft, mdiChevronRight, mdiCogOutline, mdiLockOutline, mdiMagnify,
+  mdiPlus, mdiRefresh, mdiShieldCheckOutline, mdiTagOutline } from '@mdi/js';
 import { ApiError } from '../api/fetch-helper';
-import { activateCatalogRelease, listPublishedReleases, type CatalogCard } from '../api/operator-management';
+import { activateCatalogRelease, listPublishedReleases, updateCatalogRelease, type CatalogCard } from '../api/operator-management';
+import OperatorUpdates, { CatalogAccess, PermissionChanges, UpdateSummary, type UpdateScope } from './OperatorUpdates';
 import { createRequest } from '../hooks/createRequest';
 import { formatOperatorTime } from '../lib/operator-time';
 import OperatorActivityPages from './OperatorActivityPages';
 import Icon from './Icon';
+import { OperatorMark } from './OperatorCardTitle';
 
-const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: boolean) => void; configure: (id: string) => void }> = props => {
+const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: boolean) => void; configure: (id: string) => void;
+  hasDraft: () => boolean; changed: () => void }> = props => {
+  const [updateScope, setUpdateScope] = createSignal<UpdateScope>();
+  const [draftWarning, setDraftWarning] = createSignal(false);
   const [query, setQuery] = createSignal('');
   const [search, setSearch] = createSignal('');
   const [cursor, setCursor] = createSignal<string | null>(null);
   const [previous, setPrevious] = createSignal<Array<string | null>>([]);
-  const [selected, setSelected] = createSignal<string | null>(props.initialRelease ?? null);
+  const [selected, setSelected] = createSignal<string | null>(untrack(() => props.initialRelease ?? null));
   const [updated, setUpdated] = createSignal<number>();
   const [pending, setPending] = createSignal(false);
   const [conflict, setConflict] = createSignal(false);
   const [reviewed, setReviewed] = createSignal(false);
+  const activationNotice = createUniqueId();
+  const changes = createUniqueId();
   let alive = true;
   let heading: HTMLHeadingElement | undefined;
   let input: HTMLInputElement | undefined;
@@ -25,7 +32,7 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
   let recoveryButton: HTMLButtonElement | undefined;
   let list: HTMLDivElement | undefined;
   createEffect(query, value => {
-    if (!value && !search()) return;
+    if (!value && !untrack(search)) return;
     const timer = setTimeout(() => { setPrevious([]); setCursor(null); setSearch(value.trim()); }, 220);
     return () => clearTimeout(timer);
   });
@@ -42,7 +49,7 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
   const detail = () => page()?.items.find(item => item.releaseId === selected());
   createEffect(() => !loading() && page(), data => {
     if (!data) return;
-    if (selected()) heading?.focus();
+    if (untrack(selected)) heading?.focus();
     else if (lastRelease) {
       const button = list?.querySelector<HTMLButtonElement>(`[data-release="${lastRelease}"]`);
       (button ?? input)?.focus(); lastRelease = null;
@@ -78,34 +85,49 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
     // Restore focus after a page or release button disappears, not while typing or switching tabs.
     if (state && document.activeElement === document.body) recoveryButton?.focus();
   });
+  const reviewUpdate = (scope: UpdateScope) => {
+    if (props.hasDraft()) { setDraftWarning(true); return; }
+    setDraftWarning(false); setUpdateScope(scope);
+  };
+  const closeUpdates = (reload: boolean) => {
+    const scope = updateScope();
+    setUpdateScope(undefined);
+    if (reload) { refresh(); queueMicrotask(() => input?.focus()); return; }
+    const selector = scope && 'item' in scope ? `[data-release="${scope.item.update?.releaseId}"]` : '[data-update-all]';
+    queueMicrotask(() => (list?.querySelector<HTMLButtonElement>(selector) ?? input)?.focus());
+  };
   const replacing = (item: CatalogCard) => !!item.installed && item.installed.releaseId !== item.releaseId;
   const activate = async (item: CatalogCard) => {
     if (pending() || conflict() || loading() || item !== detail()) return;
     const { installed, revision, publicationRevision, controlsRevision, operatorId } = item;
     if (installed && !replacing(item)) { props.configure(installed.id); return; }
     if (installed && !reviewed()) return;
+    if (item.update && props.hasDraft()) { setDraftWarning(true); return; }
     // Publish both guards before another same-turn click or dismissal can run.
     setPending(true); props.locked(true); flush();
     try {
-      const result = await activateCatalogRelease(item.releaseId, { operatorId, revision, publicationRevision, controlsRevision,
+      const result = item.update ? await updateCatalogRelease(item) : await activateCatalogRelease(item.releaseId, {
+        operatorId, revision, publicationRevision, controlsRevision,
         ...(installed && { replace: { id: installed.id, revision: installed.revision, reviewed: true as const } }) });
-      if (result.revision !== (installed?.revision ?? 0) + 1 || installed && result.id !== installed.id) throw new Error('Unconfirmed change');
+      if (result.enabled !== false || result.revision !== (installed?.revision ?? 0) + 1
+        || installed && result.id !== installed.id) throw new Error('Unconfirmed change');
       if (alive) props.configure(result.id);
     } catch { if (alive) setConflict(true); }
     finally { if (alive) { props.locked(false); setPending(false); } }
   };
-  return <>
+  return <Show when={updateScope()} fallback={<>
+    <Show when={draftWarning()}><p role="alert">Save or discard your changes in My Operators before updating.</p></Show>
     <Show when={!selected()}><label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" />
-      <input ref={input} type="search" maxlength="256" aria-label="Search Catalog" placeholder="Search catalog…" value={query()}
+      <input ref={input} type="search" maxlength="256" aria-label="Search Catalog" placeholder="Search Catalog…" value={query()}
         onInput={event => setQuery(event.currentTarget.value)} /></label></Show>
     <Show when={selected() && (!recovery() || failed())}><button type="button" class="operator-back-action" disabled={pending()} onClick={back}>
       <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />Catalog</button></Show>
     <div ref={list} class="operator-dropdown-body operator-catalog">
-      <Show when={!loading() && query().trim() === search()} fallback={<p role="status">Loading Catalog…</p>}>
+      <Show when={!loading() && query().trim() === search()} fallback={<p class="operator-activity-state" role="status">Loading Catalog…</p>}>
         <Show when={recovery()}>{state =>
-          <div class="operator-catalog-recovery">
+          <div class="operator-activity-state operator-catalog-recovery" role="alert">
             <Icon path={mdiTagOutline} class="operator-catalog-mark" size={21} aria-hidden="true" />
-            <div role="alert"><strong>{state().message}</strong>
+            <div><strong>{state().message}</strong>
               <Show when={state().hint}>{hint => <p>{hint()}</p>}</Show>
             </div>
             <button ref={recoveryButton} type="button" onClick={() => state().action()}>
@@ -115,55 +137,70 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
         </Show>
         <Show when={!recovery()}>
           <Show when={detail()} fallback={<>
-            <div class="operator-dropdown-heading"><span class="operator-catalog-trust"><Icon path={mdiShieldCheckOutline} size={16} aria-hidden="true" />Approved by your administrator</span>
-              <small>{page()?.total} {page()?.total === 1 ? 'release' : 'releases'}</small></div>
-            <Show when={!page()?.items.length}><p role="status">{search() ? 'No matching releases.' : 'No releases available.'}</p></Show>
-            <For each={page()?.items}>{item =>
-              <button type="button" class="operator-catalog-card" aria-label={`Review ${item.name} ${item.version}`} data-release={item.releaseId}
-                onClick={() => { setSelected(item.releaseId); setReviewed(false); setConflict(false); }}>
-                <Icon path={mdiTagOutline} size={18} class="operator-catalog-mark" aria-hidden="true" />
-                <span><strong>{item.name}</strong> <small>{item.version}</small>
-                  <span class="operator-catalog-purpose">{item.description}</span>
-                  <span class="operator-catalog-badges"><For each={item.permissions}>{permission => <small>{permission}</small>}</For>
-                    <Show when={item.installed?.releaseId === item.releaseId}><small>Your copy</small></Show></span>
-                </span><Icon path={mdiChevronRight} size={16} aria-hidden="true" />
-              </button>}
-            </For>
+            <Show when={page()?.updateCount}>{count => <UpdateSummary count={count()} review={() => reviewUpdate({ count: count() })} />}</Show>
+            <Show when={page()?.items.length} fallback={<p class="operator-activity-state" role="status">{search() ? 'No matching releases.' : 'No releases available.'}</p>}>
+              <div class="operator-dropdown-heading"><span class="operator-catalog-trust"><Icon path={mdiShieldCheckOutline} size={16} aria-hidden="true" />Approved by your administrator</span>
+                <small>{page()?.total} {page()?.total === 1 ? 'release' : 'releases'}</small></div>
+            </Show>
+            <For each={page()?.items}>{item => {
+              const description = createUniqueId();
+              const local = item.repositoryUrl === 'https://local-build.invalid/';
+              return <button type="button" class="operator-catalog-card" data-update={item.update ? 'true' : undefined} aria-label={`Review ${item.name} ${item.version}${item.update ? ' · Update Available' : ''}`}
+                aria-describedby={`${description}-purpose ${description}-access`} data-release={item.releaseId}
+                onClick={() => {
+                  if (item.update) { reviewUpdate({ item }); return; }
+                  setSelected(item.releaseId); setReviewed(false); setConflict(false);
+                }}>
+                <span class="operator-card-title">
+                  <OperatorMark kind={local ? 'local' : item.update ? 'dispatcher' : 'release'} />
+                  <span><strong>{item.name}</strong><small>{item.version} · {local ? 'Local build' : 'GitHub release'}</small></span>
+                </span>
+                <span id={`${description}-purpose`} class="operator-catalog-purpose">{item.description}</span>
+                <span class="operator-release-row">
+                  <span id={`${description}-access`} class="operator-catalog-badges">
+                    <Show when={item.update}>
+                      <small class="operator-update-badge">Update Available</small>
+                      <Show when={item.installed}>{copy => <small>You have {copy().version}</small>}</Show>
+                    </Show>
+                    <For each={item.permissions}>{permission => <small>{permission}</small>}</For>
+                    <Show when={item.installed?.releaseId === item.releaseId}><small>Your Catalog copy</small></Show>
+                  </span>
+                  <span class="operator-release-action">
+                    <Show when={item.update} fallback={<>View release<Icon path={mdiChevronRight} size={16} aria-hidden="true" /></>}>
+                      <Icon path={mdiArrowRight} size={16} aria-hidden="true" />Review update
+                    </Show>
+                  </span>
+                </span>
+              </button>;
+            }}</For>
             <OperatorActivityPages label="Catalog pages" hasNewer={previous().length > 0} hasNext={!!page()?.cursor}
               onNewer={() => { setCursor(previous()[previous().length - 1] ?? null); setPrevious(values => values.slice(0, -1)); }}
               onNext={() => { setPrevious(values => [...values, cursor()]); setCursor(page()!.cursor); }} />
           </>}>
             {item => <>
-              <div class="operator-catalog-title"><Icon path={mdiTagOutline} class="operator-catalog-mark" size={21} aria-hidden="true" />
+              <div class="operator-catalog-title"><OperatorMark kind={item().repositoryUrl === 'https://local-build.invalid/' ? 'local' : 'release'} />
                 <div><h3 ref={heading} tabindex="-1">{item().name}</h3><small>{item().repositoryUrl === 'https://local-build.invalid/'
                   ? 'Local build · Publisher not verified' : item().repositoryUrl.replace('https://github.com/', '')}</small></div>
                 <span>{item().version}</span></div>
               <p>{item().description}</p>
-              <h4>Source and access</h4>
-              <dl class="operator-catalog-access">
-                <dt><Icon path={mdiShieldCheckOutline} size={16} aria-hidden="true" />{item().repositoryUrl === 'https://local-build.invalid/' ? 'Local build' : 'GitHub release'}</dt><dd class="operator-catalog-allowed">Admin approved</dd>
-                <dt><Icon path={mdiShieldOutline} size={16} aria-hidden="true" />Actions</dt><dd>{item().permissions.join(' · ') || 'None'}</dd>
-                <dt><Icon path={mdiArrowRight} size={16} aria-hidden="true" />Allowed destinations</dt><dd>{item().destinations.join(', ') || 'None'}</dd>
-                <Show when={item().permissions.includes('Inference')}><dt><Icon path={mdiAutoFix} size={16} aria-hidden="true" />Inference</dt><dd>Your default model</dd></Show>
-                <dt><Icon path={mdiCogOutline} size={16} aria-hidden="true" />Setup</dt><dd>{item().setup.length ? `${item().setup.join(', ')} required` : 'No settings required'}</dd>
-                <dt>Operation limit</dt><dd>{item().limits.operationLimit} per run</dd>
-                <Show when={item().destinations.length}><dt>Response limit</dt><dd>{item().limits.sourceResponseBytes.toLocaleString()} bytes</dd></Show>
-                <Show when={item().limits.inferenceRequestBytes}>{bytes => <><dt>Inference request</dt><dd>{bytes().toLocaleString()} bytes</dd></>}</Show>
-                <dt>Scheduling</dt><dd>{item().limits.automatic ? 'Optional, off by default' : 'Manual only'}</dd>
-              </dl>
-              <p class="operator-catalog-trust operator-catalog-allowed"><Icon path={mdiCheckCircleOutline} size={16} aria-hidden="true" />Allowed by your organization</p>
-              <Show when={replacing(item())} fallback={<p class="operator-catalog-note"><Icon path={mdiLockOutline} size={16} aria-hidden="true" />
-                {item().installed ? 'Your copy is installed. Configure it in My Operators.' : 'Activation creates your own disabled copy. Review the settings before enabling it.'}</p>}>
+              <section class="operator-release-facts" aria-label="Source and access">
+                <h4>Source and access</h4>
+                <p class="operator-catalog-trust operator-catalog-allowed"><Icon path={mdiCheckCircleOutline} size={16} aria-hidden="true" />Allowed by your organization</p>
+                <CatalogAccess item={item()} />
+              </section>
+              <Show when={replacing(item())} fallback={<p id={activationNotice} class="operator-catalog-note"><Icon path={mdiLockOutline} size={16} aria-hidden="true" />
+                {item().installed ? 'Your Catalog copy is installed. Configure it in My Operators.' : 'Activation creates a disabled Catalog copy. Review its settings before enabling it.'}</p>}>
                 <div class="operator-catalog-note"><div>
-                  <strong>{item().installed!.version} → {item().version}</strong>
-                  <p>Added: {item().permissions.filter(value => !item().installed!.permissions.includes(value)).join(', ') || 'None'}</p>
-                  <p>Removed: {item().installed!.permissions.filter(value => !item().permissions.includes(value)).join(', ') || 'None'}</p>
-                  <p>Your settings stay with your copy. Review them before enabling this version. Any schedule will need new consent.</p>
-                  <label><input type="checkbox" checked={reviewed()} disabled={pending() || conflict()}
+                  <div id={changes} class="operator-permission-changes">
+                    <strong>{item().installed!.version} → {item().version}</strong>
+                    <PermissionChanges item={item()} />
+                  </div>
+                  <p id={activationNotice}>Only your Catalog copy changes. Review its saved settings before enabling this version. Any schedule will need new consent.</p>
+                  <label><input type="checkbox" aria-describedby={changes} checked={reviewed()} disabled={pending() || conflict()}
                     onChange={event => setReviewed(event.currentTarget.checked)} /> I reviewed the changes</label>
                 </div></div>
               </Show>
-              <Show when={conflict()}><p role="alert">Change not confirmed. Refresh the Catalog before trying again.</p></Show>
+              <Show when={conflict()}><p class="operator-activity-state" role="alert">Change not confirmed. Refresh the Catalog before trying again.</p></Show>
             </>}
           </Show>
         </Show>
@@ -175,12 +212,15 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
         <button type="button" aria-label="Refresh Catalog" disabled={pending() || loading()} onClick={refresh}>
           <Icon path={mdiRefresh} size={16} aria-hidden="true" /> Refresh</button>
       </Show>
-      <Show when={!loading() && detail()}>{item => <button type="button" class="operator-primary-action"
+      <Show when={!loading() && detail()}>{item => <button type="button" class="operator-primary-action" aria-describedby={activationNotice}
         disabled={pending() || conflict() || (replacing(item()) && !reviewed())} onClick={() => void activate(item())}>
         <Icon path={item().installed ? mdiCogOutline : mdiPlus} size={16} aria-hidden="true" />
         {item().installed ? replacing(item()) ? `Switch to ${item().version}` : 'Configure' : 'Activate'}
       </button>}</Show>
     </div></Show>
-  </>;
+  </>}>
+    {scope => <OperatorUpdates scope={scope()} source="Catalog" locked={props.locked} configure={props.configure}
+      changed={props.changed} close={closeUpdates} />}
+  </Show>;
 };
 export default OperatorCatalog;

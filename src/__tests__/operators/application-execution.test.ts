@@ -831,6 +831,8 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
         const page = await registry.listOwnedActivityPage(admission.ownerKey, null);
         expect(page.items).toMatchObject([{ activityId: f.activityId, executionStatus: 'cancel-requested',
           cleanupStatus: fault === 'cancel during dispatch' ? 'stopped' : 'stopping' }]);
+        if (fault === 'cancel during dispatch') expect(page.items[0]).toMatchObject({ cleanupEvidence: 'assessment-aborted' });
+        else expect(page.items[0]).not.toHaveProperty('cleanupEvidence');
         expect(stops).toEqual([reads[0]]);
       }
       if (fault === 'changed input') {
@@ -888,6 +890,10 @@ describe('application-only Dispatcher collection', () => {
       const wrote = fault === 'private invalid result after write';
       expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: wrote ? 'unknown' : 'failed', result: null });
       expect(await f.activity.agentTestRepairable(f.state.ownerKey, f.receipt.installationId)).toBe(!wrote);
+      if (!wrote) expect(await f.activity.getDispatcherDiagnosticsV2(f.state.ownerKey, { view: 'summary' })).toMatchObject({
+        status: 200, value: { capture: 'disabled', diagnosis: { collection: 'unconfirmed', firstFailure: {
+          code: 'response-unusable', step: { name: 'collection', durationMs: expect.any(Number) } } } },
+      });
       expect(await f.activity.getDispatcherDiagnostics(f.state.ownerKey)).toMatchObject({
         parent: { journal: { count: wrote ? 1 : 0, unresolved: 0 } } });
       expect(f.unsafe).toEqual([]);
@@ -905,7 +911,8 @@ describe('application-only Dispatcher collection', () => {
       const { result, checkpoint, received, settlement, original } = await applicationReport(f, rows, failedOrdinal);
       expect(received).toMatchObject([{ checkpoint: { cursor: 'awaiting report' }, settlement }]);
       expect(JSON.stringify(received)).not.toMatch(/private-instance|private-request|submissionId|finish-token|original-assertion|@example/);
-      const expected = { executionStatus: 'completed', collectionStatus: 'consumed', attention: failedOrdinal !== null };
+      const expected = { executionStatus: 'completed', collectionStatus: 'consumed', attention: failedOrdinal !== null,
+        cleanupStatus: 'unknown', cleanupEvidence: 'shared-flue-no-release-ack' };
       const summary = await f.registry.getOwnedActivity(f.state.ownerKey, f.activityId);
       expect(summary).toMatchObject(expected);
       expect(summary).not.toHaveProperty('resultSummary');

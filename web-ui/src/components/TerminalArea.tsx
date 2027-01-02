@@ -188,18 +188,6 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
 
   return (
     <main class="layout-main">
-      {/* Error display */}
-      <Show when={props.error}>
-        <div class="layout-error">
-          <span>{props.error}</span>
-          <button type="button" onClick={props.onDismissError}>
-            Dismiss
-          </button>
-        </div>
-      </Show>
-
-      <Show when={showNativeTerminal()}>{props.piWebTerminalStatus}</Show>
-
       {/* Terminal tabs - show when active session is running/initializing */}
       <Show when={showNativeTerminal() && activeTerminalSession() && !isMultiViewWorkspace() && !isHerdrSession()}>
         <TerminalTabs sessionId={activeTerminalSession()!.id} inert={props.switchShadeVisible} />
@@ -399,6 +387,17 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
           enterpriseMode={props.enterpriseMode}
         />
       </Show>
+      {/* Error display */}
+      <Show when={props.error}>
+        <div class="layout-error">
+          <span>{props.error}</span>
+          <button type="button" onClick={props.onDismissError}>
+            Dismiss
+          </button>
+        </div>
+      </Show>
+
+      <Show when={showNativeTerminal()}>{props.piWebTerminalStatus}</Show>
     </main>
   );
 };

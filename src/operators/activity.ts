@@ -16,7 +16,7 @@ import { receiptCorrelation } from './dispatcher-public-diagnostics';
 import { measuredStep, piToolHandoff, toolCallDigest, type StepObserver } from './dispatcher-diagnosis';
 import { projectDispatcherOperationEvidence } from './dispatcher-runtime-diagnostics';
 import { discoverDispatcherOwnerProfile, type ConfiguredDispatcherInference } from './dispatcher-owner-inference';
-import { captureError, hashDiagnostic, recordActivityRpcCheckpoint, hostSource,
+import { captureError, childResponseFailure, hashDiagnostic, recordActivityRpcCheckpoint, hostSource, sourceFailureSchema, type ChildFailure, type SourceFailure,
   type JournalFailure, type Boundary, type ReasonCode, type Correlation, type DiagnosticBinding, type ErrorMetadata, type DiagnosticPreparation } from './dispatcher-diagnostics-wire';
 import { appendDiagnostic, initializeDiagnostics,
   type FailureObservation, type FenceReason, type EventObservation, type DiagnosticCapsule } from './dispatcher-diagnostics-store';
@@ -35,11 +35,14 @@ import { currentModel, generateModel, modelTranscript, type ModelInput } from '.
 import { modelEventResponse } from './dispatcher-model-stream';
 import type { DispatcherFunctionalFailure, SdkServiceFailure } from './dispatcher-diagnostics-wire';
 import { DEFAULT_SOURCE_RESPONSE_BYTES, sourceResponseBytes } from './dispatcher-source-limits';
-import { DispatcherRefusal, dispatcherRefusal, dispatcherRefusalBody, type DispatcherRefusalReason } from './dispatcher-refusal';
+import { DispatcherRefusal, dispatcherRefusal, dispatcherRefusalBody, dispatcherRefusalReasons, type DispatcherRefusalReason } from './dispatcher-refusal';
 import { submissionAttemptLimit } from './dispatcher-submission-limits';
 import { inferenceRequestBytes } from './dispatcher-inference-limits';
 import { dispatcherCapacities } from './dispatcher-capacity-limits';
 import { DEFAULT_DISPATCHER_OPERATION_LIMIT, dispatcherOperationLimit } from './dispatcher-operation-limits';
+import { prepareDispatcherStorage } from './dispatcher-storage';
+import { catalogReviewRequest } from './catalog-review';
+import { loadDispatcherRoutes } from '../lib/operator-identity';
 import { DispatcherAuthorityUnavailable, authorizeDispatcherDestination, authorizeDispatcherPlan, createDispatcherOperation, parseDispatcherOperation, prepareDispatcherPortal,
   readDispatcherBody, dispatcherGithubApiOrigin, dispatcherWireRules, parseRetainedDispatcherSource,
   type DispatcherBodyOverflowObservation } from './operator-runtime-capability';
@@ -112,6 +115,8 @@ interface DispatcherLease {
   terminalAt?: number;
   aborted?: true;
   fencedSettlement?: FencedSettlement;
+  /** Exact receipt whose last status observation was interrupted, not a failed delivery. */
+  statusReadGap?: string | null;
   configuredSelection?: ConfiguredDispatcherInference;
   functionalFailure?: DispatcherFunctionalFailure;
   lastHandoff?: NonNullable<DispatcherFunctionalFailure['previousSuccess']>;
@@ -189,6 +194,27 @@ async function* executionPages(tx: Pick<DurableObjectTransaction, 'list'>, activ
 }
 
 type ScopedDispatcherStep = DispatcherStep & { call?: string; toolCallDigest?: string };
+type ToolReads = { operations: DiagnosticCapsule['affectedOperations']; omitted: number | null };
+type ActiveTool = { step: DispatcherStep; confirmed?: Correlation; replayed?: boolean;
+  refusal?: DispatcherFunctionalFailure; reads?: ToolReads };
+/** Track only the operations this live grant actually reached. A replay of an
+ * omitted operation may overlap another hit; never guess its distinct count. */
+function observeToolRead(reads: ToolReads, id: string, cached: boolean) {
+  const operationDigest = hashDiagnostic(id);
+  const existing = reads.operations.find(row => row.operationDigest === operationDigest);
+  if (existing) return existing;
+  if (reads.operations.length >= 8) {
+    if (reads.omitted !== null) reads.omitted = cached && reads.omitted > 0 ? null : reads.omitted + 1;
+    return;
+  }
+  const read: ToolReads['operations'][number] = { operationDigest, effect: 'read', status: 'unknown' };
+  reads.operations.push(read);
+  return read;
+}
+/** Already retained at the application-plan boundary; the outer catch only fences. */
+class ApplicationResponseError extends Error {
+  constructor(message: string, readonly transportStatus: number) { super(message); }
+}
 // The lifetime of one child invocation is not the logical identity of a retried Pi task.
 function sameOperationStep(left?: ScopedDispatcherStep, right?: ScopedDispatcherStep) {
   return !left || !right ? left === right : authorizeDispatcherStep(left, right, 'read');
@@ -198,6 +224,7 @@ interface DispatcherOperationRecord {
   request?: { method: 'GET' | 'POST' | 'PUT'; url: string };
   step?: ScopedDispatcherStep;
   publisher?: true;
+  cause?: SourceFailure;
   consumed?: Pick<Correlation, 'deliveryDigest' | 'rootDigest' | 'submissionDigest'>;
   model?: { assessmentId: string; delivery: string; profileDigest: string; turn: number };
   /** Claimed atomically by the final transport immediately before external I/O. */
@@ -446,7 +473,7 @@ async function reserveDispatcherOperation(tx: DispatcherJournalTx, lease: Dispat
             logicalOrdinal: prior.ordinal, responseDigest: prior.responseDigest };
           await tx.put(DISPATCHER_LEASE, { ...lease, lastHandoff: { boundary: 'effect', correlation, replayed: true } });
         }
-        return { kind: 'completed', response, responseDigest: prior.responseDigest, ...existing } as const;
+        return { kind: 'completed', response, responseDigest: prior.responseDigest, cause: prior.cause, ...existing } as const;
       }
       await putDispatcherEntry(tx, journal, id, prior, { ...prior, phase: 'unknown' });
     }
@@ -785,6 +812,12 @@ export class OperatorActivity extends Agent {
     const observation: EventObservation = { timestamp: Date.now(), boundary, outcome, code, owner,
       evidence: 'observed', origin: metadata || step ? capturedErrorOrigin : 'state-transition', source: hostSource(boundary),
       correlation, ...(step ? { step } : {}), ...(metadata ? { error: metadata } : {}), ...(preparation ? { preparation } : {}) };
+    this.#retainDiagnostic(generation, observation, affectedOperations, terminalGeneration);
+  }
+
+  #retainDiagnostic(generation: number, observation: EventObservation,
+    affectedOperations?: DiagnosticCapsule['affectedOperations'], terminalGeneration?: number, affectedOperationsOmitted: number | null = null): void {
+    const { preparation, correlation } = observation;
     this.#enqueueDiagnostic(async () => {
       await this.ctx.storage.transaction(async tx => {
         const state = await tx.get<AdmissionState>('admission');
@@ -793,8 +826,8 @@ export class OperatorActivity extends Agent {
         if (!state || !binding || binding.generation !== generation || state.diagnosticsVersion !== 1
           || !executionLoggingEnabled(state.receipt)) return;
         let affected = affectedOperations;
-        let omitted: number | null = observation.error?.journal
-          ? Math.max(0, observation.error.journal.unresolved - (affected?.length ?? 0)) : null;
+        let omitted = observation.error?.journal
+          ? Math.max(0, observation.error.journal.unresolved - (affected?.length ?? 0)) : affectedOperationsOmitted;
         if (terminalGeneration !== undefined && !affected) {
           affected = [];
           const prefix = `dispatcher:operation:${generation}:`;
@@ -807,7 +840,7 @@ export class OperatorActivity extends Agent {
               status: 'unknown' });
           }
           const journal = await tx.get<DispatcherJournal>(DISPATCHER_JOURNAL);
-          if (journal?.generation === generation && Number.isSafeInteger(journal.unresolved) && journal.unresolved >= affected.length) {
+          if (journalValid(journal, generation) && journal.unresolved >= affected.length) {
             omitted = journal.unresolved - affected.length;
           }
         }
@@ -2432,6 +2465,18 @@ export class OperatorActivity extends Agent {
     return { record, live };
   }
 
+  // A transient read error neither changes the receipt nor schedules another
+  // submission. Clear the gap only for an observation of that exact receipt.
+  async #statusReadGap(lease: DispatcherLease, gap?: string) {
+    if (lease.statusReadGap === gap || !gap && !lease.statusReadGap) return;
+    await this.ctx.storage.transaction(async tx => {
+      const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
+      if (live?.generation !== lease.generation || live.status !== 'running' || !lease.receipt
+        || !sameApplicationValue(live.receipt, lease.receipt) || live.statusReadGap !== lease.statusReadGap) return;
+      await tx.put(DISPATCHER_LEASE, { ...live, statusReadGap: gap ?? null });
+    }).catch(() => undefined); // Observation loss cannot replace the original outcome.
+  }
+
   async #advanceApplication(expected?: number) {
     const initial = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
     if (!initial || initial.hosting !== 'application' || initial.status !== 'running'
@@ -2467,8 +2512,6 @@ export class OperatorActivity extends Agent {
           if (!next) return; // A still-unknown write retains the existing wake and original deadline.
           lease = next;
           if (lease.status === 'settled') {
-            this.#observeSteps(generation, 'continuation', assessmentScope(lease))({ name: 'collection' },
-              lease.application.completed ? 'completed' : 'failed');
             await this.publishBrowserSummary();
             return;
           }
@@ -2527,10 +2570,14 @@ export class OperatorActivity extends Agent {
         try { reply = await readAssessment(assessment, receipt, wait()); }
         catch (error) {
           if (assessmentRefused(error)) throw error;
+          await this.#statusReadGap(lease, correlation.submissionDigest);
           this.#recordDiagnostic(generation, 'settlement', 'unknown', 'continuation-not-ready', error, correlation);
           return; // Losing a read never sends another message.
         }
-        if (reply === null) return; // Pending: release this invocation, retaining the receipt and scheduled wake.
+        if (reply === null) {
+          await this.#statusReadGap(lease);
+          return; // Pending: retain the receipt and scheduled wake.
+        }
         // A confirmed interruption is not an accounted failed row. Preserve its
         // reason through the fence without allowing collection or another send.
         if (reply.requestId === receipt.requestId && reply.submissionId === receipt.submissionId
@@ -2558,7 +2605,7 @@ export class OperatorActivity extends Agent {
             // delivery; its proof is unavailable until that decision commits.
             noExternalWrites: true });
           await tx.put(key, proof);
-          const next: DispatcherLease = { ...live, assessment: undefined,
+          const next: DispatcherLease = { ...live, assessment: undefined, statusReadGap: undefined,
             ...(outcome.status === 'failed' && !live.functionalFailure ? { functionalFailure: { generation,
               boundary: 'settlement', code: 'settlement-failed', reason: outcome.reason, correlation,
               previousSuccess: live.lastHandoff } } : {}),
@@ -2577,7 +2624,8 @@ export class OperatorActivity extends Agent {
       const fenced = await this.fenceDrive('unknown', generation, false, { boundary: journal ? 'settlement' : boundary, code: journal ? 'journal-unaccounted'
         : boundary === 'submission' ? 'submission-failed' : boundary === 'settlement' ? 'settlement-failed'
           : boundary === 'continuation' ? 'continuation-not-ready' : 'authority-denied',
-        correlation: operationScope(lease), error: { ...captureError(error), ...(journal ? { publicCode: 'journal-unaccounted' as const, journal } : {}) }
+        correlation: operationScope(lease), error: error instanceof ApplicationResponseError ? undefined
+          : { ...captureError(error), ...(journal ? { publicCode: 'journal-unaccounted' as const, journal } : {}) }
       }, false, observed);
       if (fenced.ok) await this.publishBrowserSummary();
     } finally {
@@ -2651,20 +2699,26 @@ export class OperatorActivity extends Agent {
     this.#recordDiagnostic(generation, 'delivery', 'accepted', 'none', undefined, correlation);
     const reportPlan = logging ? this.#observeSteps(generation, 'continuation', correlation) : undefined;
     let failedPlan: EventObservation['step'];
+    let childFailure: ChildFailure | undefined;
     const observe: StepObserver = (step, outcome) => {
       if (outcome === 'failed') failedPlan = step;
-      reportPlan?.(step, outcome);
+      if (outcome !== 'failed' || !childFailure) reportPlan?.(step, outcome);
     };
-    let readbackStatus: 409 | undefined;
     const refused = async (error: unknown): Promise<never> => {
+      const metadata = captureError(error);
+      const report = childFailure;
+      const timestamp = Date.now();
       await this.#assessmentFailure(granted, { generation, boundary: 'continuation', code: 'continuation-not-ready',
-        correlation, step: failedPlan, transportStatus: readbackStatus ?? captureError(error).transportStatus });
+        correlation, step: failedPlan, childFailure: report, transportStatus: report?.status ?? metadata.transportStatus });
+      if (logging && report) this.#retainDiagnostic(generation, { timestamp, owner: 'host', boundary: 'continuation',
+        outcome: 'failed', code: 'continuation-not-ready', evidence: 'observed', origin: 'catching', source: hostSource('continuation'),
+        correlation, step: failedPlan, childFailure: report, error: { ...metadata, transportStatus: report.status } });
       throw error;
     };
     const revoke = (readback: boolean) => this.ctx.storage.transaction(async tx => {
       const { live, record } = await this.#applicationFence(tx, granted);
       if (readback) {
-        if (!(await loadDispatcherJournal(tx, generation)).unresolved) throw new Error('Unbound readback');
+        if (!(await loadDispatcherJournal(tx, generation)).unresolved) throw new ApplicationResponseError('Unbound readback', 409);
         await this.#accountApplication(tx, live, record, replies, true);
       }
       const current = { ...live, applicationCall: undefined };
@@ -2673,24 +2727,24 @@ export class OperatorActivity extends Agent {
     });
     const wire = await measuredStep(observe, 'application-plan', async () => {
       const body = await this.#boundedDispatcher(lease, async () => {
+        const started = Date.now();
         const response = await invokeDispatcherChild(loader!, bundle, capability, { kind: app.settlement ? 'settled' : 'prepare',
           initialData, checkpoint, ...(app.settlement ? { settlement: app.settlement, evidence } : {}) });
+        if (!response.ok) childFailure = childResponseFailure(response, started);
         if (response.status === 409) {
           void response.body?.cancel().catch(() => undefined);
           return null;
         }
         if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
           void response.body?.cancel().catch(() => undefined);
+          if (childFailure) throw new ApplicationResponseError('Application decision unavailable', response.status);
           throw Object.assign(new Error('Application decision unavailable'), { transportStatus: response.status });
         }
         return readDispatcherBody(response, AbortSignal.timeout(Math.max(1, lease.expiresAt - Date.now())), capacity.assessmentBytes + 64 * 1024);
       });
       // A child 409 is a refusal unless the journal proves this delivery owns
       // the uncertain write. Preserve any journal failure as well as the status.
-      if (body === null) {
-        readbackStatus = 409;
-        await revoke(true);
-      }
+      if (body === null) await revoke(true);
       return body;
     }).catch(refused);
     if (wire === null) return undefined;
@@ -2701,12 +2755,11 @@ export class OperatorActivity extends Agent {
       if (decision.tools.length + 1 > capacity.inferenceToolLimit) throw new Error('Too many assessment tools');
       configuredSelection = await this.#resolveApplicationProfile(revoked, plan);
     }
-    const invalidResult = decision.kind === 'complete' && !matchesDispatcherData(manifest.outputSchema!, decision.result);
-    const { delegatedTest } = await this.#currentApplication(revoked).catch(async error => {
-      await this.#assessmentFailure(revoked, { generation, boundary: 'admission', code: 'authority-denied', correlation });
-      throw error;
-    });
-    return this.ctx.storage.transaction(async tx => {
+    // Only a parsed terminal decision starts collection: validate, reauthorize, account and commit.
+    const collectionStart = decision.kind === 'complete' ? Date.now() : undefined;
+    const collectionStep = collectionStart === undefined ? undefined
+      : () => ({ name: 'collection' as const, durationMs: Math.max(0, Date.now() - collectionStart) });
+    const commit = (invalidResult: boolean, delegatedTest: boolean) => this.ctx.storage.transaction(async tx => {
       const { live, record } = await this.#applicationFence(tx, revoked);
       const accounting = await this.#accountApplication(tx, live, record, decision.kind === 'complete' ? {} : replies);
       if (app.settlement && live.receipt && !accounting.noExternalWrites) {
@@ -2724,7 +2777,7 @@ export class OperatorActivity extends Agent {
           throw new Error('Invalid Dispatcher result');
         }
         const failed: DispatcherLease = { ...live, status: 'settled', terminalAt: Date.now(), functionalFailure: {
-          generation, boundary: 'continuation', code: 'response-unusable', step: { name: 'collection' },
+          generation, boundary: 'continuation', code: 'response-unusable', step: collectionStep?.(),
           correlation, previousSuccess: live.lastHandoff } };
         await tx.put(DISPATCHER_LEASE, failed);
         await tx.put<AdmissionState>('admission', { ...record, updatedAt: Date.now(),
@@ -2750,6 +2803,22 @@ export class OperatorActivity extends Agent {
       await tx.put(DISPATCHER_LEASE, next);
       return next;
     });
+    let collected = false;
+    try {
+      const invalidResult = decision.kind === 'complete' && !matchesDispatcherData(manifest.outputSchema!, decision.result);
+      const { delegatedTest } = await this.#currentApplication(revoked).catch(async error => {
+        await this.#assessmentFailure(revoked, { generation, boundary: 'admission', code: 'authority-denied', correlation });
+        throw error;
+      });
+      const next = await commit(invalidResult, delegatedTest);
+      collected = next.application.completed === true;
+      return next;
+    } finally {
+      if (collectionStep && reportPlan) {
+        try { reportPlan(collectionStep(), collected ? 'completed' : 'failed'); }
+        catch { /* Optional timing cannot change the commit or mask its refusal. */ }
+      }
+    }
   }
 
   async #accountApplication(tx: DurableObjectTransaction, lease: DispatcherLease, state: AdmissionState,
@@ -2792,17 +2861,20 @@ export class OperatorActivity extends Agent {
 
   /** Derive state scope from the current private application invocation. A tool
    * cannot acquire coordination authority by knowing a key or a previous receipt. */
-  async #applicationState(generation: number, request: Request, step: ScopedDispatcherStep, execution: boolean,
+  async #applicationState(generation: number, request: Request, step: ScopedDispatcherStep, path: string,
     trace?: InferenceDiagnosticContext): Promise<Response> {
+    const execution = path === '/v1/dispatcher/execution';
+    const review = path === '/v1/dispatcher/catalog-review';
     const noStore = { 'cache-control': 'no-store' };
-    const current = async () => {
+    const current = async (write = false) => {
       const plan = await this.#readRuntimePlan();
       if (!plan || !isManagementReceipt(plan.receipt)) throw new Error('Application plan unavailable');
-      const authorization = await authorizeDispatcherPlan(plan, this.#appEnv);
+      const authorization = await authorizeDispatcherPlan(plan, this.#appEnv, review ? 'catalog-review' : undefined);
       const lease = await this.ctx.storage.transaction(async tx => {
         const record = await tx.get<AdmissionState>('admission');
         const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-        if (request.signal.aborted || !this.#operationMatches(record, live, generation, step, 'state')) {
+        if (request.signal.aborted || !this.#operationMatches(record, live, generation, step, write ? 'write' : 'state')
+          || write && (await loadDispatcherJournal(tx, generation)).unresolved) {
           throw new Error('Application state authority expired');
         }
         return live!;
@@ -2813,8 +2885,8 @@ export class OperatorActivity extends Agent {
     if (!isManagementReceipt(plan.receipt)) return dispatcherRefusal('execution-inactive');
     const { installation, operator, release, controlsRevision } = plan.receipt.selection;
     if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') return dispatcherRefusal('request-invalid');
-    const value: unknown = JSON.parse(await readDispatcherBody(request, request.signal, 1024 * 1024));
-    if (trace) emitRaw(trace, 'dispatcher-application-request', () => ({ path: new URL(request.url).pathname, body: value }));
+    const value: unknown = JSON.parse(await readDispatcherBody(request, request.signal, review ? 16 * 1024 : 1024 * 1024));
+    if (trace && !review) emitRaw(trace, 'dispatcher-application-request', () => ({ path, body: value }));
     const key = z.string().min(1).refine(value => new TextEncoder().encode(value).byteLength <= 1024);
     const executionRequest: ApplicationExecutionRequest | undefined = execution ? z.discriminatedUnion('operation', [
       z.strictObject({ operation: z.literal('read'), key, activityId: syncIdentity, version: syncDigest }),
@@ -2823,7 +2895,7 @@ export class OperatorActivity extends Agent {
       z.strictObject({ operation: z.literal('read-coordination'), key, version: syncDigest }),
       z.strictObject({ operation: z.literal('release-coordination'), key, version: syncDigest }),
     ]).parse(value) : undefined;
-    const parsed = !execution ? z.discriminatedUnion('operation', [
+    const parsed = !execution && !review ? z.discriminatedUnion('operation', [
       z.strictObject({ operation: z.literal('read'), keys: z.array(key).min(1).max(64) }),
       z.strictObject({ operation: z.literal('compare-exchange'),
         expected: z.array(z.strictObject({ key, version: z.string().regex(/^[a-f0-9]{64}$/).nullable() })).min(1).max(64),
@@ -2839,6 +2911,23 @@ export class OperatorActivity extends Agent {
       controlsRevision, intentDigest: lease.inputDigest, deliveryToken: step.delivery,
       originDelivery: { deliveryDigest: hashDiagnostic(step.delivery) },
     };
+    if (review) {
+      const command = catalogReviewRequest.safeParse(value);
+      if (!command.success) return dispatcherRefusal('request-invalid');
+      const input = command.data;
+      const deciding = input.operation === 'decide';
+      if (deciding && lease.application.settlement?.status !== 'answered') return dispatcherRefusal('policy-denied');
+      const routes = deciding && input.decision === 'approve'
+        ? (await loadDispatcherRoutes(this.#appEnv, authorization.routingGroups)).routeCatalog : [];
+      const fresh = await current(deciding);
+      if (!sameApplicationValue(authorization.authority.human, fresh.authorization.authority.human)
+        || !sameApplicationValue(authorization.routingGroups, fresh.authorization.routingGroups)) return dispatcherRefusal('authority-unverified');
+      const result = await this.#appEnv.OPERATOR_REGISTRY.getByName('registry').applyCatalogReview(binding, input, routes);
+      await current();
+      if ('status' in result && result.status === 'denied') return dispatcherRefusal('policy-denied');
+      if ('status' in result && result.status === 'conflict') return dispatcherRefusal('operation-conflict', 409);
+      return Response.json(result, { headers: noStore });
+    }
     await current();
     const registry: {
       applyApplicationState(binding: RuntimeApplicationStateBinding, request: ApplicationStateRequest): Promise<unknown>;
@@ -3262,7 +3351,7 @@ export class OperatorActivity extends Agent {
 
   // A fresh worker may still have outstanding waitUntil work after its answer.
   // Revoke its capability on return; loss of this isolate also revokes every call.
-  readonly #activeTools = new Map<string, { step: DispatcherStep; confirmed?: Correlation; replayed?: boolean }>();
+  readonly #activeTools = new Map<string, ActiveTool>();
 
   /** REQ-OPERATOR-229: this RPC is reachable only from the platform agent. Reopen
    * authority and the pinned modules even on replay; no SDK state goes to the child. */
@@ -3282,10 +3371,11 @@ export class OperatorActivity extends Agent {
       delivery: lease.application.delivery.token, assessmentId, taskId,
       ...(toolCallId ? { toolCallDigest: toolCallDigest(toolCallId, name) } : {}), toolDigest: hashDiagnostic(JSON.stringify([name, args])) };
     const call = crypto.randomUUID();
-    const grant: { step: DispatcherStep; confirmed?: Correlation; replayed?: boolean } = { step };
+    const grant: ActiveTool = { step };
     this.#activeTools.set(call, grant);
     const correlation = { ...assessmentScope(lease), taskId, toolCallDigest: step.toolCallDigest };
     let failure: ReasonCode = 'authority-denied';
+    let childFailure: ChildFailure | undefined;
     this.#recordDiagnostic(generation, 'tool', 'started', 'none', undefined, correlation);
     try {
       const current = async () => {
@@ -3309,11 +3399,14 @@ export class OperatorActivity extends Agent {
       failure = 'authority-denied';
       await current();
       failure = 'tool-failed';
+      if (executionLoggingEnabled(plan.receipt)) grant.reads = { operations: [], omitted: 0 };
       const result = await this.#boundedDispatcher(lease, async () => {
+        const started = Date.now();
         const response = await invokeDispatcherChild(this.#appEnv.LOADER!, bundle, capability,
           { kind: 'tool', name, args, context: lease.application!.context });
         if (!response.ok) {
           void response.body?.cancel().catch(() => undefined);
+          childFailure = childResponseFailure(response, started);
           throw new Error('Assessment read denied');
         }
         return readDispatcherBody(response, AbortSignal.timeout(Math.max(1, lease.expiresAt - Date.now())),
@@ -3332,9 +3425,23 @@ export class OperatorActivity extends Agent {
       return result;
     } catch (error) {
       const boundary = failure === 'authority-denied' ? 'admission' : failure === 'artifact-unavailable' ? 'artifact' : 'tool';
-      await this.#assessmentFailure(lease, { boundary, code: failure, generation, correlation,
-        ...(grant.confirmed ? { previousSuccess: { boundary: 'effect', correlation: grant.confirmed, replayed: grant.replayed } } : {}) });
-      this.#recordDiagnostic(generation, boundary, 'failed', failure, error, correlation);
+      // The pinned client wraps a refused protected read in an empty 403. Only
+      // this live call's parent observation can identify the originating refusal.
+      if (childFailure?.status === 403 && grant.refusal) {
+        await this.#assessmentFailure(lease, grant.refusal);
+      } else {
+        // Context, not causality: never put a preceding read's ordinal on a tool failure.
+        const transportStatus = childFailure?.status;
+        const metadata = captureError(error);
+        const observation: EventObservation = { timestamp: Date.now(), owner: 'host', boundary, outcome: 'failed', code: failure,
+          evidence: 'observed', origin: 'catching', source: hostSource(boundary), correlation,
+          ...(childFailure ? { childFailure, error: { ...metadata, transportStatus } } : { error: metadata }) };
+        const reads = grant.reads?.operations.map(row => ({ ...row }));
+        const omitted = grant.reads?.omitted;
+        await this.#assessmentFailure(lease, { boundary, code: failure, generation, correlation, transportStatus, childFailure,
+          ...(grant.confirmed ? { previousSuccess: { boundary: 'effect', correlation: grant.confirmed, replayed: grant.replayed } } : {}) });
+        this.#retainDiagnostic(generation, observation, reads, undefined, omitted);
+      }
       throw error;
     } finally { this.#activeTools.delete(call); }
   }
@@ -3390,6 +3497,7 @@ export class OperatorActivity extends Agent {
       ? this.#captureTrace({ activityId: diagnosticState.intent.activityId, generation, loggingEnabled }, diagnosticState) : undefined;
     const began = performance.now();
     const deliveryToken = step.delivery;
+    const grant = step.scope === 'tool' && step.call ? this.#activeTools.get(step.call) : undefined;
     let action: Parameters<typeof authorizeDispatcherStep>[2] = 'read';
     const matches = (record?: AdmissionState, lease?: DispatcherLease) =>
       this.#operationMatches(record, lease, generation, step, action);
@@ -3407,8 +3515,10 @@ export class OperatorActivity extends Agent {
     const rejected = (stage: 'reservation' | 'effect' | 'authority' | 'upstream' | 'forwarded-upstream' | 'commit',
       resource: 'unparsed' | 'inference' | 'pull-request' | 'files' | 'checks' | 'release-notes' | 'upstream-guide' | 'changed-compose' | 'open-pull-requests' | 'comment' | 'merge' | 'source',
       lease: DispatcherLease | undefined, status: number, upstreamStatus?: number) => {
-      if (loggingEnabled) dispatcherLog.warn('Dispatcher operation rejected', { stage, resource, deadline: deadline(lease), status,
-        ...(upstreamStatus === undefined ? {} : { upstreamStatus }) });
+      try {
+        if (loggingEnabled) dispatcherLog.warn('Dispatcher operation rejected', { stage, resource, deadline: deadline(lease), status,
+          ...(upstreamStatus === undefined ? {} : { upstreamStatus }) });
+      } catch { /* A warning cannot convert a committed refusal into an uncertain effect. */ }
     };
     if (!await current()) {
       this.#recordDiagnostic(generation, 'admission', 'failed', 'authority-denied');
@@ -3417,7 +3527,9 @@ export class OperatorActivity extends Agent {
     }
     let operation: Awaited<ReturnType<typeof parseDispatcherOperation>>;
     let perform: () => Promise<Response>;
+    const source: { failure?: SourceFailure } = {};
     let portal: Awaited<ReturnType<typeof prepareDispatcherPortal>> | undefined;
+    let storage: Awaited<ReturnType<typeof prepareDispatcherStorage>> | undefined;
     let sourceBytes = DEFAULT_SOURCE_RESPONSE_BYTES;
     let operationLimit = DEFAULT_DISPATCHER_OPERATION_LIMIT;
     let lease: DispatcherLease | undefined;
@@ -3438,13 +3550,13 @@ export class OperatorActivity extends Agent {
         rejected('authority', 'unparsed', undefined, 403);
         return denied();
       }
-      if (loggingEnabled && lease.generation === generation && deliveryToken === lease.application.delivery.token) {
+      if ((loggingEnabled || grant) && lease.generation === generation && deliveryToken === lease.application.delivery.token) {
         preparationCorrelation = { ...operationScope(lease), ...(step.scope === 'tool' ? { taskId: step.taskId, toolCallDigest: step.toolCallDigest } : {}) };
       }
-      if (preparationUrl.pathname === '/v1/dispatcher/state' || preparationUrl.pathname === '/v1/dispatcher/execution') {
+      if (['/v1/dispatcher/state', '/v1/dispatcher/execution', '/v1/dispatcher/catalog-review'].includes(preparationUrl.pathname)) {
         if (preparationUrl.origin !== 'https://operator.internal' || preparationUrl.search || preparationUrl.hash
           || request.method !== 'POST' || step.scope !== 'application') return denied('policy-denied');
-        return await this.#applicationState(generation, request, step, preparationUrl.pathname.endsWith('/execution'), trace);
+        return await this.#applicationState(generation, request, step, preparationUrl.pathname, trace);
       }
       const plan = await this.#readRuntimePlan();
       if (!plan || !matches(diagnosticState, lease)) return denied();
@@ -3456,6 +3568,7 @@ export class OperatorActivity extends Agent {
       preparationStep = 'capability';
       if (step) {
         action = operation.path === '/v1/dispatcher/resolve' ? 'resolve'
+          : operation.path === '/v1/dispatcher/storage' ? (operation.body as { operation: 'read' | 'write' }).operation
           : operation.path === '/v1/dispatcher/mcp' || operation.path === '/v1/dispatcher/source'
             && ((operation.body as { method?: string }).method ?? 'GET') !== 'GET' ? 'write' : 'read';
         if (!matches(diagnosticState, lease) || step.scope === 'tool' && operation.path !== '/v1/dispatcher/source') return denied('policy-denied');
@@ -3484,6 +3597,11 @@ export class OperatorActivity extends Agent {
           if (!record || !live || !matches(record, live)) return denied();
           const journal = await loadDispatcherJournal(tx, generation);
           const original = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, value.operationId));
+          // A prior-receipt probe is normal before the first send. Keep the same
+          // opaque wire refusal, but do not log an authority failure or reserve work.
+          if (original === undefined && operation.path === '/v1/dispatcher/receipt' && !value.sourceResponse) {
+            return dispatcherRefusal('receipt-unavailable');
+          }
           if (!original?.request || original.generation !== generation || original.publisher
             || original.request.url.startsWith('https://operator.internal/')
             || original.step?.scope === 'tool' && (live.application.settlement?.status !== 'answered'
@@ -3512,7 +3630,7 @@ export class OperatorActivity extends Agent {
               ...(original.responseDigest ? { responseDigest: original.responseDigest } : {}),
               ...(sourceResponse === undefined ? {} : { sourceResponse }) });
             return sourceResponse === undefined ? response : {
-              response, url: original.request.url, expiresAt: Math.min(live.expiresAt, record.intent.deadline),
+              kind: 'source' as const, response, url: original.request.url, expiresAt: Math.min(live.expiresAt, record.intent.deadline),
             };
           }
           if (original.requestDigest !== value.requestDigest) return dispatcherRefusal('operation-conflict', 409, 'OPERATOR_OPERATION_CONFLICT');
@@ -3544,8 +3662,15 @@ export class OperatorActivity extends Agent {
             && first.correlation.requestDigest === original.requestDigest && first.correlation.logicalOrdinal === original.ordinal) {
             await tx.put(DISPATCHER_LEASE, { ...live, functionalFailure: { ...first, disposition: 'recovered' } });
           }
-          return Response.json(resolved);
+          const binding = original.consumed ?? (original.step ? { deliveryDigest: hashDiagnostic(original.step.delivery) } : {});
+          const recovered = { ...binding, logicalOrdinal: original.ordinal, requestDigest: original.requestDigest };
+          return { kind: 'resolution' as const, recovered, response: Response.json(resolved) };
         });
+        // Only the transaction that changed the original slot records recovery.
+        if (!(receiptResult instanceof Response) && receiptResult.kind === 'resolution') {
+          this.#recordDiagnostic(generation, 'effect', 'recovered', 'none', undefined, receiptResult.recovered);
+          return await current() ? receiptResult.response : denied();
+        }
         // Recheck the proven original destination outside the storage transaction.
         // Metadata and resolution acknowledgements do not release source bytes.
         if (!(receiptResult instanceof Response)) {
@@ -3560,13 +3685,20 @@ export class OperatorActivity extends Agent {
       }
       const phaseLease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
       if (!matches(diagnosticState, phaseLease)) return denied();
-      if (operation.path === '/v1/dispatcher/mcp') {
+      if (operation.path === '/v1/dispatcher/storage') {
+        if (diagnosticState?.ownerKey !== await operatorOwnerKey(plan.executionContext.owner)) return denied('authority-unverified');
+        storage = await prepareDispatcherStorage(plan, this.#appEnv, operation, current);
+        sourceBytes = dispatcherCapacities(capacityPolicy).dispatcherRequestBytes;
+        perform = storage.perform;
+      } else if (operation.path === '/v1/dispatcher/mcp') {
         portal = await prepareDispatcherPortal(plan, this.#appEnv, operation, current);
         sourceBytes = dispatcherCapacities(capacityPolicy).dispatcherRequestBytes;
         perform = portal.perform;
       } else {
         perform = await createDispatcherOperation({ plan, generation, env: this.#appEnv, operation, diagnosticContext: trace,
-          current,
+          current, sourceFailure: failure => {
+            source.failure = { ...failure, operationId: `o-${generation}-${hashDiagnostic(operation.operationId)}` };
+          },
           exports: (this.ctx as unknown as { exports: Parameters<typeof createDispatcherOperation>[0]['exports'] }).exports });
       }
     } catch (error) {
@@ -3579,9 +3711,12 @@ export class OperatorActivity extends Agent {
         const refusal = dispatcherRefusalBody(refusalReason);
         const metadata: ErrorMetadata = { ...captureError(error), transportStatus: 403,
           transportReason: refusal.reason, transportDisposition: refusal.disposition };
-        this.#recordDiagnostic(generation, preparationStep === 'parse' ? 'tool' : 'admission', 'failed',
-          preparationStep === 'parse' ? 'tool-failed' : error instanceof DispatcherAuthorityUnavailable ? 'platform-evidence-required' : 'authority-denied', undefined,
-          { ...preparationCorrelation, ...(trace?.requestDigest ? { requestDigest: trace.requestDigest } : {}) },
+        const boundary = preparationStep === 'parse' ? 'tool' : 'admission';
+        const code = preparationStep === 'parse' ? 'tool-failed' : error instanceof DispatcherAuthorityUnavailable ? 'platform-evidence-required' : 'authority-denied';
+        const correlation = { ...preparationCorrelation, ...(trace?.requestDigest ? { requestDigest: trace.requestDigest } : {}) };
+        if (grant) grant.refusal = { generation, boundary, code, correlation, transportStatus: 403,
+          transportReason: refusal.reason, transportDisposition: refusal.disposition };
+        this.#recordDiagnostic(generation, boundary, 'failed', code, undefined, correlation,
           'host', undefined, metadata, undefined, bodyOverflow ? 'originating' : 'catching',
           loggingEnabled ? { step: preparationStep, failureClass, route: preparationRoute, ...bodyOverflow } : undefined);
         // Fixed diagnostic wire only; no diagnostic I/O is awaited before returning the original refusal.
@@ -3595,9 +3730,24 @@ export class OperatorActivity extends Agent {
     const resource = 'source';
     const requestDigest = trace?.requestDigest ?? await sha256(JSON.stringify({ path: operation.path, body: operation.body }));
     inferenceDiagnostic(trace, { stage: 'operation-prepared', outcome: 'completed', resource }, () => operation);
+    // A client wraps these journal refusals as 403. Preserve the actual parent
+    // response on this call, without assigning a conflicting slot's ordinal.
+    const journalRefusal = (reason: 'operation-conflict' | 'receipt-unavailable') => {
+      if (!grant || step.scope !== 'tool') return;
+      const refusal = dispatcherRefusalBody(reason);
+      const transport = { transportStatus: 409, transportReason: refusal.reason, transportDisposition: refusal.disposition };
+      const correlation = { ...preparationCorrelation, requestDigest };
+      const code = reason === 'operation-conflict' ? 'tool-failed' : 'journal-read-denied';
+      grant.refusal = { generation, boundary: 'effect', code, correlation, ...transport };
+      if (reason === 'receipt-unavailable' && grant.reads) grant.reads.omitted = null;
+      this.#retainDiagnostic(generation, { timestamp: Date.now(), owner: 'host', boundary: 'effect', outcome: 'failed',
+        code, evidence: 'observed', origin: 'originating', source: hostSource('effect'), correlation,
+        error: { kind: 'other', messageDigest: null, stackDigest: null, causes: [], loss: [], fingerprintScope: 'unavailable',
+          publicCode: null, ...transport } }, grant.reads?.operations.map(row => ({ ...row })), undefined, grant.reads?.omitted);
+    };
     const missingJournal = async () => {
-      if (step.scope === 'tool' && lease) await this.#assessmentFailure(lease, { generation, boundary: 'effect',
-        code: 'journal-read-denied', correlation: { ...assessmentScope(lease), taskId: step.taskId, toolCallDigest: step.toolCallDigest, requestDigest } });
+      journalRefusal('receipt-unavailable');
+      if (grant?.refusal && lease) await this.#assessmentFailure(lease, grant.refusal);
       return dispatcherRefusal('receipt-unavailable', 409, 'OPERATOR_OPERATION_UNKNOWN');
     };
     try { await this.#checkJournalAfterWake(generation); } catch { return missingJournal(); }
@@ -3612,7 +3762,8 @@ export class OperatorActivity extends Agent {
       return reserveDispatcherOperation(tx, lease!, record!.intent.activityId, operation.operationId, operationLimit, {
         ...(step.scope === 'application' && lease!.application.settlement && lease!.receipt ? { consumed: operationScope(lease!) } : {}),
         requestDigest, step,
-        ...(portalTarget ? { request: { method: 'POST' as const, url: portalTarget } }
+        ...(storage ? { request: storage.request }
+          : portalTarget ? { request: { method: 'POST' as const, url: portalTarget } }
           : operation.path === '/v1/dispatcher/publisher'
           ? { publisher: true as const, request: { method: 'GET' as const, url: `${dispatcherGithubApiOrigin(this.#appEnv)}/user` } }
           : operation.path === '/v1/dispatcher/source'
@@ -3621,7 +3772,14 @@ export class OperatorActivity extends Agent {
     }).catch(() => null);
     if (!reserved) return missingJournal();
     if (reserved.kind === 'denied') {
-      this.#recordDiagnostic(generation, 'admission', 'failed', reserved.reason === 'operation-limit' ? 'capacity-exhausted' : 'authority-denied');
+      const code = reserved.reason === 'operation-limit' ? 'capacity-exhausted' : 'authority-denied';
+      const refusal = dispatcherRefusalBody(reserved.reason === 'operation-limit' ? 'operation-limit' : 'execution-inactive');
+      const correlation = { ...preparationCorrelation, requestDigest };
+      const transport = { transportStatus: 403, transportReason: refusal.reason, transportDisposition: refusal.disposition };
+      if (grant) grant.refusal = { generation, boundary: 'admission', code, correlation, ...transport };
+      this.#recordDiagnostic(generation, 'admission', 'failed', code, undefined, correlation, 'host', undefined,
+        { kind: 'other', messageDigest: null, stackDigest: null, causes: [], loss: [], fingerprintScope: 'unavailable',
+          publicCode: null, ...transport }, undefined, 'originating');
       inferenceDiagnostic(trace, { stage: 'journal', outcome: 'denied', resource, operationLimit, ...('operationCount' in reserved ? { operationCount: reserved.operationCount } : {}) });
       try {
         if (loggingEnabled) dispatcherLog.warn('Dispatcher operation rejected', { stage: 'reservation', reason: reserved.reason,
@@ -3629,24 +3787,33 @@ export class OperatorActivity extends Agent {
           resource, deadline: deadline(reserved.lease), status: 403,
           ...(reserved.reason === 'operation-limit' ? { operationCount: reserved.operationCount, operationLimit } : {}) });
       } catch { /* Observability cannot replace the original denial. */ }
-      return denied(reserved.reason === 'operation-limit' ? 'operation-limit' : 'execution-inactive');
+      return denied(refusal.reason);
     }
     if ('ordinal' in reserved && trace) trace.operationOrdinal = reserved.ordinal;
     const operationCorrelation: Correlation = { ...operationScope(lease), ...(step.scope === 'tool' ? { taskId: step.taskId, toolCallDigest: step.toolCallDigest } : {}), requestDigest, ...('ordinal' in reserved && reserved.ordinal !== undefined
       ? { logicalOrdinal: reserved.ordinal } : {}) };
-    this.#recordDiagnostic(generation, 'effect', reserved.kind === 'completed' ? 'completed' : reserved.kind === 'unknown' ? 'unknown'
-      : reserved.kind === 'pending' || reserved.kind === 'conflict' ? 'suppressed' : 'started',
-      reserved.kind === 'unknown' ? 'effect-unknown' : 'none', undefined, operationCorrelation);
+    // A held replay or blocked sibling is not a new effect. A cached 422
+    // confirms the journal hit, never a successful remote handoff.
+    this.#recordDiagnostic(generation, 'effect', reserved.kind === 'reserved' ? 'started'
+      : reserved.kind === 'completed' && reserved.response.status === 200 ? 'completed' : 'suppressed',
+      'none', undefined, operationCorrelation);
     inferenceDiagnostic(trace, { stage: 'journal', outcome: reserved.kind === 'completed' ? 'cached' : reserved.kind,
       resource, operationLimit, ...('operationCount' in reserved ? { operationCount: reserved.operationCount } : {}),
       ...(reserved.kind === 'completed' ? { ...inferenceResponseObservation(reserved.response), responseDigest: reserved.responseDigest } : {}) });
     if (reserved.kind === 'conflict') {
+      journalRefusal('operation-conflict');
       rejected('reservation', resource, lease, 409);
       return dispatcherRefusal('operation-conflict', 409, 'OPERATOR_OPERATION_CONFLICT');
     }
+    let read: ToolReads['operations'][number] | undefined;
+    if (grant?.reads && step.scope === 'tool' && (reserved.kind === 'reserved' || reserved.kind === 'completed')) {
+      try { read = observeToolRead(grant.reads, operation.operationId, reserved.kind === 'completed'); }
+      catch { grant.reads.omitted = null; } // Optional correlation cannot turn a reservation into a lost send.
+    }
     const response = (value: NonNullable<DispatcherOperationRecord['response']>) => {
-      const grant = step?.call ? this.#activeTools.get(step.call) : undefined;
-      if (grant && step?.scope === 'tool' && value.status === 200) {
+      if (read) read.status = 'completed';
+      if (grant && step.scope === 'tool' && value.status === 200) {
+        grant.refusal = undefined;
         grant.replayed = reserved.kind === 'completed';
         grant.confirmed = { ...operationCorrelation, taskId: step.taskId, rootDigest: hashDiagnostic(step.assessmentId),
           deliveryDigest: hashDiagnostic(step.delivery), responseDigest: hashDiagnostic(value.body) };
@@ -3657,10 +3824,15 @@ export class OperatorActivity extends Agent {
       const plan = await this.#readRuntimePlan();
       if (!plan) return denied();
       try {
-        if (portal) await portal.recheck();
+        if (storage) await storage.recheck();
+        else if (portal) await portal.recheck();
         else await authorizeDispatcherPlan(plan, this.#appEnv, 'fetch');
       } catch { return denied('authority-unverified'); }
-      return await current() ? response(reserved.response) : denied();
+      if (!await current()) return denied();
+      if (grant && reserved.response.status === 422 && reserved.cause) {
+        grant.refusal = { generation, boundary: 'effect', code: 'tool-failed', correlation: operationCorrelation, cause: reserved.cause };
+      }
+      return response(reserved.response);
     }
     const genericMutation = action === 'write';
     if (reserved.kind === 'pending' || reserved.kind === 'unknown') {
@@ -3678,8 +3850,10 @@ export class OperatorActivity extends Agent {
       const result = await this.#boundedDispatcher(reserved.lease, async () => {
         inferenceDiagnostic(trace, { stage: 'upstream', outcome: 'started', resource });
         const upstream = await perform();
-        inferenceDiagnostic(trace, { stage: 'upstream', outcome: upstream.status >= 500 || upstream.status < 200 || (upstream.status >= 300 && upstream.status < 400) ? 'failed' : 'completed', resource, status: upstream.status, elapsedMs: performance.now() - began });
-        if (upstream.status >= 500 || upstream.status < 200 || (upstream.status >= 300 && upstream.status < 400)) {
+        const incomplete = upstream.status >= 500 || upstream.status < 200 || (upstream.status >= 300 && upstream.status < 400);
+        inferenceDiagnostic(trace, { stage: 'upstream', outcome: incomplete || source.failure ? 'failed' : 'completed',
+          resource, status: upstream.status, elapsedMs: performance.now() - began });
+        if (incomplete) {
           upstreamStatus = upstream.status;
           stage = 'upstream';
           throw new Error('Protected operation did not complete');
@@ -3688,7 +3862,9 @@ export class OperatorActivity extends Agent {
         return { status: upstream.status, contentType: upstream.headers.get('content-type') ?? 'application/json',
           body: await readDispatcherBody(upstream, request.signal, sourceBytes) };
       });
+      if (storage) await storage.recheck();
       emitRaw(trace, 'operation-response', () => result);
+      const sourceFailure = source.failure;
       stage = 'commit';
       let committedResponseDigest: string | undefined;
       let uncertain = false;
@@ -3715,22 +3891,46 @@ export class OperatorActivity extends Agent {
         uncertain = effectUnknown;
         if (lease) {
           const correlation = { ...operationCorrelation, responseDigest: committedResponseDigest };
-          if (!effectUnknown) await tx.put(DISPATCHER_LEASE, { ...lease, lastHandoff: { boundary: 'effect', correlation } });
+          if (!effectUnknown && !sourceFailure) await tx.put(DISPATCHER_LEASE, { ...lease, lastHandoff: { boundary: 'effect', correlation } });
           else if (!lease.functionalFailure) await tx.put(DISPATCHER_LEASE, { ...lease, functionalFailure: {
-            generation, boundary: 'effect', code: 'effect-unknown', correlation, previousSuccess: lease.lastHandoff } });
+            generation, boundary: 'effect', previousSuccess: lease.lastHandoff,
+            ...(sourceFailure ? { code: 'tool-failed', cause: sourceFailure, correlation: operationCorrelation }
+              : { code: 'effect-unknown', correlation }) } });
         }
         await putDispatcherEntry(tx, journal, operation.operationId, prior,
-          { ...prior, phase: effectUnknown ? 'unknown' : 'completed', responseDigest: committedResponseDigest });
+          { ...prior, phase: effectUnknown ? 'unknown' : 'completed', responseDigest: committedResponseDigest,
+            ...(sourceFailure ? { cause: sourceFailure } : {}) });
         return result;
       });
-      this.#recordDiagnostic(generation, 'effect', uncertain ? 'unknown' : 'committed', uncertain ? 'effect-unknown' : 'none', undefined,
-        { ...operationCorrelation, ...(committedResponseDigest ? { responseDigest: committedResponseDigest } : {}) });
+      if (sourceFailure) {
+        if (grant) grant.refusal = { generation, boundary: 'effect', code: 'tool-failed', correlation: operationCorrelation, cause: sourceFailure };
+        this.#retainDiagnostic(generation, { timestamp: sourceFailure.timestamp, owner: 'host', boundary: 'effect',
+          outcome: 'failed', code: 'tool-failed', evidence: 'observed', origin: 'originating', source: hostSource('effect'),
+          correlation: operationCorrelation, cause: sourceFailure },
+          [{ operationDigest: hashDiagnostic(operation.operationId), effect: 'read', status: 'completed' }], undefined, 0);
+      } else {
+        this.#recordDiagnostic(generation, 'effect', uncertain ? 'unknown' : 'committed', uncertain ? 'effect-unknown' : 'none', undefined,
+          { ...operationCorrelation, ...(committedResponseDigest ? { responseDigest: committedResponseDigest } : {}) });
+      }
       inferenceDiagnostic(trace, { stage: 'response-commit', outcome: 'completed', resource, status: committedResult.status, ...inferenceResponseObservation(committedResult), responseDigest: committedResponseDigest, elapsedMs: performance.now() - began }, () => committedResult);
       if (committedResult.status >= 400) rejected('forwarded-upstream', resource, lease, committedResult.status);
+      if (storage) await storage.recheck();
       return response(committedResult);
     } catch (error) {
       emitRaw(trace, 'operation-failure', () => error);
-      this.#recordDiagnostic(generation, 'effect', 'failed', 'effect-unknown', error, operationCorrelation, 'host', undefined, undefined,
+      let reason: DispatcherRefusalReason = genericMutation ? 'effect-uncertain'
+        : stage === 'authority' ? 'execution-inactive' : 'operation-failed';
+      try {
+        if (!genericMutation && error instanceof DispatcherRefusal) {
+          const value = Object.getOwnPropertyDescriptor(error, 'reason')?.value;
+          if (dispatcherRefusalReasons.includes(value)) reason = value;
+        }
+      } catch { /* A hostile throw must not prevent the original unknown-effect fence. */ }
+      const refusal = dispatcherRefusalBody(reason);
+      const transport = { transportStatus: 409, transportReason: refusal.reason, transportDisposition: refusal.disposition };
+      if (grant) grant.refusal = { generation, boundary: 'effect', code: 'effect-unknown', correlation: operationCorrelation, ...transport };
+      this.#recordDiagnostic(generation, 'effect', 'failed', 'effect-unknown', undefined, operationCorrelation, 'host', undefined,
+        { ...captureError(error), ...transport },
         [{ operationDigest: hashDiagnostic(operation.operationId), effect: genericMutation ? 'write' : 'read', status: 'unknown' }]);
       await this.ctx.storage.transaction(async tx => {
         const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
@@ -3741,18 +3941,51 @@ export class OperatorActivity extends Agent {
           && sameOperationStep(prior.step, step)) {
           await putDispatcherEntry(tx, journal, operation.operationId, prior, { ...prior, phase: 'unknown' });
           if (!live.functionalFailure) await tx.put(DISPATCHER_LEASE, { ...live, functionalFailure: {
-            generation, boundary: 'effect', code: 'effect-unknown', correlation: operationCorrelation, previousSuccess: live.lastHandoff } });
+            generation, boundary: 'effect', code: 'effect-unknown', correlation: operationCorrelation, previousSuccess: live.lastHandoff, ...transport } });
         }
       });
       inferenceDiagnostic(trace, { stage: 'response-commit', outcome: 'unknown', resource, failureClass: stage === 'authority' ? 'authority' : stage === 'commit' ? 'commit' : upstreamStatus !== undefined ? 'upstream-status' : bodyReading && error instanceof Error && error.message === 'Dispatcher body exceeds limit' ? 'body-limit' : bodyReading ? 'body-read' : 'unknown', elapsedMs: performance.now() - began });
       rejected(stage, resource, lease, 409, upstreamStatus);
-      return dispatcherRefusal(genericMutation ? 'effect-uncertain'
-        : error instanceof DispatcherRefusal ? error.reason : stage === 'authority' ? 'execution-inactive' : 'operation-failed',
-        409, 'OPERATOR_OPERATION_UNKNOWN');
+      return dispatcherRefusal(reason, 409, 'OPERATOR_OPERATION_UNKNOWN');
     }
   }
 
-  private browserSummary(state: AdmissionState, lease?: DispatcherLease): OperatorBrowserSummary {
+  /** Read only the parent's local lifecycle evidence, never the child result or optional recorder. */
+  async #browserCleanup(state: AdmissionState, lease: DispatcherLease | undefined,
+    storage: Pick<DurableObjectTransaction, 'get'>): Promise<Pick<OperatorBrowserSummary, 'cleanupStatus' | 'cleanupEvidence'>> {
+    if (neverStartedDispatcherCancellation(state, lease)) return { cleanupStatus: 'stopped', cleanupEvidence: 'not-started' };
+    if (lease?.aborted === true) return { cleanupStatus: 'stopped', cleanupEvidence: 'assessment-aborted' };
+    const { drive, receipt, executionContext: context, intent } = state;
+    const terminal = drive?.status === 'completed' || drive?.status === 'failed';
+    const fallback = { cleanupStatus: drive?.status === 'cancel-requested' ? 'stopping' : terminal ? 'unknown' : 'pending' } as const;
+    if (!drive || !receipt || !isManagementReceipt(receipt)) return fallback;
+    const { operator, release } = receipt.selection;
+    if (operator.profile === 'dispatcher' && terminal && lease?.hosting === 'application' && lease.application?.version === 1
+      && lease.status === 'settled' && lease.generation === drive.generation && lease.inputDigest === receipt.intentDigest
+      && lease.artifactDigest === release.bundleDigest) {
+      return { cleanupStatus: 'unknown', cleanupEvidence: 'shared-flue-no-release-ack' };
+    }
+    if (operator.profile !== 'conductor' || lease || !context || context.activityId !== intent.activityId
+      || context.operatorId !== intent.operatorId || operator.operatorId !== intent.operatorId) return fallback;
+    try {
+      const session = await storage.get<OwnedOperatorSessionState>('ownedSession');
+      if (session?.schemaVersion !== 1 || session.activityId !== intent.activityId
+        || !syncIdentity.safeParse(session.requestId).success || !syncDigest.safeParse(session.requestDigest).success) return fallback;
+      const profile = parseOperatorContainerProfile(session.profile);
+      if (profile.activityId !== session.activityId || profile.operatorId !== intent.operatorId
+        || profile.sessionId !== session.sessionId || profile.ownerBucket !== session.ownerBucket
+        || profile.policyDigest !== context.policyDigest || profile.deadline !== intent.deadline
+        || profile.human.subject !== context.owner.subject || profile.human.email !== context.owner.email.toLowerCase()
+        || profile.human.issuer !== new URL(context.owner.issuer).href
+        || !sameApplicationValue([...profile.human.audiences].sort(), [...context.owner.audiences].sort())) return fallback;
+      if (session.status === 'stopped') return { cleanupStatus: 'stopped', cleanupEvidence: 'owned-session-stopped' };
+      if (session.status === 'stopping' || session.status === 'unknown') return { cleanupStatus: session.status };
+    } catch { /* Missing or malformed ownership cannot certify a stop. */ }
+    return fallback;
+  }
+
+  private async browserSummary(state: AdmissionState, lease?: DispatcherLease,
+    storage: Pick<DurableObjectTransaction, 'get'> = this.ctx.storage): Promise<OperatorBrowserSummary> {
     const executionStatus = state.drive?.status ?? 'queued';
     const terminal = executionStatus === 'completed' || executionStatus === 'failed';
     const safeText = (value: unknown, max = 128): string | null =>
@@ -3816,8 +4049,7 @@ export class OperatorActivity extends Agent {
         ? { source: 'managed' as const, routeId: state.configuredSelection.routeId, reasoningLevel: state.configuredSelection.reasoningLevel }
         : { ...state.configuredSelection, reasoningSource: 'inherited' as const } } : {}),
       ...(state.authFailure ? { authFailure: state.authFailure } : {}),
-      cleanupStatus: neverStartedDispatcherCancellation(state, lease) ? 'stopped'
-        : lease?.aborted ? 'stopped' : executionStatus === 'cancel-requested' ? 'stopping' : terminal ? 'unknown' : 'pending',
+      ...await this.#browserCleanup(state, lease, storage),
       collectionStatus: state.browserCollectionConsumed ? 'consumed' : terminal ? 'ready' : 'unavailable',
       attention: lease?.application?.attention === true || executionStatus === 'failed' || executionStatus === 'unknown' || (terminal && !state.browserCollectionConsumed),
       sessionId: null, source: null, updatedAt: state.updatedAt ?? Date.now() };
@@ -3830,7 +4062,7 @@ export class OperatorActivity extends Agent {
     if (!state?.ownerKey) return;
     const ownerKey = state.ownerKey;
     try {
-      const projection = summary ?? this.browserSummary(state, await captureRawInteraction(raw, 'activity-summary-lease',
+      const projection = summary ?? await this.browserSummary(state, await captureRawInteraction(raw, 'activity-summary-lease',
         () => DISPATCHER_LEASE, () => this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE)));
       const registry = this.#appEnv.OPERATOR_REGISTRY.getByName('registry');
       await captureRawInteraction(raw, 'activity-summary-rpc', () => ({ ownerKey, projection, observed }),
@@ -3918,7 +4150,7 @@ export class OperatorActivity extends Agent {
   }
 
   async #assessmentStatus(admission: AdmissionState, lease: DispatcherLease): Promise<Pick<DiagnosticReadState,
-    'rootDigest' | 'deliveryDigest' | 'submissionDigest' | 'settlement'>> {
+    'rootDigest' | 'deliveryDigest' | 'submissionDigest' | 'settlement' | 'statusReadGap'>> {
     const { assessment, receipt } = lease;
     if (!receipt) return { settlement: assessment ? 'unconfirmed' : 'not-requested' };
     if (!deliveryReceiptSchema.safeParse(receipt).success) return { settlement: 'unconfirmed' };
@@ -3931,6 +4163,8 @@ export class OperatorActivity extends Agent {
         return { rootDigest, submissionDigest, deliveryDigest, settlement: lease.fencedSettlement.outcome };
       }
       return { rootDigest, submissionDigest, deliveryDigest,
+        statusReadGap: lease.status === 'running' && lease.statusReadGap !== undefined
+          ? lease.statusReadGap === submissionDigest : undefined,
         settlement: lease.aborted ? 'aborted' : lease.status === 'running' ? 'pending' : 'unconfirmed' };
     }
     const proof = await this.#retainedDelivery({ activityId: admission.intent.activityId, ownerKey: admission.ownerKey,
@@ -4007,7 +4241,11 @@ export class OperatorActivity extends Agent {
             correlation.submissionDigest = state.submissionDigest;
             association = 'verified';
           }
-          return { kind: 'operation', id: `o-${generation}-${operationDigest}`, generation, ...projectDispatcherOperationEvidence(entry),
+          const recordId = `o-${generation}-${operationDigest}`;
+          const cause = entry.request?.method === 'GET' && digest(entry.responseDigest) && ordinal !== null
+            ? sourceFailureSchema.safeParse(entry.cause).data : undefined;
+          return { kind: 'operation', id: recordId, generation, ...projectDispatcherOperationEvidence(entry),
+            ...(cause?.operationId === recordId ? { cause } : {}),
             operationDigest, ordinal, status: entry.phase, requestDigest: digest(entry.requestDigest),
             responseDigest: digest(entry.responseDigest), binding: null, hostInference: null, availability: 'retained', correlation, association };
         } }, options);
@@ -4095,7 +4333,7 @@ export class OperatorActivity extends Agent {
       }
     }
     const lease = dispatcher ? await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE) : undefined;
-    const summary = this.browserSummary(state, lease);
+    const summary = await this.browserSummary(state, lease);
     if (observed) await this.publishBrowserSummary(state, summary, observed);
     return { ...summary, checkpoint: state.drive?.checkpoint ?? null, result: state.drive?.result ?? null };
   }
@@ -4111,7 +4349,7 @@ export class OperatorActivity extends Agent {
       const consumed = state.browserCollectionConsumed ? state : { ...state, browserCollectionConsumed: true, updatedAt: Date.now() };
       const lease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
       if (!state.browserCollectionConsumed) await tx.put<AdmissionState>('admission', consumed);
-      return { ok: true, detail: { ...this.browserSummary(consumed, lease), checkpoint: consumed.drive?.checkpoint ?? null,
+      return { ok: true, detail: { ...await this.browserSummary(consumed, lease, tx), checkpoint: consumed.drive?.checkpoint ?? null,
         result: consumed.drive?.result ?? null } };
     });
     const trace = before?.drive ? this.#captureTrace({ activityId: before.intent.activityId, generation: before.drive.generation, loggingEnabled: executionLoggingEnabled(before.receipt) }, before) : undefined;
@@ -4154,8 +4392,8 @@ export class OperatorDispatcherCapability extends WorkerEntrypoint<Env> {
       const { activity, generation, step } = this.#binding();
       const url = new URL(request.url);
       if (!step || request.headers.has('x-codeflare-dispatcher-delivery') || request.headers.has('x-codeflare-native-inference')
-        || url.origin === 'https://operator.internal' && !['/v1/dispatcher/source', '/v1/dispatcher/publisher', '/v1/dispatcher/mcp',
-          '/v1/dispatcher/receipt', '/v1/dispatcher/resolve', '/v1/dispatcher/state', '/v1/dispatcher/execution'].includes(url.pathname)) {
+        || url.origin === 'https://operator.internal' && !['/v1/dispatcher/source', '/v1/dispatcher/publisher', '/v1/dispatcher/mcp', '/v1/dispatcher/storage',
+          '/v1/dispatcher/receipt', '/v1/dispatcher/resolve', '/v1/dispatcher/state', '/v1/dispatcher/execution', '/v1/dispatcher/catalog-review'].includes(url.pathname)) {
         return dispatcherRefusal('policy-denied');
       }
       if (request.headers.has('authorization') || request.headers.has('x-codeflare-operator-installation')) {

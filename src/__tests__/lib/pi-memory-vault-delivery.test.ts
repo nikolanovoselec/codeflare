@@ -111,7 +111,7 @@ interface SentMessage {
     display?: boolean;
     details?: { items?: Array<Record<string, unknown>> };
   };
-  options?: { deliverAs?: 'followUp'; triggerTurn?: boolean };
+  options?: { deliverAs?: 'followUp' | 'steer'; triggerTurn?: boolean };
 }
 
 type DeliveryJob = ExtractionJob | 'transcript-trim';
@@ -1499,7 +1499,7 @@ describe('Pi memory-owned extraction cadence', () => {
     await harness.emit('session_shutdown');
   });
 
-  it('REQ-MEM-002 AC4: baselines the first prompt and arms all three jobs only after twenty new prompts', async () => {
+  it('REQ-MEM-002 AC4: baselines the first prompt and batches size-eligible trim with capture after twenty new prompts', async () => {
     const harness = makeHarness();
     await harness.emit('session_start');
     writeFileSync(join(harness.paths.vaultRoot, 'Notes', 'changed.md'), 'changed\n');
@@ -1595,7 +1595,7 @@ describe('Pi memory-owned extraction cadence', () => {
     await harness.emit('session_shutdown');
   });
 
-  it('REQ-MEM-002 AC5: re-arms companions once at memory GIVEUP plus twenty real prompts', async () => {
+  it('REQ-MEM-002 AC5 / REQ-MEM-028 AC1: size triggers trim during retries; only Vault waits for twenty prompts after GIVEUP', async () => {
     const harness = makeHarness();
     await harness.emit('session_start');
     writeFileSync(memoryCounterPath(harness), '0');
@@ -1604,13 +1604,14 @@ describe('Pi memory-owned extraction cadence', () => {
     for (let ordinal = 1; ordinal <= 20; ordinal += 1) await appendPrompt(harness, ordinal);
     await harness.emit('agent_settled');
     await completeVaultCapture(harness);
-    // The first batch was below the size threshold. A pending or failed memory
-    // job must not independently discover later Vault edits or this size growth.
+    // The size crossing is independent of the memory retry budget. Vault edits
+    // still wait for the next eligible memory window.
     makeTrimEligible(harness);
     writeFileSync(changed, 'second\n');
     const beforeFailure = deliveredItems(harness).length;
     await failExactAttempts(harness, 'memory-capture');
-    expect(deliveredItems(harness).slice(beforeFailure).filter((item) => item.jobType !== 'memory-capture')).toEqual([]);
+    expect(deliveredItems(harness).slice(beforeFailure).filter((item) => item.jobType !== 'memory-capture'))
+      .toEqual([expect.objectContaining({ jobType: 'transcript-trim', reminder: 0 })]);
     const exhausted = latestLaunch(harness.pi, 'memory-capture');
     const before = deliveredItems(harness).length;
     for (let ordinal = 21; ordinal <= 39; ordinal += 1) {
@@ -1627,7 +1628,7 @@ describe('Pi memory-owned extraction cadence', () => {
     await appendPrompt(harness, 40);
     await harness.emit('agent_settled');
     const batch = deliveredItems(harness).slice(before);
-    expect(batch.map((item) => item.jobType)).toEqual(['memory-capture', 'vault-extract', 'transcript-trim']);
+    expect(batch.map((item) => item.jobType)).toEqual(['memory-capture', 'vault-extract']);
     expect(latestLaunch(harness.pi, 'memory-capture').requestId).not.toBe(exhausted.requestId);
     expect(launchedMemoryRequest(harness).promptCount).toBe(40);
     await completeVaultCapture(harness);

@@ -2953,7 +2953,7 @@ async function verifyRows() {
       const operatorLayer = add('operator-activity-backdrop');
       const operators = add('operator-activity-panel operator-activity-panel--portal operator-dropdown');
       shade(operatorLayer, operators);
-      if (style(operatorLayer).pointerEvents !== 'none') throw Error(width + ': Operators shade must not capture clicks');
+      if (style(operatorLayer).pointerEvents !== 'auto') throw Error(width + ': Operators shade must intercept outside clicks over embedded workspaces');
       const sheet = add('header-profile-dismiss-surface');
       if (style(operatorLayer).backgroundColor !== 'rgba(0, 0, 0, 0)') throw Error(width + ': double shade under Profile sheet');
       sheet.remove();
@@ -6253,7 +6253,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await page(`document.querySelector('#todo-restore-fixture')?.remove()`);
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
   }
-  const goalDraft = '/goal execute open tasks without scope expansion, update and close finished tasks as you progress';
+  const goalDraft = '/goal execute open tasks without scope expansion, update tasks and delete completed / accepted ones as you progress';
   await press(workflowButton('Goal'));
   await until('Goal prefill keeps focus and puts the cursor after the command', () => page(`(() => {
     const view = (${workflowEditor})?.view;

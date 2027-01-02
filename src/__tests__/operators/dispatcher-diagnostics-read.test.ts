@@ -129,6 +129,44 @@ describe('REQ-OPERATOR-081/083/084: passive diagnosis of a new run', () => {
       expect(await storage.list()).toEqual(before);
     });
 
+  it('keeps a reported child failure ahead of its settlement wrapper, but not a later independent incident', async () => {
+    const { record, summary } = await newRun();
+    const childFailure = { reason: 'syntax-error', status: 422, durationMs: 21 } as const;
+    await record('tool', 'failed', 'tool-failed', { rootDigest: first.rootDigest, submissionDigest: first.submissionDigest,
+      deliveryDigest: first.deliveryDigest, taskId: 7 }, { origin: 'catching', childFailure,
+      error: { ...captureError(new Error('PRIVATE_WRAPPER')), transportStatus: 422 } });
+    await record('settlement', 'failed', 'settlement-failed');
+    expect(await summary()).toMatchObject({ diagnosis: { code: 'tool-failed', childFailure, failedId: 'e-1',
+      firstFailure: { id: 'e-1', childFailure } } });
+    await record('model', 'completed', 'none', later);
+    await record('settlement', 'failed', 'settlement-failed', later);
+    const result = await summary();
+    expect(result).toMatchObject({ diagnosis: { code: 'settlement-failed', failedId: 'e-4', firstFailure: { id: 'e-1', childFailure } } });
+    expect(result).not.toHaveProperty('diagnosis.childFailure');
+  });
+
+  it('distinguishes known, incomplete and uncertain affected operations independently of archive verification', async () => {
+    const { storage, binding, state, input, summary } = await newRun();
+    state.rawCapture = { verified: 2077, pending: 0, unacknowledged: 0, missing: 0 };
+    const read = { operationDigest: hashDiagnostic('PRIVATE_OP'), effect: 'read', status: 'completed' } as const;
+    const cases: Array<[NonNullable<Parameters<typeof appendDiagnostic>[3]>, string]> = [
+      [{ affectedOperations: [read], affectedOperationsOmitted: 0 }, 'none-observed'],
+      [{ affectedOperations: [read], affectedOperationsOmitted: 1 }, 'evidence-incomplete'],
+      [{ terminalGeneration: 1, affectedOperations: [], affectedOperationsOmitted: 0 }, 'evidence-incomplete'],
+      [{ affectedOperations: [read] }, 'evidence-incomplete'],
+      [{ affectedOperations: [{ ...read, effect: 'write', status: 'unknown' }], affectedOperationsOmitted: 0 }, 'prior-effect-uncertain'],
+      [{ affectedOperations: [{ ...read, status: 'unavailable' }], affectedOperationsOmitted: 0 }, 'evidence-incomplete'],
+      [{}, 'evidence-incomplete'],
+    ];
+    for (const [index, [options, expected]] of cases.entries()) {
+      await appendDiagnostic(storage, binding, { timestamp: index, owner: 'host', boundary: 'tool', outcome: 'failed',
+        code: 'tool-failed', evidence: 'observed', origin: 'catching', correlation: first, source: hostSource('tool') }, options);
+      expect(await readActivityDiagnostics(input, { view: 'detail', recordId: `e-${index + 1}` })).toMatchObject({
+        capsule: { uncertainty: expected } });
+    }
+    expect(await summary()).toMatchObject({ rawCapture: { status: 'verified', verified: 2077 } });
+  });
+
   it('orders separately timed credential, policy, network and parsing stages without inventing time from event spacing', async () => {
     const { record, summary } = await newRun();
     const origin = { ...first, requestDigest: hashDiagnostic('PRIVATE_UPSTREAM') };
@@ -353,11 +391,36 @@ describe('REQ-OPERATOR-081/082/083: private-safe current parent operation eviden
     expect(executed).toBe(false);
   });
 
+  it('rejects contradictory child failure reports and keeps old status-only events readable', () => {
+    const event = { kind: 'event', id: 'e-1', sequence: 1, generation: 1, timestamp: 1, owner: 'host', boundary: 'tool',
+      outcome: 'failed', code: 'tool-failed', origin: 'catching', evidence: 'observed', source: hostSource('tool'),
+      correlation: { taskId: 7 }, error: { ...captureError(new Error('PRIVATE_WRAPPER')), transportStatus: 422 } };
+    expect(eventSchema.parse(event)).toEqual(event);
+    const childFailure = { status: 422, reason: 'handler-error', durationMs: 0 };
+    expect(eventSchema.parse({ ...event, childFailure })).toEqual({ ...event, childFailure });
+    for (const invalid of [{ owner: 'sdk' }, { origin: 'originating' }, { code: 'authority-denied' }, { outcome: 'completed' },
+      { correlation: { taskId: 7, logicalOrdinal: 0 } }, { childFailure: { ...childFailure, reason: 'policy-denied' } },
+      { childFailure: { ...childFailure, status: 403 } },
+      { childFailure: { ...childFailure, body: 'PRIVATE' } }, { childFailure: { ...childFailure, durationMs: -1 } }]) {
+      expect(eventSchema.safeParse({ ...event, childFailure, ...invalid }).success).toBe(false);
+    }
+  });
+
   it('child SDK envelopes cannot assert Root journal refusal classification', () => {
     const envelope = { kind: 'event', id: 'e-1', sequence: 1, generation: 1, timestamp: 1, owner: 'sdk',
       boundary: 'settlement', outcome: 'failed', code: 'settlement-failed', origin: 'originating', evidence: 'observed',
       source: hostSource('settlement'), correlation: {} };
     expect(eventSchema.safeParse(envelope).success).toBe(true);
+    const cause = { service: 'github', publicCode: 'source-incomplete', operationId: `o-1-${'a'.repeat(64)}`,
+      timestamp: 1, durationMs: 8, transportStatus: 422 };
+    const source = { ...envelope, boundary: 'effect', source: hostSource('effect'), code: 'tool-failed',
+      origin: 'originating', correlation: { logicalOrdinal: 0, requestDigest: 'a'.repeat(64) }, cause };
+    expect(eventSchema.safeParse(source).success).toBe(false);
+    expect(eventSchema.safeParse({ ...source, owner: 'host' }).success).toBe(true);
+    for (const invalid of [{ service: 'PRIVATE_SERVICE' }, { url: 'https://PRIVATE_URL' }, { publicCode: 'PRIVATE_CODE' },
+      { operationId: `o-2-${'a'.repeat(64)}` }, { operationId: 'PRIVATE_KEY' }, { transportStatus: 403 }]) {
+      expect(eventSchema.safeParse({ ...source, owner: 'host', cause: { ...cause, ...invalid } }).success).toBe(false);
+    }
     expect(eventSchema.safeParse({ ...envelope, code: 'journal-unaccounted' }).success).toBe(false);
     expect(eventSchema.safeParse({ ...envelope, error: { ...captureError(new Error('PRIVATE_CHILD')),
       publicCode: 'journal-unaccounted', journal: { gate: 'final-binding', unresolved: 0, inspectedUnresolved: 0,

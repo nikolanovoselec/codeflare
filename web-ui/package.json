@@ -18,7 +18,7 @@
     "@mdi/js": "^7.4.47",
     "@solidjs/router": "^2.0.1",
     "@solidjs/web": "^2.0.6",
-    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-fit": "0.12.0-beta.336",
     "@xterm/xterm": "6.1.0-beta.340",
     "solid-js": "^2.0.6",
     "zod": "^4.6.7"

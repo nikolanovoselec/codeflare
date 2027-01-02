@@ -4,6 +4,7 @@ import { ForbiddenError } from '../lib/error-types';
 import { canInvokeOperator, inOperatorAudience } from '../lib/access';
 import { observePersonalDelegation, operatorDeployment, recheckOperatorSession } from '../lib/operator-identity';
 import { applicationSchedule } from './application-configuration';
+import { canDelegateCatalogReview } from './catalog-review';
 import type { OperatorApplicationDefinition } from './distribution';
 import { operatorOwnerKey } from './browser-activity';
 import { createOperatorExecutionContext, openOperatorExecutionAccess,
@@ -109,8 +110,11 @@ async function observe(context: ApplicationScheduleContext, record: ScheduleReco
       if (selected.value.installation.personalOwnerKey !== record.ownerKey) return { status: 'denied' };
       const observed = await observePersonalDelegation(authority, context.env, authority.delegation.routingGroups);
       if (observed.status !== 'current') return observed;
-      authority = { ...authority, human: observed.human, delegation: { version: 1, routingGroups: observed.routingGroups } };
+      authority = { ...authority, human: observed.human, delegation: { ...authority.delegation, routingGroups: observed.routingGroups } };
     } else if (!await administrator(context, authority)) return { status: 'denied' };
+    if (authority.delegation?.catalogReview || selected.value.release.requestedCapabilities.includes('catalog-review')) {
+      if (!authority.delegation?.catalogReview || !canDelegateCatalogReview(authority.human, selected.value)) return { status: 'denied' };
+    }
     if (!canInvokeOperator(authority.human, selected.value.operator)
       || (selected.value.operator.scheduleAudience !== undefined && !inOperatorAudience(authority.human, selected.value.operator.scheduleAudience))
       || !await selectionCurrent(context, record)
@@ -229,7 +233,7 @@ export async function retirePersonalSchedule(context: ApplicationScheduleContext
   const key = `${prefix}${ownerKey}:${installationId}`;
   await context.storage.transaction(async tx => {
     const record = await tx.get<ScheduleRecord>(key);
-    if (!record || record.installationRevision !== revision || keyOf(record) !== key) return;
+    if (!record || !(record.installationRevision <= revision) || keyOf(record) !== key) return;
     await tx.put(historyKey(record.scheduleId), { ...record, nextDue: undefined });
     await tx.delete(key);
     await resetAlarm(tx);

@@ -26,7 +26,7 @@ beforeEach(() => {
   serve = () => json({ items: [summary] });
   sessionRead = () => json({ sessions: [] });
   preview = { name: 'Synthetic Application', version: 'v0.1.2', description: 'Synthetic package invocation.',
-    application: { controlVersion: 1 }, inputSchema, guidedAssessment: false, guidedMode: null };
+    application: { controlVersion: 1 }, inputSchema, revision: 3, guidedAssessment: false, guidedMode: null };
   previewWire = () => preview;
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
     const target = new URL(url, window.location.origin);
@@ -62,6 +62,58 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
     expect(screen.getAllByText(/Execution: unknown/).length).toBeGreaterThan(0);
   });
 
+  it.each([
+    { source: 'shared Flue', cleanupEvidence: 'shared-flue-no-release-ack',
+      reason: /Cleanup: unconfirmed.*shared Flue.*per-run release.*assessment outcome in diagnostics without rerunning/i },
+    { source: 'legacy', cleanupEvidence: undefined,
+      reason: /Cleanup: unconfirmed.*no stop or release acknowledgement.*diagnostics for cleanup events without rerunning/i },
+  ])('REQ-OPERATOR-085: explains $source cleanup in management history and detail without fetching diagnostics', async ({ cleanupEvidence, reason }) => {
+    const run = { ...summary, executionStatus: 'completed', cleanupStatus: 'unknown', cleanupEvidence, collectionStatus: 'consumed' };
+    const requests: string[] = [];
+    serve = (url, init) => {
+      requests.push(`${init?.method ?? 'GET'} ${url.pathname}`);
+      return url.pathname.endsWith('/activity-1') ? json({ ...run, checkpoint: null, result: null }) : json({ items: [run] });
+    };
+    render(() => <OperatorManagementActivity onBackToCatalog={() => {}} />);
+    expect(await screen.findByText(reason)).toHaveTextContent(/Collection: consumed/);
+    await fireEvent.click(screen.getByRole('button', { name: 'View activity-1' }));
+    const details = within(await screen.findByRole('region', { name: 'Activity detail' }));
+    expect(details.getByText(reason)).toBeVisible();
+    expect(screen.queryByText(/Cleanup: unknown/i)).toBeNull();
+    if (!cleanupEvidence) expect(screen.queryByText(/shared Flue|SDK release confirmed/i)).toBeNull();
+    expect(requests).toEqual(['GET /api/operator-activities', 'GET /api/operator-activities/activity-1']);
+  });
+
+  it('keeps each owned run with its target, progress and actions, and returns focus from the exact detail', async () => {
+    const run = { ...summary, operatorName: 'CI Watch', version: 'v1.2.0', context: 'acme/site', progress: 'Checking deployment', executionStatus: 'waiting' };
+    const other = { ...run, activityId: 'activity-2', context: 'acme/api', executionStatus: 'completed', progress: null,
+      resultSummary: { assessed: 2, merged: 1, deferred: 1, notMerged: 0, unknown: 0 } };
+    const writes: string[] = [];
+    serve = (url, init) => {
+      if (init?.method === 'POST') writes.push(url.pathname);
+      return url.pathname.endsWith('/activity-1') ? json({ ...run, checkpoint: { stage: 'check' }, result: null }) : json({ items: [run, other] });
+    };
+    render(() => <OperatorManagementActivity onBackToCatalog={() => {}} />);
+    const site = within(await screen.findByRole('article', { name: /CI Watch.*acme\/site/ }));
+    const api = within(screen.getByRole('article', { name: /CI Watch.*acme\/api/ }));
+    expect(site.getByText('Checking deployment')).toBeVisible();
+    expect(site.getByRole('button', { name: 'Continue activity-1' })).toBeEnabled();
+    expect(api.queryByRole('button', { name: /continue/i })).toBeNull();
+    expect(api.getByText('Partial success')).toBeVisible();
+    expect(api.getByText('1 deferred')).toBeVisible();
+    const view = site.getByRole('button', { name: 'View activity-1' });
+    expect(view).toHaveAccessibleDescription(/CI Watch.*acme\/site/);
+    await fireEvent.click(view);
+    const details = within(await screen.findByRole('region', { name: 'Activity detail' }));
+    expect(details.getByRole('heading', { name: 'Activity detail' })).toHaveFocus();
+    expect(details.getByText('Ready to continue')).toBeVisible();
+    expect(details.getByText('Checking deployment')).toBeVisible();
+    await fireEvent.click(details.getByRole('button', { name: 'Back to My activity' }));
+    expect(screen.queryByRole('region', { name: 'Activity detail' })).toBeNull();
+    expect(view).toHaveFocus();
+    expect(writes).toEqual([]);
+  });
+
   it('shows normal Dispatcher provider-default without crashing or advertising Off or Medium', async () => {
     serve = url => url.pathname.endsWith('/activity-1') ? json({ ...summary, checkpoint: null, result: null,
       inferenceSelection: { source: 'pi-native', provider: 'groq', model: 'openai/gpt-oss-20b',
@@ -95,7 +147,7 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
     expect(admissions).toEqual([]);
     fireEvent.click(start);
     expect(await screen.findByText(/Activity start accepted/)).toBeInTheDocument();
-    expect(admissions).toEqual([{ installationId: 'installation-1', invocation: {} }]);
+    expect(admissions).toEqual([{ installationId: 'installation-1', revision: 3, invocation: {} }]);
   });
 
   it.each([undefined, ''])('does not infer required input from legacy configuredRepository=%j', async configuredRepository => {
@@ -116,7 +168,7 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
     expect(screen.queryByRole('textbox', { name: 'Repository' })).not.toBeInTheDocument();
     fireEvent.click(start);
     expect(await screen.findByRole('alert')).toHaveTextContent(/invalid invocation/i);
-    expect(mutations).toEqual([{ installationId: 'installation-1', invocation: {} }]);
+    expect(mutations).toEqual([{ installationId: 'installation-1', revision: 3, invocation: {} }]);
   });
 
   it('uses package-declared required fields and numeric minimum before preparing input', async () => {
@@ -179,10 +231,16 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
   });
   it('REQ-OPERATOR-058: AC7 requires a compatible application release for an unsupported installed package', async () => {
     window.history.replaceState({}, '', '/operators?invoke=installation-1');
-    preview = { name: 'Another Dispatcher', version: 'v2', guidedAssessment: false, guidedMode: null };
+    preview = { name: 'Another Dispatcher', version: 'v2', revision: 3, guidedAssessment: false, guidedMode: null };
     render(() => <OperatorManagement />);
     expect(await screen.findByText(/does not expose the application control contract.*compatible release.*Another Dispatcher/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start run' })).not.toBeInTheDocument();
+  });
+  it('REQ-OPERATOR-099: a shared installation needs a versioned preview before Administration can start a run', async () => {
+    previewWire = () => ({ ...preview, revision: undefined });
+    render(() => <OperatorManagementActivity installationId="installation-1" onBackToCatalog={() => {}} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/installation is unavailable/i);
+    expect(screen.queryByRole('button', { name: 'Start run' })).toBeNull();
   });
   it('requires an upgrade for an unsupported application control version without preparing work', async () => {
     window.history.replaceState({}, '', '/operators?invoke=installation-1');
@@ -196,6 +254,21 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
     expect(await screen.findByText(/upgrade|compatible release/i)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Start run' })).not.toBeInTheDocument();
     expect(writes).toEqual([]);
+  });
+
+  it('REQ-OPERATOR-049 AC7: announces the empty activity list after refresh without showing a stale result', async () => {
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    render(() => <OperatorManagementActivity onBackToCatalog={() => {}} />);
+    const activity = within(screen.getByRole('region', { name: 'My activity' }));
+    await activity.findByRole('button', { name: 'View activity-1' });
+    serve = () => pending;
+    fireEvent.click(activity.getByRole('button', { name: 'Refresh activities' }));
+    expect(activity.getByRole('status')).toHaveTextContent(/loading owned activities/i);
+    expect(activity.queryByRole('button', { name: 'View activity-1' })).toBeNull();
+    finish(json({ items: [] }));
+    await waitFor(() => expect(activity.getByRole('status')).toHaveTextContent(/no owned activity/i));
+    expect(activity.getByRole('button', { name: 'Refresh activities' })).toBeEnabled();
   });
 
   it('shows execution independently of cleanup and reconciles an explicit cancellation', async () => {
@@ -229,7 +302,7 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
     fireEvent.input(screen.getByRole('textbox', { name: 'Repository' }), { target: { value: 'nikolanovoselec/komodo' } });
     fireEvent.input(screen.getByRole('spinbutton', { name: 'Pull request number' }), { target: { value: '1253' } });
     fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
-    await waitFor(() => expect(admitted).toEqual({ installationId: 'installation-1', invocation: { repository: 'nikolanovoselec/komodo', pullRequest: 1253 } }));
+    await waitFor(() => expect(admitted).toEqual({ installationId: 'installation-1', revision: 3, invocation: { repository: 'nikolanovoselec/komodo', pullRequest: 1253 } }));
     expect(await screen.findByText(/Activity start accepted/)).toBeInTheDocument();
     expect(screen.queryByText('s'.repeat(43))).not.toBeInTheDocument();
   });
@@ -256,7 +329,7 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/state could not be confirmed/i);
     expect(writes).toEqual([
-      { path: '/api/operator-activities', body: { installationId: 'installation-1', invocation: { repository: 'nikolanovoselec/komodo', pullRequest: 1253 } } },
+      { path: '/api/operator-activities', body: { installationId: 'installation-1', revision: 3, invocation: { repository: 'nikolanovoselec/komodo', pullRequest: 1253 } } },
       { path: '/api/operator-activities/activity-2/start', body: { capability: 's'.repeat(43) } },
     ]);
     submitRun();
@@ -375,14 +448,15 @@ describe('REQ-OPERATOR-058: session-independent application preparation', () => 
       submitRun();
       expect(await screen.findByText(/Activity start accepted/)).toBeInTheDocument();
       expect(writes).toEqual([
-        { path: '/api/operator-activities', body: { installationId: 'installation-1', invocation: mode === 'empty'
+        { path: '/api/operator-activities', body: { installationId: 'installation-1', revision: 3, invocation: mode === 'empty'
           ? {} : { repository: 'owner/legacy', pullRequest: 1253 } } },
         { path: '/api/operator-activities/prepared-source-activity/start', body: { capability: 'k'.repeat(43) } },
       ]);
       fireEvent.click(await screen.findByRole('button', { name: 'prepared-source-activity' }));
       expect(await screen.findByRole('heading', { name: 'Activity detail' })).toBeInTheDocument();
       expect(screen.getByText('Activity ID: prepared-source-activity')).toBeInTheDocument();
-      expect(screen.getByText(/source assessment/)).toBeInTheDocument();
+      await fireEvent.click(screen.getByText('Result data'));
+      expect(await screen.findByText(/source assessment/)).toBeVisible();
       expect(screen.queryByText('k'.repeat(43))).not.toBeInTheDocument();
     });
 
@@ -401,7 +475,7 @@ describe('REQ-OPERATOR-058: session-independent application preparation', () => 
       submitRun();
       expect(await screen.findByText(/Activity start accepted/)).toBeInTheDocument();
       expect(writes).toEqual([
-        { path: '/api/operator-activities', body: { installationId: 'installation-1', invocation: {} } },
+        { path: '/api/operator-activities', body: { installationId: 'installation-1', revision: 3, invocation: {} } },
         { path: '/api/operator-activities/prepared-source-activity/start', body: { capability: 'k'.repeat(43) } },
       ]);
       pending.resolve(json({ sessions: [] }));
@@ -430,7 +504,7 @@ describe('REQ-OPERATOR-058: session-independent application preparation', () => 
     // This is the browser's public mutation ledger, not an internal helper count:
     // a denied admission may submit preparation only, never start or warm a Host.
     expect(writes).toEqual([
-      { path: '/api/operator-activities', body: { installationId: 'installation-1', invocation: {} } },
+      { path: '/api/operator-activities', body: { installationId: 'installation-1', revision: 3, invocation: {} } },
     ]);
   });
 });
@@ -705,6 +779,28 @@ describe('REQ-OPERATOR-081: AC6 retained Dispatcher diagnostics in Activity deta
     expect(state.mutations).toEqual([]);
   });
 
+  it.each([true, false])('distinguishes the tool response from archive and operation coverage, classified=%s', async classified => {
+    const { state } = ownedDiagnosticFixture();
+    const report = classified ? { childFailure: { reason: 'type-error', status: 422, durationMs: 38 } } : {};
+    Object.assign(state.summary.diagnosis, { code: 'tool-failed', transportStatus: 422, ...report });
+    Object.assign(state.detail.record, { owner: 'host', boundary: 'tool', code: 'tool-failed', origin: 'catching',
+      correlation: { taskId: 7 }, source: { package: 'codeflare', boundary: 'tool', baseVersion: null,
+        patchSetDigest: null, status: 'unavailable', frames: [] }, ...report });
+    Object.assign(state.detail.record.error, { transportStatus: 422, loss: [] });
+    Object.assign(state.detail.capsule, { code: 'tool-failed', error: state.detail.record.error, sdk: null, loss: [],
+      uncertainty: classified ? 'none-observed' : 'evidence-incomplete', affectedOperationsOmitted: classified ? 0 : null,
+      affectedOperations: classified ? [{ operationDigest: 'a'.repeat(64), effect: 'read', status: 'completed' }] : [] });
+    render(() => <OperatorManagement />);
+    await selectDiagnosticActivity();
+    const panel = await openDiagnostics();
+    fireEvent.click(panel.getByRole('button', { name: 'View failure evidence' }));
+    const detail = await panel.findByRole('region', { name: 'Record e-2' });
+    expect(detail).toHaveTextContent(classified ? /operator reported.*type error.*HTTP 422.*38 ms/i : /tool.*HTTP 422.*handler.*encod/i);
+    expect(detail).toHaveTextContent(classified ? /1 linked read.*completed/i : /did not track.*operations.*timeline/i);
+    expect(detail).not.toHaveTextContent(/no further reason|affected-effect|a failure was recorded at this step|GitHub refused/i);
+    expect(state.mutations).toEqual([]);
+  });
+
   it('reads a record detail with verified source links, bounded error lineage and uncertain affected effects without offering replay', async () => {
     const { state } = ownedDiagnosticFixture();
     Object.assign(state.detail.record.error!, { transportStatus: 403, transportReason: 'execution-inactive', transportDisposition: 'authority-denied' });
@@ -911,11 +1007,39 @@ describe('REQ-OPERATOR-081: AC6 retained Dispatcher diagnostics in Activity deta
     expect(state.mutations).toEqual([]);
   });
 
+  it('explains a protected tool read conflict without implying an inference request', async () => {
+    const { state } = ownedDiagnosticFixture();
+    state.summary.diagnosis = { state: 'observed-failure', code: 'tool-failed', lastConfirmedId: 'e-1',
+      failedId: 'e-2', nextCheck: 'inspect-failure', transportStatus: 409,
+      transportReason: 'operation-conflict', transportDisposition: 'operation-local' };
+    render(() => <OperatorManagement />);
+    await selectDiagnosticActivity();
+    const panel = await openDiagnostics(false);
+    expect(panel.getByText(/local operation conflict.*HTTP 409/i)).toBeVisible();
+    expect(panel.getByText(/Inspect the original operation and request comparison before retrying/)).toBeVisible();
+    expect(panel.queryByText(/inference request|vendor send|provider failed/i)).not.toBeInTheDocument();
+    expect(state.mutations).toEqual([]);
+  });
+
+  it('does not attribute a later operation conflict to an earlier model attempt', async () => {
+    const { state } = ownedDiagnosticFixture();
+    state.summary.diagnosis = { state: 'observed-failure', code: 'admission-denied', lastConfirmedId: null,
+      failedId: 'e-2', nextCheck: 'inspect-failure', transportStatus: 409,
+      transportReason: 'operation-conflict', transportDisposition: 'operation-local',
+      firstFailure: { id: 'e-1', generation: 3, boundary: 'model', code: 'admission-denied', correlation: {} } };
+    render(() => <OperatorManagement />);
+    await selectDiagnosticActivity();
+    const panel = await openDiagnostics(false);
+    expect(panel.getByText(/local operation conflict.*HTTP 409/i)).toBeVisible();
+    expect(panel.queryByText(/inference request|vendor send/i)).not.toBeInTheDocument();
+  });
+
   it('Task127: a private inference conflict shows HTTP409 and safe recovery without claiming a vendor failure', async () => {
     const { state } = ownedDiagnosticFixture();
     state.summary.diagnosis = { state: 'observed-failure', code: 'admission-denied', lastConfirmedId: 'e-1',
       failedId: 'e-2', nextCheck: 'inspect-failure', transportStatus: 409,
-      transportReason: 'operation-conflict', transportDisposition: 'operation-local' };
+      transportReason: 'operation-conflict', transportDisposition: 'operation-local',
+      firstFailure: { id: 'e-2', generation: 3, boundary: 'model', code: 'admission-denied', correlation: {} } };
     render(() => <OperatorManagement />);
     await selectDiagnosticActivity();
     const panel = await openDiagnostics(false);
@@ -1105,6 +1229,7 @@ describe('REQ-OPERATOR-081: AC6 retained Dispatcher diagnostics in Activity deta
     let signal: AbortSignal | null | undefined;
     routes.set(`${diagnosticPath}/export`, (_url, init) => { signal = init?.signal; return pending.promise; });
     const view = render(() => <OperatorActivityDiagnostics activityId="activity-1" openOnMount />);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Technical details' }));
     const exportButton = await screen.findByRole('button', { name: 'Export metadata' });
     await waitFor(() => expect(exportButton).not.toBeDisabled());
     fireEvent.click(exportButton);

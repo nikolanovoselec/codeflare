@@ -1169,6 +1169,36 @@ None.
 
 ---
 
+### REQ-TERM-065: Operator guidance
+
+**Intent:** Learn the available Operator actions and their consequences in the current view without trying them on real work.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Offer eligible dropdown tabs through Guided Tours in Settings. Let users restart the current view from Operators even with automatic tours off or an empty list. <!-- @impl: web-ui/src/lib/guided-tours/controller.ts::createGuidedTours --> <!-- @impl: web-ui/src/components/tours/OperatorTours.tsx::OperatorTourButton --> <!-- @test: web-ui/src/__tests__/components/OperatorTours.test.tsx (queues the eligible tab from Settings and replays each empty view without activating controls) --> <!-- @test: web-ui/src/__tests__/components/OperatorTours.test.tsx (keeps unavailable Operator tours out of Settings and rejects their replay) -->
+2. Explain published versions, updates, private imports and creation in the active chat. Guide only the visible decision without sending, installing, accepting permissions or discarding drafts. <!-- @impl: web-ui/src/lib/guided-tours/operators.ts::operatorTours --> <!-- @test: web-ui/src/__tests__/components/OperatorTours.test.tsx (guides a published release and private imports without installing or reading inputs) --> <!-- @test: web-ui/src/__tests__/components/OperatorTours.test.tsx (explains bulk updates only in the visible tab and never checks consent or follows a hidden editor) --> <!-- @test: web-ui/src/__tests__/components/OperatorTours.test.tsx (yields to creation drafts, preserves them behind discard and never sends to a chat) -->
+3. Guide installation setup, manual enablement, schedule consent, delegated review, submission, one-time execution, recovery and removal separately. Explain the effects of each choice without making it. <!-- @impl: web-ui/src/lib/guided-tours/targets.ts::operatorView --> <!-- @test: web-ui/src/__tests__/components/OperatorTours.test.tsx (separates enablement, delegated consent, setup, submission, one run and irreversible copy removal) -->
+4. Explain management registration, access, users and groups, limits, shared configurations, versions, permissions and policy only where available. Do not copy entered credentials or identities into guidance. <!-- @impl: web-ui/src/components/tours/OperatorTours.tsx::OperatorManagementTours --> <!-- @test: web-ui/src/__tests__/components/OperatorTours.test.tsx (guides only granted management actions and keeps unrevealed policy fields out of the tour) --> <!-- @test: web-ui/src/__tests__/components/OperatorTours.test.tsx (explains registration, grants and source limits without saving or disclosing credentials or directory entries) -->
+5. Guide administrators through review, delegated decisions, update checks, publication, removal and restoration. Distinguish approval from audience selection and shared execution. <!-- @impl: web-ui/src/lib/guided-tours/operators.ts::operatorTours --> <!-- @test: web-ui/src/__tests__/components/OperatorTours.test.tsx (guides version review, delegation evidence and owned activity without deciding or continuing work) --> <!-- @test: web-ui/src/__tests__/components/OperatorTours.test.tsx (targets only visible evidence, update checks, publication and removal controls in the current surface) -->
+6. Guide Runs and My activity through notification scope, status, results, diagnostics and evidence. Distinguish external results from an available owned session. Tour navigation never acknowledges, starts, resumes or cancels work. <!-- @impl: web-ui/src/lib/guided-tours/operators.ts::operatorTours --> <!-- @test: web-ui/src/__tests__/components/OperatorTours.test.tsx (never presents a GitHub result as the owned session, linked=%s) --> <!-- @impl: web-ui/src/lib/guided-tours/targets.ts::visibleSteps --> <!-- @test: web-ui/src/__tests__/components/OperatorTours.test.tsx (explains unread scope, status, result and diagnostics without marking, cancelling or opening evidence) --> <!-- @test: web-ui/src/__tests__/components/OperatorTours.test.tsx (guides version review, delegation evidence and owned activity without deciding or continuing work) -->
+7. Keep guidance reachable on narrow and wide screens. Yield to input, respect blocking dialogs and dismiss the tour before its enclosing view, restoring focus to the launcher after manual replay. <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::SpotlightLayer --> <!-- @test: web-ui/src/__tests__/components/OperatorTours.test.tsx (resumes Runs, restarts in place and dismisses before the dropdown handles Escape) --> <!-- @test: web-ui/src/__tests__/components/OperatorTours.test.tsx (yields to input before account progress arrives and permits an explicit restart) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyOperatorLayouts) -->
+
+**Notes:** [Operator walkthroughs](../../documentation/lanes/operators.md#operator-guided-tours) describe where to start each tour.
+
+**Constraints:** Nested editors, reviews and confirmations require explicit tour entry. Tour progress grants no access to Operators, directory entries or results.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-TERM-055](#req-term-055-guided-tours), [REQ-TERM-057](#req-term-057-guided-tours-in-settings), [REQ-TERM-060](#req-term-060-guided-tour-spotlight)
+
+**Verification:** Automated: [Operator tours](../../web-ui/src/__tests__/components/OperatorTours.test.tsx), [Chromium Operator layouts](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+
+**Status:** Implemented
+
+---
+
 ### REQ-TERM-059: Dashboard browser guidance
 
 **Intent:** Learn to use the browsers in Code Mode without first opening a separate tour.
@@ -1237,7 +1267,7 @@ None.
 
 1. Reading or changing progress requires authenticated active access. <!-- @impl: src/routes/preferences.ts::app.get('/tours', --> <!-- @impl: src/routes/preferences.ts::app.patch('/tours', --> <!-- @test: src/__tests__/routes/guided-tours.test.ts (requires active access for reads and writes) -->
 2. An account without saved preferences starts with automatic tours enabled and no progress. <!-- @impl: src/lib/guided-tour-storage.ts::readTourProgress --> <!-- @test: src/__tests__/routes/guided-tours.test.ts (keeps independent tours and automatic choice across rapid steps) -->
-3. Saving a tour or the automatic preference preserves the other entries, including during rapid updates. <!-- @impl: src/lib/guided-tour-storage.ts::patchTourProgress --> <!-- @test: src/__tests__/routes/guided-tours.test.ts (keeps independent tours and automatic choice across rapid steps) -->
+3. Saving a tour or the automatic preference preserves the other entries, including during rapid updates. Operator views use independent slots, not record identifiers. <!-- @impl: src/lib/guided-tours.ts::operatorTourIds --> <!-- @test: src/__tests__/routes/guided-tours.test.ts (keeps Operator tab, editor and administrator progress separate without accepting record identifiers) --> <!-- @test: web-ui/src/__tests__/api/guided-tours.test.ts (accepts Operator progress alongside workspace tours and rejects unrelated Operator slots) --> <!-- @impl: src/lib/guided-tour-storage.ts::patchTourProgress --> <!-- @test: src/__tests__/routes/guided-tours.test.ts (keeps independent tours and automatic choice across rapid steps) -->
 4. Invalid or mixed commands are rejected without mutation. <!-- @impl: src/lib/guided-tour-storage.ts::tourUpdate --> <!-- @test: src/__tests__/routes/guided-tours.test.ts (rejects mixed commands, prototype keys and malformed identifiers without mutation) -->
 5. Reset removes only the authenticated owner’s tour data. <!-- @impl: src/lib/guided-tour-storage.ts::patchTourProgress --> <!-- @impl: src/lib/guided-tour-storage.ts::deleteTourProgress --> <!-- @test: src/__tests__/routes/guided-tours.test.ts (resets only the authenticated owner without changing setup, tips or preferences) -->
 6. Account deletion clears only the removed owner’s tour data. <!-- @impl: src/lib/guided-tour-storage.ts::deleteTourProgress --> <!-- @impl: src/lib/user-cleanup.ts::deleteUserKvEntries --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (erases guided tours only for the removed account) -->
@@ -1251,7 +1281,7 @@ None.
 
 **Dependencies:** None.
 
-**Verification:** Automated: [Tour routes](../../src/__tests__/routes/guided-tours.test.ts), [Account deletion](../../src/__tests__/lib/user-cleanup.test.ts)
+**Verification:** Automated: [Tour routes](../../src/__tests__/routes/guided-tours.test.ts), [Tour client](../../web-ui/src/__tests__/api/guided-tours.test.ts), [Account deletion](../../src/__tests__/lib/user-cleanup.test.ts)
 
 **Status:** Implemented
 
@@ -2438,6 +2468,7 @@ None.
 
 1. Activating a terminal fits it to the visible container before publishing its PTY dimensions. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-MOB-021 AC1: fits the visible container when a terminal becomes active) -->
 2. A mobile keyboard geometry change refits the visible terminal before publishing its PTY dimensions. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-MOB-021 AC2: fits the visible container after keyboard geometry changes) -->
+3. Regular and Fullscreen use every complete terminal column without reserving an xterm scrollbar gutter. Preserve Regular scrollback, input and Fullscreen's own indicator across resizing and mode changes. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-MOB-021 AC3: fits all complete columns in the normal and alternate buffers without sacrificing scrollback) --> <!-- @manual: In a mobile terminal, resize, type at the last column, scroll through Regular history and switch to Fullscreen; verify its rightmost indicator is intact without a second gutter. -->
 
 **Constraints:** None.
 
@@ -2445,7 +2476,7 @@ None.
 
 **Dependencies:** [REQ-MOB-010](#req-mob-010-fitaddon-fit-calls-are-coordinated)
 
-**Verification:** Automated: [useTerminal.test.ts](../../web-ui/src/__tests__/hooks/useTerminal.test.ts)
+**Verification:** Automated: [useTerminal.test.ts](../../web-ui/src/__tests__/hooks/useTerminal.test.ts); Manual: [Verify terminal width on mobile](../../documentation/lanes/terminal-and-ide.md#verify-terminal-width-on-mobile)
 
 **Status:** Implemented
 

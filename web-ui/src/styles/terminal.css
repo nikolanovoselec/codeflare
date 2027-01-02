@@ -103,7 +103,7 @@
            the browser cannot interfere. Safe because:
            - No xterm code reads/writes _viewportElement.scrollTop
            - Mouse wheel handled by SmoothScrollableElement JS (scrollableElement.ts:370-389)
-           - Visible scrollbar is the overlay widget (.xterm-scrollable-element > .scrollbar)
+           - xterm's optional scrollbar is disabled independently of scrollback
            Originally mobile-only (Fix 9); extended to desktop (Fix 10) after
            the same jump-to-top manifested on desktop during long sessions. */
         .xterm .xterm-viewport {

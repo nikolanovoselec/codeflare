@@ -463,7 +463,7 @@ test('Task118: image PREPARE is byte-idempotent and does not rewrite pristine pa
   patchPiSubagentsNotifications(root);
   for (const [path, bytes] of Object.entries(prepared)) {
     assert.deepEqual(readFileSync(join(root, path)), bytes, 'exact prepared artifact contract on repeat');
-    if (!['src/index.ts', 'src/observation/notification.ts', 'src/lifecycle/subagent.ts'].includes(path)) {
+    if (!['src/index.ts', 'src/observation/notification.ts', 'src/lifecycle/subagent.ts', 'src/ui/agent-widget.ts'].includes(path)) {
       assert.equal(bytes.toString(), capture.sources[path], 'untouched upstream artifact contract');
     }
   }
@@ -477,6 +477,7 @@ for (const [drift, path, diagnostic] of [
   ['index', 'src/index.ts', /source digest changed/],
   ['notification', 'src/observation/notification.ts', /source digest changed/],
   ['run', 'src/lifecycle/subagent.ts', /source digest changed/],
+  ['widget', 'src/ui/agent-widget.ts', /source digest changed/],
   ['parent', 'src/lifecycle/parent-snapshot.ts', /source digest changed/],
   ['session', 'src/lifecycle/create-subagent-session.ts', /source digest changed/],
   ['prepared', 'src/observation/notification.ts', /source digest changed/],

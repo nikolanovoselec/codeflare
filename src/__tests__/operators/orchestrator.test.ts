@@ -267,6 +267,14 @@ describe('REQ-OPERATOR-016/061: opaque application preparation', () => {
     await start(3);
     expect(f.prepared).toMatchObject([{ intent: { expectedInstallationRevision: 3 } }]);
   });
+  it('REQ-OPERATOR-099: a shared installation changed after review cannot prepare a manual run', async () => {
+    const f = configured();
+    const { id: installationId, revision } = f.selection.installation;
+    f.selection.installation.revision++;
+    await expect(prepareOperatorActivity({ installationId, invocation: {}, revision },
+      { human: claims, accessJwt: 'private.jwt' }, f.host)).rejects.toMatchObject({ statusCode: 409 });
+    expect(f.prepared).toEqual([]);
+  });
   it('REQ-OPERATOR-016 AC2 /061 AC3/7: shared preparation carries the exact scheduler reservation and current management pins', async () => {
     const f = configured();
     f.selection.controlsRevision = 13;

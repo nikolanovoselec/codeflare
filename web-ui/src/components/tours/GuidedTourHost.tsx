@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, onFlush, Show, untrack } from 'solid-js';
 import { catalogue, type TourId } from '../../lib/guided-tours/catalogue';
 import type { createGuidedTours } from '../../lib/guided-tours/controller';
-import { chatTargets, resolveTour, visibleSteps } from '../../lib/guided-tours/targets';
+import { chatTargets, operatorView, resolveTour, visibleSteps } from '../../lib/guided-tours/targets';
 import TourSpotlight from './TourSpotlight';
 
 interface Props {
@@ -26,7 +26,7 @@ export default function GuidedTourHost(props: Props) {
   });
   // Sample eligibility at the launch, not when a later preference change enables tours.
   createEffect(() => props.editorSession, session => {
-    setEditor(tours.ready() && tours.allowed('vscode') ? session : undefined);
+    setEditor(untrack(() => tours.ready() && tours.allowed('vscode')) ? session : undefined);
   });
   const current = createMemo(() => {
     revision();
@@ -35,11 +35,18 @@ export default function GuidedTourHost(props: Props) {
     if (base && base !== 'settings' && base !== 'storage' && base === activeSurface() && editor() && tours.allowed('vscode')) return 'vscode';
     return base;
   });
+  // A local replay belongs to the selected workflow, not another record
+  // visited later. A blocking overlay or a hidden document only suspends it.
+  createEffect(() => {
+    const id = current();
+    const manual = tours.manual();
+    return id && manual?.startsWith('operator-') && manual !== id && !tours.request();
+  }, leave => { if (leave) tours.leave(); });
   const sequence = createMemo(() => {
     revision();
     const id = current();
     if (!id || !tours.allowed(id) || (paused() === id && !tours.request())) return;
-    const saved = tours.saved(id);
+    const saved = tours.restarting(id) ? undefined : tours.saved(id);
     if ((saved === 'completed' || saved === 'dismissed') && tours.request() !== id) return;
     const steps = visibleSteps(id, tours.caps(), editor(), id === 'dashboard');
     if (!steps.length) return;
@@ -60,12 +67,17 @@ export default function GuidedTourHost(props: Props) {
     const active = sequence();
     return active?.step.folded ? undefined : active;
   });
-  createEffect(resolved, active => {
-    if (!active) return;
-    if (active.id === 'vibe' && tours.saved('vibe') === 'history' && active.step.id !== 'history') {
-      tours.save('vibe', active.step.id);
-    }
-    if (tours.request() === active.id) {
+  // Resolve the request and its saved step together. The callback commits
+  // that snapshot without opening another untracked read of the queue.
+  createEffect(() => {
+    const active = resolved();
+    return active && { active, requested: tours.request() === active.id,
+      retired: active.id === 'vibe' && tours.saved('vibe') === 'history' && active.step.id !== 'history' };
+  }, state => {
+    if (!state) return;
+    const { active, requested, retired } = state;
+    if (retired) tours.save('vibe', active.step.id);
+    if (requested) {
       pause(undefined);
       if (active.id === 'github' || active.id === 'storage') select(active.id);
       tours.enter(active.id, active.step.id);
@@ -116,7 +128,7 @@ export default function GuidedTourHost(props: Props) {
         && (record.type === 'attributes' || [...record.addedNodes, ...record.removedNodes].some(node => node.nodeType === 1)))) schedule();
     });
     observer.observe(document.body, { childList: true, subtree: true,
-      attributeFilter: ['inert', 'hidden', 'open', 'aria-hidden', 'data-tour', 'data-codeflare-todo-open', 'disabled', 'aria-disabled', 'data-selecting', 'data-launch'] });
+      attributeFilter: ['inert', 'hidden', 'open', 'aria-hidden', 'data-tour', 'data-codeflare-todo-open', 'disabled', 'aria-disabled', 'data-selecting', 'data-launch', 'data-editing'] });
     const typing = (event: Event) => {
       const key = (event as KeyboardEvent).key;
       const target = event.target as Element | null;
@@ -125,7 +137,11 @@ export default function GuidedTourHost(props: Props) {
       if (surface === 'dashboard' && key === ' ' && target?.matches?.('button.github-flip-btn, button.panel-flip-back-btn')) return;
       // The editor owns the gesture. Never inspect the draft, prevent input or
       // submit commands. Resume on a later visit rather than cover suggestions.
-      pause(current() ?? surface);
+      const active = current();
+      if (target?.closest?.('.operator-dropdown,.operator-management') && !active?.startsWith('operator-')) {
+        // The panel may have opened before the progress read or the next paint.
+        pause(operatorView()?.id ?? surface);
+      } else pause(active ?? surface);
     };
     const embedded = new MutationObserver(schedule);
     let previous: Document | undefined;
@@ -183,6 +199,7 @@ export default function GuidedTourHost(props: Props) {
     document.addEventListener('focusin', interact, true);
     document.addEventListener('keydown', typing, true);
     document.addEventListener('beforeinput', typing, true);
+    document.addEventListener('compositionstart', typing, true);
     document.addEventListener('visibilitychange', schedule);
     document.addEventListener('load', schedule, true);
     window.addEventListener('resize', schedule);
@@ -197,6 +214,7 @@ export default function GuidedTourHost(props: Props) {
       document.removeEventListener('focusin', interact, true);
       document.removeEventListener('keydown', typing, true);
       document.removeEventListener('beforeinput', typing, true);
+      document.removeEventListener('compositionstart', typing, true);
       document.removeEventListener('visibilitychange', schedule);
       document.removeEventListener('load', schedule, true);
       window.removeEventListener('resize', schedule);

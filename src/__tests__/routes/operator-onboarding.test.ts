@@ -59,6 +59,25 @@ it('REQ-OPERATOR-045: a workspace cannot mint an onboarding request, forge ident
   expect((await request(path, '123', body)).ok).toBe(false);
 });
 
+it('REQ-OPERATOR-238: only the current owner can read a matching delivery receipt without issuing work', async () => {
+  const { request, controls, registry } = await fixture();
+  Object.assign(controls, { capabilityLimits: { private: {} } });
+  controls.permissions.createPrivate = controls.permissions.use;
+  const path = '/activities/agent-requests/ownersession/delivery';
+  const input = { id: crypto.randomUUID(), generation: 7 };
+  const receipt = { ...input, destination: { surface: 'terminal', conversation: 'selected' }, state: 'saved', entryId: 'aabbccdd' };
+  const owner = (await (await request('/activities')).json() as { items: { activityId: string }[] }).items[0].activityId;
+  Object.assign(registry, { agentDelivery: async (binding: typeof input & { sessionId: string }, subject: string) =>
+    subject === owner && binding.sessionId === 'ownersession' && binding.generation === 7 && binding.id === input.id ? receipt : null });
+  expect((await request(path, '123', input, false)).status).toBe(403);
+  expect((await request(path, '456', input)).status).toBe(404);
+  expect((await request(path, '123', { ...input, generation: 8 })).status).toBe(404);
+  expect((await request(path, '123', { ...input, owner })).status).toBe(400);
+  const response = await request(path, '123', input);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(await response.json()).toEqual(receipt);
+});
+
 it('REQ-OPERATOR-045: onboarding submissions separate creator and administrator, enforce CSRF and reject stale privilege', async () => {
   const { request, controls, account, registry } = await fixture();
   const path = '/activities/installations/private/submission', inbox = '/management/submissions';

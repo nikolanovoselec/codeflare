@@ -861,6 +861,14 @@ export function createPiWebRuntime(options: {
     return waiting ? 'question' : 'pending';
   }
 
+  function codeWriter() {
+    if (closed || retiring || bootPhase || !terminalTicket || !handoff.permits('terminal', 'work')) return;
+    try {
+      const observed = receipt('terminal');
+      if (observed && !observed.quit && !observed.released && processMatches(observed)) return observed;
+    } catch { /* Missing or invalid process evidence cannot authorize attachment. */ }
+  }
+
   return {
     handoff,
     get binding() { return binding; },
@@ -879,13 +887,7 @@ export function createPiWebRuntime(options: {
     get ready() { return chatReady && !closed; },
     get opening() { return chatUrl !== undefined && !chatReady && !closed; },
     get chatStartupSignal() { return chatStartup?.signal; },
-    codeAttachmentTicket() {
-      if (closed || retiring || bootPhase || !terminalTicket || !handoff.permits('terminal', 'work')) return;
-      try {
-        const observed = receipt('terminal');
-        if (observed && !observed.quit && !observed.released && processMatches(observed)) return terminalTicket;
-      } catch { /* Missing or invalid process evidence cannot authorize attachment. */ }
-    },
+    codeAttachmentTicket() { return codeWriter()?.ticket; },
     get generation() { return generation; },
     get legacyHerdr() { return legacyHerdr; },
     get cwd() { return cwd; },
@@ -898,8 +900,9 @@ export function createPiWebRuntime(options: {
     status() {
       const state = handoff.observe();
       if (legacyHerdr) return { ...state, phase: 'failed' as const, surface: 'terminal' as const };
+      const codeConversationId = state.surface === 'terminal' ? codeWriter()?.id : undefined;
       // Keep the outgoing frame visible while answering a question or draining.
-      return { ...state, ...(bootPhase && { phase: bootPhase }),
+      return { ...state, ...(bootPhase && { phase: bootPhase }), ...(codeConversationId && { codeConversationId }),
         ...(binding && state.phase === 'opening' && state.target === 'chat'
           && waitingOnStartupQuestion(binding, state.requestId) && { startupQuestion: true }),
         ...(chatUrl !== undefined && (state.surface === 'chat' || state.target === 'chat' && state.phase === 'opening') && { chatUrl }) };

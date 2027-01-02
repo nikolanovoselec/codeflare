@@ -48,7 +48,17 @@ function fixture() {
   const resolved = { operator, installation: installed, release, controlsRevision: 1 };
   const effects: string[] = [];
   const forbiddenEffect = (name: string) => { effects.push(name); throw new Error(`Installed read attempted ${name}`); };
+  let dismissedBy = '';
   const registry = {
+    dismissSharedInstallation: async (id: string, actor: { human: { email: string }; platformAdmin: boolean },
+      command: { revision: number; expectedName: string; confirmed: boolean }) => {
+      if (id !== installed.id || actor.platformAdmin || !command.confirmed || command.expectedName !== installed.name) {
+        return { ok: false, reason: 'not-found' };
+      }
+      if (command.revision !== installed.revision) return { ok: false, reason: 'revision-conflict' };
+      dismissedBy = actor.human.email;
+      return { ok: true };
+    },
     applicationScheduleStatus: async () => 'inactive',
     activateApplicationSchedule: async () => forbiddenEffect('activation'),
     listManagementOperators: async ({ limit }: { limit: number }) => ({ ...catalog, items: catalog.items.slice(0, limit) }),
@@ -82,11 +92,32 @@ function fixture() {
     `https://enterprise.example.test/api/operator-activities/installations${query}`, {
       headers: authenticated ? { 'cf-access-authenticated-user-email': identity.email } : {},
     }, bindings);
-  return { request, env, operator, hidden, installed, release, controls, catalog, manifests, resolved, effects };
+  const dismiss = (input: unknown, csrf = true) => app.request(
+    `https://enterprise.example.test/api/operator-activities/installations/${installed.id}/dismiss`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'cf-access-authenticated-user-email': identity.email,
+        ...(csrf && { 'X-Requested-With': 'XMLHttpRequest' }) }, body: JSON.stringify(input) }, env);
+  return { request, env, operator, hidden, installed, release, controls, catalog, manifests, resolved, effects, dismiss, dismissedBy: () => dismissedBy };
 }
 beforeEach(() => { identity.role = 'user'; identity.current = true; identity.email = 'invoker@example.test'; identity.groups = []; });
 
 describe('REQ-OPERATOR-086 AC5/6: current-human installed operator projection', () => {
+  it('removing shared rows requires CSRF and explicit confirmation even for a manager without Use', async () => {
+    const f = fixture();
+    const nobody = { mode: 'nobody', ...grant() };
+    Object.assign(f.controls, { permissions: { use: nobody, createPrivate: nobody, schedule: nobody,
+      manageShared: { mode: 'everyone', ...grant() } } });
+    f.operator.managers = grant([identity.email]);
+    const command = { expectedName: f.installed.name, revision: 7, confirmed: true };
+    expect((await f.dismiss(command, false)).status).toBe(403);
+    expect((await f.dismiss({ ...command, confirmed: false })).status).toBe(400);
+    expect((await f.dismiss({ ...command, platformAdmin: true })).status).toBe(400);
+    expect((await f.dismiss({ ...command, revision: 6 })).status).toBe(409);
+    expect(f.dismissedBy()).toBe('');
+    expect(await (await f.dismiss(command)).json()).toEqual({ id: f.installed.id, removed: true });
+    expect(f.dismissedBy()).toBe(identity.email);
+    expect(f.effects).toEqual([]);
+  });
+
   it('REQ-OPERATOR-086: private installation visibility depends on the owner, never the administrator role', async () => {
     const f = fixture();
     const personalOwnerKey = await operatorOwnerKey({ email: identity.email, issuer: 'https://access.example.test',
@@ -147,7 +178,7 @@ describe('REQ-OPERATOR-086 AC5/6: current-human installed operator projection', 
     const preview = await f.request(`/${f.installed.id}/preview`);
     expect(preview.status).toBe(200);
     expect(await preview.json()).toEqual({ name: manifest.name, description: manifest.description,
-      version: f.release.tagName, guidedAssessment: false, guidedMode: null,
+      version: f.release.tagName, revision: f.installed.revision, guidedAssessment: false, guidedMode: null,
       inputSchema: schema, application });
     const listed = await f.request();
     expect(listed.status).toBe(200);

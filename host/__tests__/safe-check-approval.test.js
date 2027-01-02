@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { findPrepared, planChecks, prepareChecks } from '../../image/safe-checks/provision.mjs';
 import { createRequire, registerHooks } from 'node:module';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -15,7 +19,7 @@ const pending = {
 };
 const text = result => result.content.filter(block => block.type === 'text').map(block => block.text).join('\n');
 
-async function fixture({ headless = false, child = false, useDefault = false, failPreparation = false } = {}) {
+async function fixture({ headless = false, child = false, useDefault = false, failPreparation = false, setup } = {}) {
   const extension = await import('../../preseed/agents/pi/extensions/safe-check-approval.ts');
   const tools = new Map([['ask_user_question', { name: 'ask_user_question', exposure: 'model-only' }]]);
   if (child) tools.set('ask_parent', { name: 'ask_parent' });
@@ -44,7 +48,7 @@ async function fixture({ headless = false, child = false, useDefault = false, fa
     },
   };
   if (useDefault) await extension.default(pi);
-  else await extension.registerSafeCheckApproval(pi, provider);
+  else await extension.registerSafeCheckApproval(pi, setup ?? provider);
   async function emit(event) {
     for (const handle of handlers.get(event.type) ?? []) await handle(event, ctx);
   }
@@ -93,7 +97,7 @@ test('default registration works without a provisioner until the first request u
   assert.match(JSON.stringify(await f.offer()), /vitest@4\.1\.3/);
 });
 
-test('the model gets one single-select questionnaire disclosing scope, edits, space and the five-minute Yes default', async () => {
+test('the setup question discloses scope, edits and space without repeating the countdown', async () => {
   const f = await fixture();
   const result = await f.run();
   const input = result.details.questionnaire;
@@ -115,8 +119,7 @@ test('the model gets one single-select questionnaire disclosing scope, edits, sp
   assert.match(disclosure, /825\s*MiB/i);
   assert.match(disclosure, /peak/i);
   assert.match(disclosure, /free|available/i);
-  assert.match(disclosure, /(?:five|5)[ -]*min/i);
-  assert.match(disclosure, /automatic|default|time[ -]?out/i);
+  assert.doesNotMatch(disclosure, /(?:five|5)[ -]*min|automatic yes|yes (?:after|in) |time[ -]?out/i);
   // Pi sends content, not details, to the model that must issue the next call.
   assert.match(text(result), /ask_user_question/);
   assert.match(text(result), /prepare_local_checks/);
@@ -354,12 +357,55 @@ test('absolute paths, traversal, files and symlink escapes never reach the provi
   }
 });
 
+test('REQ-AGENT-369: an otherwise prepared Workers project asks for the missing SDK before it can load', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'worker-import-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const manifest = { devDependencies: { vitest: '1.0.0', wrangler: '1.0.0', '@cloudflare/vitest-plugin': '1.0.0', agents: '1.0.0' } };
+  const packages = { '': manifest };
+  for (const [name, version] of Object.entries(manifest.devDependencies)) {
+    const path = `node_modules/${name}`;
+    const dest = join(dir, name === 'agents' ? 'package' : path);
+    mkdirSync(dest, { recursive: true });
+    writeFileSync(join(dest, 'package.json'), JSON.stringify({ name, version }));
+    writeFileSync(join(dest, 'index.js'), 'module.exports = 42;');
+    packages[path] = { version, integrity: `sha512-${Buffer.alloc(64).toString('base64')}`,
+      resolved: `https://registry.npmjs.org/${name}/-/${name.split('/').at(-1)}-${version}.tgz` };
+  }
+  const bytes = execFileSync('tar', ['-czf', '-', 'package'], { cwd: dir });
+  packages['node_modules/agents'].integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest));
+  writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages }));
+  writeFileSync(join(dir, 'vitest.config.ts'), 'throw Error("not executable during planning")');
+  const f = await fixture({ setup: { planChecks, prepareChecks: (plan, signal) => prepareChecks(plan, signal, async url => {
+    assert.equal(url, packages['node_modules/agents'].resolved);
+    return bytes;
+  }) } });
+  f.ctx.cwd = dir;
+  const args = { mode: 'vitest' };
+  const first = await f.offer(args);
+  assert.match(first.questions[0].options[0].description, /agents@1\.0\.0/);
+  assert.doesNotMatch(first.questions[0].options[0].description, /vitest@|wrangler@/);
+  const no = reply(first);
+  no.details.answers[0].answer = 'No';
+  await f.emit(no);
+  assert.equal(await findPrepared(dir, 'vitest'), undefined);
+  await f.emit(reply(await f.offer(args)));
+  assert.match(text(await f.run(args)), /manual approval/);
+  const prefix = await findPrepared(dir, 'vitest');
+  t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  assert.equal(createRequire(join(prefix, 'package.json'))('agents'), 42);
+  assert.equal(existsSync(join(dir, 'node_modules/agents')), false);
+  const ready = await f.run(args);
+  assert.equal(ready.details.questionnaire, undefined);
+  assert.match(text(ready), /collection|collect|run the.*check/i);
+});
+
 test('omitting directory plans in ctx.cwd; ready checks need neither a question nor provisioning', async () => {
   const f = await fixture();
   Object.assign(f.plan, { ready: true, tools: [], edits: [], peakMiB: 0 });
   const result = await f.run({ mode: request.mode });
   assert.notEqual(result.isError, true);
-  assert.match(text(result), /ready|available|nothing to (?:do|install|prepare)/i);
+  assert.match(text(result), /no missing supported vitest packages detected/i);
   assert.equal(result.details?.questionnaire, undefined);
   assert.deepEqual(f.planned.at(-1), { directory: cwd, mode: request.mode });
   assert.deepEqual(f.prepared, []);

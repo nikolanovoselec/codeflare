@@ -12,3 +12,23 @@
   padding-top: var(--space-2);
   border-top: 1px solid var(--color-border-subtle);
 }
+.operator-recovery-panel { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.operator-recovery-panel .operator-lock-count { font-weight: var(--font-semibold); color: var(--color-text-primary); }
+.operator-recovery-panel ul {
+  display: grid; padding: 0 var(--space-3); margin: 0; list-style: none; border: 1px solid var(--color-border-default);
+  background: var(--color-bg-surface); border-radius: var(--radius-md);
+}
+.operator-recovery-panel ul:empty { display: none; }
+.operator-recovery-panel li { padding-block: var(--space-3); }
+.operator-recovery-panel li + li { border-top: 1px solid var(--color-border-subtle); }
+.operator-recovery-panel li[data-state='blocked'] { color: color-mix(in srgb, var(--color-warning) 70%, var(--color-text-primary)); }
+.operator-dropdown .operator-recovery-panel .operator-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin: 0;
+}
+.operator-dropdown .operator-recovery-panel .admin-primary-button {
+  color: var(--color-warning); border-color: var(--color-warning); background: transparent;
+}
+.operator-dropdown .operator-recovery-panel .admin-primary-button:hover:not(:disabled) { background: var(--color-warning-muted); }
+.operator-dropdown .operator-recovery-trigger[aria-expanded="true"] {
+  background: var(--color-accent-muted); border-color: var(--color-accent); color: var(--operator-accent-ink);
+}

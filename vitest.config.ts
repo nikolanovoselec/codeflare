@@ -6,6 +6,7 @@ import { defineConfig } from 'vitest/config';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { NODE_SUITE_FILES } from './vitest.node-suite.mjs';
 import { loadWorkerSeed } from './scripts/ci/load-worker-seed.mjs';
+import { testDispatcherOAuth } from './scripts/dispatcher-oauth.mjs';
 
 const workersShard = process.env.NAME?.startsWith('backend-shard-');
 
@@ -67,6 +68,7 @@ export default defineConfig({
       enforce: 'pre',
       load: (id: string) => loadWorkerSeed(id),
     },
+    testDispatcherOAuth(),
     cloudflareTest(workerPoolOptions),
   ],
   test: {

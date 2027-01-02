@@ -133,6 +133,7 @@ it('REQ-IDE-065: a real writer process exiting fences input even while the prima
   writeFileSync(join(runtimeDir, 'terminal.json'), JSON.stringify({
     generation, ticket: 'initial', pid: writer.pid, startTime, instance: 'fixture-writer', id, cwd, path,
   }));
+  assert.equal(runtime.status().codeConversationId, id);
   const terminalId = `${sessionId}-1`;
   const session = fakeSession(terminalId);
   const input = [];
@@ -146,6 +147,7 @@ it('REQ-IDE-065: a real writer process exiting fences input even while the prima
   writer.stdin.end();
   await exited;
   assert.equal(session.isPtyAlive(), true);
+  assert.equal(runtime.status().codeConversationId, undefined);
   ws.emit('message', Buffer.from('after exit'), true);
   assert.equal(ws.closes[0]?.code, 1008);
   assert.deepEqual(input, ['before exit']);

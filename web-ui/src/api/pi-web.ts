@@ -10,6 +10,7 @@ const statusSchema = z.object({
   requestId: z.uuid().optional(),
   target: surface.optional(),
   chatUrl: z.string().optional(),
+  codeConversationId: z.string().optional(),
   startupQuestion: z.boolean().optional(),
   recovery: z.literal('reopen-session').optional(),
   resumedFromSavedBranch: z.literal(true).optional(),

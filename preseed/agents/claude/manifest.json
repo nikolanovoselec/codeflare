@@ -1157,6 +1157,12 @@
       "advanced"
     ]
   },
+  "skills/operator-authoring/references/administration.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
   "skills/operator-authoring/references/brief.md": {
     "modes": [
       "default",
@@ -1176,6 +1182,12 @@
     ]
   },
   "skills/operator-authoring/references/diagnose.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "skills/operator-authoring/references/manage.md": {
     "modes": [
       "default",
       "advanced"

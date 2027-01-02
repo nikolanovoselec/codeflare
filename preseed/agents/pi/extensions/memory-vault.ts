@@ -96,7 +96,7 @@ export interface MemoryVaultPi extends ToolActivationPi {
       display: boolean;
       details: { items: Array<Record<string, unknown>> };
     },
-    options: { deliverAs: "followUp"; triggerTurn: boolean },
+    options: { deliverAs: "followUp" | "steer"; triggerTurn: boolean },
   ): void;
 }
 
@@ -937,6 +937,7 @@ function sendDueExtractionMessages(
   queued: Set<string>,
   rejected: { retry?: () => boolean },
   trim: Record<string, unknown> | undefined,
+  deliverAs: "followUp" | "steer" = "followUp",
 ): void {
   const launches: Array<Record<string, unknown>> = [];
   const giveups: Array<Record<string, unknown>> = [];
@@ -1002,7 +1003,7 @@ function sendDueExtractionMessages(
       ].join("\n"),
       display: false,
       details: { items },
-    }, { deliverAs: "followUp", triggerTurn: true });
+    }, { deliverAs, triggerTurn: true });
     for (const item of items) queued.add(`${String(item.jobType)}:${String(item.requestId)}:${String(item.reminder)}`);
   };
   const launch = launches.find(item => item.jobType === "vault-extract");
@@ -1154,20 +1155,47 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
       aliasServicedWindow(session, before, retainedCount + before.promptCount - after.promptCount, after, retainedCount);
     } };
   });
+  let watch: { id: string; file: string; timer: ReturnType<typeof setInterval> } | undefined;
+  const checkSize = (ctx: any) => !!watch && watch.id === ctx.sessionManager.getSessionId?.()
+    && watch.file === ctx.sessionManager.getSessionFile?.() && trimming.checkSize(ctx);
+  const checkDuringWork = (ctx: any) => {
+    if (ctx.signal?.aborted || !checkSize(ctx)) return;
+    // Never parse history or run memory/Vault eligibility on a watchdog tick.
+    // A follow-up would wait for all tool calls to end, potentially indefinitely.
+    const item = trimming.collect(ctx);
+    if (item) sendDueExtractionMessages(pi, paths, dependencies, [], undefined, undefined,
+      queuedLaunches, rejected, item, "steer");
+  };
   const cancelTrimming = (abortedTurn?: Parameters<typeof trimming.cancel>[0]) => {
+    if (abortedTurn) checkSize(abortedTurn); // Preserve even a pre-dispatch crossing on the aborted branch.
     trimCheckpoint = undefined;
     trimming.cancel(abortedTurn);
   };
   const resetSessionTrimming = () => {
+    if (watch) clearInterval(watch.timer);
+    watch = undefined;
+    trimming.resetWatch();
     translatedCapture = undefined;
     cancelTrimming();
   };
-  for (const event of ["session_before_switch", "session_before_fork", "session_shutdown"]) pi.on(event, resetSessionTrimming);
+  // A later handler can veto the transition. Revoke pending work now, but
+  // keep this parent's watch and crossing latch until it actually leaves.
+  for (const event of ["session_before_switch", "session_before_fork"]) pi.on(event, () => cancelTrimming());
+  pi.on("session_shutdown", resetSessionTrimming);
 
   pi.on("session_start", (_event, ctx) => {
     resetSessionTrimming();
     if (isChildSession(ctx)) return;
     queuedLaunches.clear();
+    const id = ctx.sessionManager.getSessionId?.(), file = ctx.sessionManager.getSessionFile?.();
+    if (id && file) {
+      const timer = setInterval(() => {
+        if (watch?.timer !== timer) return;
+        try { checkDuringWork(ctx); } catch { /* Queued delivery can retry at the next owner boundary. */ }
+      }, 5_000);
+      timer.unref?.();
+      watch = { id, file, timer };
+    }
     const vaultExisted = existsSync(paths.vaultRoot);
     ensureDirs(paths);
     // Entrypoint owns production first initialization. The fallback below keeps
@@ -1213,10 +1241,7 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
     const cadenceKey = cadenceWindowKey(session, progress, currentCount, lastCount);
     const cadencePending = cadenceDue && !queuedLaunches.has(cadenceKey);
     const vaultRetryKey = `vault-scan:${session}`;
-    if (cadencePending) {
-      queuedLaunches.add(cadenceKey);
-      trimming.markDue(ctx);
-    }
+    if (cadencePending) queuedLaunches.add(cadenceKey);
     const blocker = blockedRevision(paths);
     if (blocker && blocker === vaultGraphRevision(paths.vaultRoot)) {
       announceVaultBlock(pi, paths);
@@ -1265,7 +1290,6 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
         });
         if (replacement) {
           if (activePrefixChanged) {
-            trimming.markDue(ctx);
             if (detectNewVaultRequestWhenNoneExists(pi, paths, dependencies, session, ctx)) queuedLaunches.delete(vaultRetryKey);
             else queuedLaunches.add(vaultRetryKey);
           }
@@ -1318,11 +1342,17 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
     const vault = !activeVault?.request.ownerSessionId || activeVault.request.ownerSessionId === session
       ? activeVault
       : undefined;
+    checkSize(ctx);
     sendDueExtractionMessages(pi, paths, dependencies, entries, memory, vault, queuedLaunches, rejected, trimming.collect(ctx));
   };
   pi.on("turn_end", (event, ctx) => {
     const message = event.message;
     if (event.outcome === "aborted" || ctx.signal?.aborted) { cancelTrimming(ctx); return; }
+    if (message?.role === "assistant" && message.stopReason === "toolUse"
+      && message.content?.some((block: any) => block.type === "toolCall")) {
+      checkDuringWork(ctx);
+      return;
+    }
     if (message?.role !== "assistant" || message.stopReason !== "stop"
       || !Array.isArray(message.content) || message.content.some((block: any) => block.type === "toolCall")) return;
     advanceExtraction(ctx);

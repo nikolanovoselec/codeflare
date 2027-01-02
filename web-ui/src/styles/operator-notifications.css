@@ -1,0 +1,30 @@
+.operator-notification-count {
+  display: inline-grid; place-items: center; flex: none; vertical-align: middle;
+  min-inline-size: 1.65em; min-block-size: 1.65em; aspect-ratio: 1; padding-inline: .25em;
+  border-radius: var(--radius-sm); background: var(--color-accent); color: var(--color-accent-contrast);
+  font-size: var(--text-xs); font-weight: var(--font-bold); line-height: 1; font-variant-numeric: tabular-nums;
+}
+.operator-activity-trigger.header-icon-button > .operator-notification-count {
+  position: absolute; inset-block-start: -.2em; inset-inline-end: -.25em;
+  box-shadow: 0 0 0 2px var(--color-bg-base); font-size: .6875rem;
+}
+.operator-activity-trigger.header-user-dropdown-item > .operator-notification-count { margin-inline-start: auto; }
+.operator-dropdown-segments [role='tab'], .operator-management .operator-sections a {
+  gap: var(--space-2); flex-wrap: wrap; align-content: center;
+}
+.operator-dropdown .operator-review-shortcut {
+  display: flex; align-items: center; gap: var(--space-2); flex: none; color: var(--operator-accent-ink);
+  min-height: 44px; padding: var(--space-2) var(--space-3); background: var(--color-accent-muted);
+  border-radius: var(--radius-md); text-decoration: none; font-weight: var(--font-semibold);
+}
+.operator-review-shortcut .operator-notification-count { margin-inline-start: auto; }
+.operator-review-shortcut[aria-disabled='true'] { opacity: .6; cursor: not-allowed; }
+.operator-dropdown .operator-run-query .operator-run-search { flex: 1 1 12em; }
+.operator-dropdown .operator-run-query select { flex: 1 1 10em; max-width: 100%; }
+.operator-dropdown .operator-run-filters .operator-mark-read {
+  display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px;
+  color: var(--operator-accent-ink); background: transparent; border-color: transparent; font-size: var(--text-sm);
+}
+.operator-mark-read[aria-disabled='true'] { cursor: progress; }
+.operator-read-error { flex-basis: 100%; color: var(--color-error); }
+.operator-read-status { color: var(--color-text-secondary); }

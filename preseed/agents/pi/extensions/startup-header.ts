@@ -82,14 +82,40 @@ function reportClassicTheme(enabled: boolean) {
 	process.stdout.write(enabled ? "\x1b]6973;1\x07" : "\x1b]6973;0\x07");
 }
 
-function terminalContext<T extends ExtensionContext>(ctx: T): T {
+// Open TUI selects its tips once per header. Reuse just the last frame;
+// Pi can preview a theme in place, so sampling its actual colors matters.
+function memoizeHeader(component: Component, ctx: ExtensionContext, pi: ExtensionAPI): Component {
+	let previous: readonly unknown[] | undefined;
+	let lines: string[] = [];
+	return new Proxy(component, {
+		get(target, property) {
+			if (property === "invalidate") return () => {
+				previous = undefined;
+				target.invalidate();
+			};
+			if (property !== "render") return boundProperty(target, property);
+			return (width: number) => {
+				const theme = ctx.ui.theme, model = ctx.model;
+				const inputs = [width, ctx.cwd, model?.provider, model?.id, pi.getThinkingLevel(), theme.name,
+					theme.fg("accent", "a"), theme.fg("muted", "m"), theme.fg("dim", "d")];
+				if (!previous || inputs.some((value, index) => value !== previous![index])) {
+					lines = target.render(width);
+					previous = inputs;
+				}
+				return lines.slice();
+			};
+		},
+	});
+}
+
+function terminalContext<T extends ExtensionContext>(ctx: T, pi: ExtensionAPI): T {
 	const ui = new Proxy(ctx.ui, {
 		get(target, key) {
 			if (key !== "setHeader" && key !== "setFooter") return boundProperty(target, key);
 			return (factory?: (...args: unknown[]) => Component) => Reflect.apply(target[key], target, [
 				factory && ((...args: unknown[]) => {
 					const component = factory(...args);
-					return new Proxy(component, {
+					const bounded = new Proxy(component, {
 						get(target, property) {
 							if (property !== "render") return boundProperty(target, property);
 							return (width: number) => {
@@ -101,6 +127,7 @@ function terminalContext<T extends ExtensionContext>(ctx: T): T {
 							};
 						},
 					});
+					return key === "setHeader" ? memoizeHeader(bounded, ctx, pi) : bounded;
 				}),
 			]);
 		},
@@ -138,7 +165,7 @@ export default function (pi: ExtensionAPI): void {
 					}
 					if (!prepared) return;
 					try {
-						const result = await handler(data, terminalContext(ctx));
+						const result = await handler(data, terminalContext(ctx, pi));
 						// Pi rebuilds the preview after each turn_end handler. Use this existing
 						// callback to service pending input before the next synchronous rebuild.
 						if (event === "turn_end" && record(data) && data.outcome === "completed"
@@ -150,7 +177,7 @@ export default function (pi: ExtensionAPI): void {
 				}]);
 			if (key === "registerCommand") return (name: string, command: Parameters<ExtensionAPI["registerCommand"]>[1]) =>
 				target.registerCommand(name, { ...command, async handler(args, ctx) {
-					if (ctx.mode === "tui" && ctx.hasUI && prepared) await command.handler(args, terminalContext(ctx));
+					if (ctx.mode === "tui" && ctx.hasUI && prepared) await command.handler(args, terminalContext(ctx, pi));
 				} });
 			return boundProperty(target, key);
 		},

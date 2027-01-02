@@ -114,11 +114,40 @@ reviewedLayouts.set('2.15.0', [
   },
   { ...layouts[1], sha256: '0b452327088858ac04cd1c7000f45a9301ae48a6b4a3b18d147d8068804bcccd' },
 ]);
+// Command contexts do not have executeTool. Reuse the package's two hosts
+// without registering a second tool or accepting out-of-band tool answers.
+const commandQuestion = `
+export async function askCommandQuestion(pi: ExtensionAPI, ctx: ExtensionContext, question: QuestionData, signal: AbortSignal) {
+	if (!ctx.hasUI || signal.aborted) return;
+	const typed = normalizeQuestionParams({ questions: [question] });
+	if (!validateQuestionnaire(typed).ok) return;
+	const id = crypto.randomUUID();
+	return withQuestionnaireDeadline(typed, signal, async deadline => {
+		if (signal.aborted) return rejectWithoutUi();
+		emitAskUserPromptEvent(pi, typed, id);
+		if (ctx.mode === "rpc" && hasDialogUI(ctx.ui)) return runRpcPath(pi, deadline.dialogs(ctx.ui), typed, id);
+		const open = new OpenQuestionnaire(id, typed.questions, "tui");
+		return runTuiPath(pi, ctx, typed, open, deadline);
+	});
+}
+`;
+const commandEdits = [
+  ['import { type OpenQuestionnaire, registerAnswerChannel }', 'import { OpenQuestionnaire, registerAnswerChannel }'],
+  ['export { buildQuestionnaireResponse, buildToolResult };', 'export { buildQuestionnaireResponse, buildToolResult };\n' + commandQuestion],
+];
 // 2.16.0 adds terminal wait status; the timeout integration points are unchanged.
 reviewedLayouts.set('2.16.0', [
   ...reviewedLayouts.get('2.15.0').map(layout => layout.path === 'ask-user-question.ts'
-    ? { ...layout, sha256: '0e36031c28193d6e137ddce1177af5356e81a4f76faf0232efabb4646d423f3b' }
+    ? { ...layout, sha256: '0e36031c28193d6e137ddce1177af5356e81a4f76faf0232efabb4646d423f3b',
+      replacements: [...layout.replacements, ...commandEdits],
+      upgrade: { sha256: 'f9405da78a0171cbf334a3f1d1cc360910594f030a7fbcf36b3747ea74937ea1', replacements: commandEdits } }
     : layout),
+  {
+    path: 'index.ts',
+    sha256: 'b02f8592949f3709f5fb585d79643577b4e6421f6b1e3ec3603ebc7715ac5a1d',
+    replacements: [['export default function (pi: ExtensionAPI)',
+      'export { askCommandQuestion } from "./ask-user-question.ts";\n\nexport default function (pi: ExtensionAPI)']],
+  },
   // The header is presentation only. Its length must not reject a valid batch.
   {
     path: 'tool/types.ts',
@@ -170,8 +199,10 @@ function replaceOnce(source, before, after, path) {
   return source.replace(before, after);
 }
 function transform(source, layout) {
-  if (digest(source) === layout.sha256) {
-    return layout.replacements.reduce((text, [before, after]) => replaceOnce(text, before, after, layout.path), source);
+  const hash = digest(source);
+  if (hash === layout.sha256 || hash === layout.upgrade?.sha256) {
+    const edits = hash === layout.sha256 ? layout.replacements : layout.upgrade.replacements;
+    return edits.reduce((text, [before, after]) => replaceOnce(text, before, after, layout.path), source);
   }
   const pristine = [...layout.replacements].reverse()
     .reduce((text, [before, after]) => replaceOnce(text, after, before, layout.path), source);

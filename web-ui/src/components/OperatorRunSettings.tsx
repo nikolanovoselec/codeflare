@@ -41,16 +41,17 @@ export const RunIntervalField: Component<{ interval: ReturnType<typeof createRun
     props.onChange?.(seconds);
   };
   const defaultLabel = () => formatRunInterval(props.defaultSeconds ?? 3600);
+  const description = () => `${id}-help${!props.interval.valid() ? ` ${id}-error` : ''}`;
   return <div class="operator-run-interval">
     <div class="operator-interval">
       <label class="admin-form-field">{label()}<input ref={input} type="number" min="1" step="1" required
         value={Number.isFinite(props.interval.quantity()) ? props.interval.quantity() : ''}
-        aria-invalid={!props.interval.valid() ? 'true' : 'false'} aria-describedby={`${id}-help${!props.interval.valid() ? ` ${id}-error` : ''}`}
+        aria-invalid={!props.interval.valid() ? 'true' : 'false'} aria-describedby={description()}
         disabled={props.disabled} onInput={event => {
           const quantity = props.interval.setQuantity(event.currentTarget.valueAsNumber);
           props.onChange?.(quantity * units[props.interval.unit()]);
         }} /></label>
-      <label class="admin-form-field">Interval unit<select value={props.interval.unit()} disabled={props.disabled}
+      <label class="admin-form-field">Interval unit<select value={props.interval.unit()} disabled={props.disabled} aria-describedby={description()}
         onChange={event => {
           const unit = props.interval.setUnit(event.currentTarget.value as Unit);
           props.onChange?.(props.interval.quantity() * units[unit]);
@@ -59,7 +60,7 @@ export const RunIntervalField: Component<{ interval: ReturnType<typeof createRun
       </select></label>
     </div>
     <button type="button" class="admin-secondary-button" disabled={props.disabled}
-      aria-label={`Reset ${label()} to default`} onClick={reset}>Reset interval</button>
+      aria-label={`Reset ${label()} to default`} aria-describedby={`${id}-help`} onClick={reset}>Reset interval</button>
     <small id={`${id}-help`}>Default: {defaultLabel()}. {props.description ?? 'Turning automatic runs off retains the interval and leaves manual runs available.'}</small>
     <Show when={!props.interval.valid()}><p id={`${id}-error`} role="alert">Enter a valid interval: positive whole seconds within the supported range.</p></Show>
   </div>;

@@ -93,6 +93,7 @@ function fixture() {
       unreadCount: number; latestSequence: number }> =>
       ({ items: [summary], nextCursor: null, workingCount: 1, unreadCount: 1, latestSequence: 1 })),
     acknowledgeOwnedActivities: vi.fn(async () => ({ unreadCount: 0 })),
+    markRunNotificationsRead: async (owner: typeof claims, receipt: string) => owner.subject === claims.subject && receipt === 'a'.repeat(64),
     getOwnedActivity: vi.fn(async (_ownerId: string, activityId: string) => activityId === summary.activityId ? summary : null),
     resolveManagementExecution: vi.fn(async (_id: string): Promise<unknown> => ({ ok: false, reason: 'not-found' })),
   };
@@ -149,12 +150,12 @@ describe('REQ-OPERATOR-027: authenticated owned activity browser surfaces', () =
     const selected = { operator: { id: 'operator-1', profile: 'dispatcher', repositoryUrl,
       invokers: { users: [claims.email], groups: [] } },
       release: { tagName: 'v0.1.47' }, manifestJson: JSON.stringify(manifest({ inputSchema, application: metadata })),
-      installation: { id: 'installation-1', configurationJson: JSON.stringify({ private: 'DO_NOT_PROJECT' }) } };
+      installation: { id: 'installation-1', revision: 5, configurationJson: JSON.stringify({ private: 'DO_NOT_PROJECT' }) } };
     f.registry.resolveManagementExecution.mockResolvedValue({ ok: true, value: selected });
     const response = await f.request('/installations/installation-1/preview?repository=foreign/repo&guidedMode=repository');
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ name: 'Test application', description: 'Package-owned workflow',
-      version: 'v0.1.47', guidedAssessment: false, guidedMode: null, inputSchema, application: metadata ?? null });
+      version: 'v0.1.47', revision: 5, guidedAssessment: false, guidedMode: null, inputSchema, application: metadata ?? null });
     f.registry.resolveManagementExecution.mockResolvedValue({ ok: false, reason: 'disabled' });
     expect((await f.request('/installations/installation-1/preview')).status).toBe(404);
     f.registry.resolveManagementExecution.mockResolvedValue({ ok: true, value: { ...selected,
@@ -172,7 +173,7 @@ describe('REQ-OPERATOR-027: authenticated owned activity browser surfaces', () =
     f.registry.resolveManagementExecution.mockResolvedValue({ ok: true, value: {
       operator: { id: 'operator-1', profile: 'dispatcher', repositoryUrl: 'https://github.com/nikolanovoselec/codeflare-operator-dispatcher',
         invokers: { users: [claims.email], groups: [] }, policy: { capabilities: policy.operatorInference ? ['fetch', 'inference'] : ['fetch'] } },
-      installation: { id: 'installation-1', releaseId: 'release-1', configurationJson: '{}',
+      installation: { id: 'installation-1', revision: 5, releaseId: 'release-1', configurationJson: '{}',
         policy: { capabilities: policy.installationInference ? ['fetch', 'inference'] : ['fetch'], resourceProfileId: null } },
       release: { tagName: 'v0.1.2' }, manifestJson: JSON.stringify(manifest({ name: 'Renovate Dispatcher', inputSchema: {
         type: 'object', additionalProperties: false, required: ['repository', 'pullRequest'],
@@ -183,7 +184,7 @@ describe('REQ-OPERATOR-027: authenticated owned activity browser surfaces', () =
     // Public preview contract: inference eligibility does not require a Host picker,
     // and URL-supplied source hints never choose the execution principal.
     const preview = await response.json();
-    expect(preview).toMatchObject({ name: 'Renovate Dispatcher', version: 'v0.1.2',
+    expect(preview).toMatchObject({ name: 'Renovate Dispatcher', version: 'v0.1.2', revision: 5,
       guidedAssessment: false, guidedMode: null, application: null });
     expect(preview).not.toHaveProperty('requiresSourceHost');
   });
@@ -211,6 +212,19 @@ describe('REQ-OPERATOR-027: authenticated owned activity browser surfaces', () =
     expect(acknowledged.status).toBe(200);
     expect(await acknowledged.json()).toEqual({ unreadCount: 0 });
     expect(registry.acknowledgeOwnedActivities).toHaveBeenCalledWith(expect.stringMatching(/^[0-9a-f]{64}$/), 1);
+  });
+
+  it('requires CSRF and a current owner receipt to mark run notifications read', async () => {
+    const { request } = fixture();
+    const path = '/notifications/read';
+    const body = { receipt: 'a'.repeat(64) };
+    expect((await request(path, 'POST', body, false)).status).toBe(403);
+    expect((await request(path, 'POST', { ...body, ownerKey: 'b'.repeat(64) })).status).toBe(400);
+    expect((await request(path, 'POST', { receipt: 'b'.repeat(64) })).status).toBe(409);
+    const response = await request(path, 'POST', body);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ marked: true });
+    expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
   it('keeps the retired explicit activation route closed even for a current administrator', async () => {
@@ -578,6 +592,35 @@ describe('REQ-OPERATOR-061: generic application controls', () => {
     expect((await activate()).status).toBe(403);
     expect(f.admitted).toHaveLength(1);
     expect(f.effects).toEqual([]);
+  });
+
+  it('REQ-OPERATOR-247: only an eligible manager can opt in on a personal Catalog schedule', async () => {
+    const f = activationFixture();
+    const everyone = { mode: 'everyone', users: [], groups: [] };
+    const managers = { users: [claims.email], groups: [] };
+    const reviewManagers = { ...managers, mode: 'selected' };
+    const permissions = { use: everyone, schedule: everyone, createPrivate: everyone, manageShared: reviewManagers };
+    f.kv._set(`user:${claims.email}`, { role: 'user', subscriptionTier: 'standard' });
+    const policy = { capabilities: ['catalog-review', 'inference'], resourceProfileId: null };
+    Object.assign(f.registry, { getManagementControls: async () => ({ revision: 1, managers, permissions }) });
+    Object.assign(f.selected, { sourceLimits: { automatic: true }, reviewManagers,
+      manifestJson: JSON.stringify(manifest({ application, requiredCapabilities: policy.capabilities })) });
+    Object.assign(f.selected.installation, { personalOwnerKey: await operatorOwnerKey(claims), catalog: true, policy });
+    Object.assign(f.selected.operator, { policy, managers, useAudience: everyone, scheduleAudience: everyone, catalogAudience: everyone });
+    Object.assign(f.selected.release, { requestedCapabilities: policy.capabilities });
+    const activate = (command: object) => f.request('/automatic/activation', 'POST', command);
+    const consent = { ...f.command, catalogReview: true };
+    expect((await activate(f.command)).status).toBe(403);
+    expect((await activate(consent)).status).toBe(202);
+    expect(f.admitted).toMatchObject([{ authority: { delegation: { catalogReview: true } } }]);
+    managers.users = [];
+    expect((await activate(consent)).status).toBe(403);
+    managers.users = [claims.email];
+    reviewManagers.mode = 'nobody';
+    expect((await activate(consent)).status).toBe(403);
+    reviewManagers.mode = 'selected';
+    Object.assign(f.selected.installation, { catalog: false });
+    expect((await activate(consent)).status).toBe(403);
   });
 
   it('activates only the declared schedule with revision and verified delegation, without a workspace or GitHub discovery', async () => {

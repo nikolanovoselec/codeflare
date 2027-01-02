@@ -60,6 +60,47 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     assert.equal(result.status, 0, result.stderr || result.stdout);
   });
 
+  it('REQ-AGENT-369: reports missing packages outside the requested tail without granting installation', t => {
+    const root = fixture('unused');
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const name = 'selected.test.mjs';
+    writeFileSync(join(root, name), `import '@missing/check-helper/subpath';`);
+    const pkg = join(root, 'node_modules', 'vitest');
+    mkdirSync(pkg);
+    writeFileSync(join(pkg, 'package.json'), JSON.stringify({ type: 'module', exports: { './node': './node.js' } }));
+    writeFileSync(join(pkg, 'node.js'), `
+      export function createVitest() {
+        console.error("Error: Cannot find package 'agents' imported from /project/activity.ts");
+        console.error('x'.repeat(70000));
+        throw new Error('collection failed');
+      }`);
+    for (const [mode, missing] of [['node-test', '@missing/check-helper'], ['vitest', 'agents']]) {
+      const check = run(root, [mode, '--tail=1', name]);
+      assert.equal(check.status, 1);
+      assert.equal(check.stdout.trimEnd().split('\n').length, 1);
+      assert.match(check.stderr, /prepare_local_checks/);
+      assert.ok(check.stderr.includes(mode) && check.stderr.includes(missing), check.stderr);
+      assert.match(check.stderr, /approval|ask_user_question/);
+      assert.doesNotMatch(check.stderr, /activity\.ts|subpath|npm install/);
+      assert.equal(existsSync(join(root, 'node_modules', missing)), false);
+    }
+  });
+
+  it('REQ-AGENT-369: does not offer package setup for generated files or successful tests', t => {
+    const root = fixture('unused');
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const name = 'selected.test.mjs';
+    for (const [code, status] of [[`import './missing.generated.mjs';`, 1],
+      [`console.error("Cannot find package 'dummy'");`, 0],
+      [`throw Error("Cannot find module '../build/foo'");`, 1],
+      [`throw Error("Cannot find package 'https://example.test/installer'");`, 1]]) {
+      writeFileSync(join(root, name), code);
+      const check = run(root, ['node-test', '--tail=2', name]);
+      assert.equal(check.status, status);
+      assert.doesNotMatch(check.stderr, /prepare_local_checks/);
+    }
+  });
+
   it('tails bounded test output without hiding a failing exit status', () => {
     const root = fixture('unused');
     writeFileSync(join(root, 'sample.test.mjs'), `

@@ -10,7 +10,7 @@ const tasks = Array.from({ length: 18 }, (_, i) => task(i + 1));
 
 // Exercise the real composer control, request events and DOM. Only the stock
 // popover controller and layout are simulated; Chromium covers actual focus/fit.
-function open(t) {
+function open(t, initialDraft = 'Keep') {
   const { document, MutationObserver } = parseHTML('<html><body><pi-web-app></pi-web-app></body></html>');
   const location = new URL(`https://example.test/api/pi-web/chat/g/1/a/${crypto.randomUUID()}/?session=current`);
   const lifetime = new AbortController();
@@ -28,14 +28,15 @@ function open(t) {
   });
   const page = document.documentElement;
   page.dataset.codeflareTodoState = 'active';
+  page.dataset.codeflareGoalState = 'none';
   const shell = document.querySelector('pi-web-app').attachShadow({ mode: 'open' });
   const editor = document.createElement('prompt-editor');
   shell.append(editor);
   const root = editor.attachShadow({ mode: 'open' });
   root.innerHTML = '<div class="editor-input"></div><button data-composer-action="thinking"></button>';
-  let panel, requestId, draft = 'Keep', focused = false;
+  let panel, requestId, draft = initialDraft, focused = false;
   editor.codeflareTodoPopup = popup => { panel = popup?.panel; };
-  editor.view = { state: { doc: draft }, dispatch({ changes }) { draft += changes.insert; }, focus() { focused = true; } };
+  editor.view = { state: { get doc() { return draft; } }, dispatch({ changes }) { draft += changes.insert; }, focus() { focused = true; } };
   const height = row => row.textContent.includes('wrapped') ? 80 : 40;
   const create = document.createElement.bind(document);
   document.createElement = tag => {
@@ -67,11 +68,20 @@ function open(t) {
   const list = () => panel.querySelector('.codeflare-todo-list');
   const row = id => [...list().children].find(el => el.querySelector('.codeflare-todo-detail')?.textContent.split(' ')[0] === `#${id}`);
   const emit = (name, data) => document.dispatchEvent(new CustomEvent(`codeflare-todo-${name}`, { detail: { requestId, ...data } }));
-  return { page, get panel() { return panel; }, get request() { return requestId; }, get draft() { return draft; },
+  return { page, goal: () => root.querySelector('[aria-label="Goal"]').click(),
+    get panel() { return panel; }, get request() { return requestId; }, get draft() { return draft; },
     get focused() { return focused; }, list, row, offset: id => row(id).getBoundingClientRect().top - list().getBoundingClientRect().top,
     reply: (tasks, id = requestId) => emit('list', { tasks, requestId: id, revision: crypto.randomUUID() }),
     invalidate: data => emit('invalidated', data) };
 }
+
+for (const initial of ['', 'Keep my objective']) test(`REQ-AGENT-316 AC5: Goal prefills cleanup only in an empty draft (${initial || 'empty'})`, t => {
+  const h = open(t, initial);
+  h.goal();
+  h.goal();
+  assert.ok(h.focused);
+  assert.equal(h.draft, initial || '/goal execute open tasks without scope expansion, update tasks and delete completed / accepted ones as you progress');
+});
 
 test('REQ-AGENT-332 AC7: live edits preserve the reading position, controls and unrelated content', t => {
   const h = open(t);

@@ -55,6 +55,19 @@ export const briefBundle: DispatcherApplication = { schemaVersion: 3, sourceComm
           .fetch(new Request(request.url, { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ kind: 'prepare', initialData: { settings: { sourceResponseBytes: 512 } } }) }), env);
       }
+      if (value.kind === 'handler-failure') {
+        const fail = () => {
+          if (value.fault === 'serialization') return { private: 1n };
+          if (value.fault === 'syntax') throw new SyntaxError('PRIVATE_SYNTAX');
+          if (value.fault === 'type') throw new TypeError('PRIVATE_TYPE');
+          if (value.fault === 'range') throw new RangeError('PRIVATE_RANGE');
+          throw Object.defineProperties({}, { message: { get() { throw Error('PRIVATE_GETTER'); } },
+            name: { get() { throw Error('PRIVATE_GETTER'); } } });
+        };
+        return application({ plan: fail, tool: fail }).fetch(new Request(request.url, { method: 'POST',
+          headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: value.phase, args: {},
+            initialData: { settings: { sourceResponseBytes: 512 } } }) }), env);
+      }
       if (value.kind === 'probe') {
         let denied = false;
         try { const r = await fetch('https://unbound.invalid/'); denied = !r.ok; } catch { denied = true; }

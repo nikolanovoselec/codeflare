@@ -86,13 +86,39 @@ it.each(['enterprise', 'onboarding'])('REQ-OPERATOR-043/045/070/075/099: reconci
     };
     const text = 'Summarize releases from owner/project';
     const hash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('hex');
-    await expect(grantOperatorRequest(env, ref, principal, { generation: 7, submission, requestHash, scope, text })).rejects.toThrow();
-    const panel = await grantOperatorRequest(env, ref, principal, { generation: 7, submission, requestHash: hash, scope, text });
-    const prompt = (key: string) => handleAgentLifecycle(new Request('https://operator.internal/v1/private/prompt', {
-      method: 'POST', headers: { 'x-codeflare-request': key, 'x-codeflare-submission': submission },
+    const destination = { surface: 'chat' as const, conversation: 'selected' };
+    await expect(grantOperatorRequest(env, ref, principal, { generation: 7, submission, requestHash, scope, text, destination })).rejects.toThrow();
+    await expect(grantOperatorRequest(env, ref, principal, { generation: 7, submission, requestHash: hash, scope, text })).rejects.toThrow();
+    await expect(grantOperatorRequest(env, ref, principal, { generation: 7, submission, requestHash: hash, scope, destination })).rejects.toThrow();
+    const panel = await grantOperatorRequest(env, ref, principal, { generation: 7, submission, requestHash: hash, scope, text, destination });
+    const panelHeaders = { 'x-codeflare-request': hash, 'x-codeflare-submission': submission,
+      'x-codeflare-surface': 'chat', 'x-codeflare-conversation': 'selected' };
+    const handoff = (action: string, extra: Record<string, string> = {}, body = action === 'status' ? '{}' : '') => handleAgentLifecycle(new Request(`https://operator.internal/v1/private/${action}`, {
+      method: 'POST', headers: { ...panelHeaders, ...extra }, body,
     }), env, ref, {} as ExecutionContext);
+    const prompt = (key: string) => handoff('prompt', { 'x-codeflare-request': key });
+    const binding = { ...ref, generation: 7, id: panel.id };
+    const receipt = () => registry.agentDelivery(binding, grantOwner);
+    const ack = { 'x-codeflare-grant': panel.id, 'x-codeflare-revision': '0', 'x-codeflare-entry': 'aabbccdd' };
+    expect(await receipt()).toEqual({ id: panel.id, generation: 7, destination, state: 'pending' });
+    expect(await registry.agentDelivery(binding, 'other-owner')).toBeNull();
+    expect(await registry.agentDelivery({ ...binding, generation: 8 }, grantOwner)).toBeNull();
     expect((await prompt(requestHash)).status).toBe(403);
-    expect(await (await prompt(hash)).json()).toEqual({ id: panel.id, text });
+    expect((await handoff('prompt', { 'x-codeflare-conversation': 'other' })).ok).toBe(false);
+    expect((await handoff('prompt', { 'x-codeflare-surface': 'terminal' })).ok).toBe(false);
+    expect((await handoff('delivered', ack)).ok).toBe(false);
+    expect((await handoff('prompt', {}, '{}')).ok).toBe(false);
+    const claims = await Promise.all([prompt(hash), prompt(hash)]);
+    expect(claims.filter(result => result.ok)).toHaveLength(1);
+    expect(await claims.find(result => result.ok)!.json()).toEqual({ id: panel.id, text });
+    expect((await handoff('status')).ok).toBe(false);
+    expect((await handoff('delivered', { ...ack, 'x-codeflare-grant': crypto.randomUUID() })).ok).toBe(false);
+    expect((await handoff('delivered', { ...ack, 'x-codeflare-conversation': 'other' })).ok).toBe(false);
+    expect(await receipt()).toMatchObject({ state: 'pending' });
+    expect((await handoff('delivered', ack)).ok).toBe(true);
+    expect(await receipt()).toEqual({ id: panel.id, generation: 7, destination, state: 'saved', entryId: 'aabbccdd' });
+    expect((await handoff('delivered', { ...ack, 'x-codeflare-entry': 'bbccddee' })).ok).toBe(false);
+    expect((await handoff('status')).ok).toBe(true);
     await expect(grantOperatorRequest(env, ref, { ...principal, human: { ...principal.human, expiresAt: 1 } },
       { generation: 7, submission: next(), requestHash, scope })).rejects.toThrow();
     const cancelEarly = (token: string) => handleAgentLifecycle(new Request('https://operator.internal/v1/private/cancel', {
@@ -104,8 +130,11 @@ it.each(['enterprise', 'onboarding'])('REQ-OPERATOR-043/045/070/075/099: reconci
     }), env, ref, {} as ExecutionContext);
     const fresh = next(), unverified = next();
     expect((await cancelLookup(unverified)).ok).toBe(true);
-    expect(await (await prompt(hash)).json()).toEqual({ id: panel.id, text });
+    expect((await prompt(hash)).ok).toBe(false); // Restart cannot claim or cancel a previously saved handoff.
     expect((await cancelLookup(submission)).ok).toBe(true);
+    expect(await receipt()).toMatchObject({ state: 'saved', entryId: 'aabbccdd' });
+    await registry.revokeAgentRequest(binding, grantOwner);
+    expect(await receipt()).toBeNull();
     expect((await prompt(hash)).status).toBe(403);
     await grant('install', fresh);
     expect(await registry.readAgentRequest({ ...ref, requestHash, submission: fresh })).toMatchObject({ submission: fresh });

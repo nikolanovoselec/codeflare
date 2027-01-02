@@ -169,7 +169,7 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 [REQ-AGENT-273](../../sdd/spec/agents.md#req-agent-273-pi-handoff-continuity) covers stopping feedback, no replay, and draft recovery.
 
 - For normal handoff, switch both ways in empty and populated conversations, then repeat from an earlier tree leaf. Expect matching native ID and branch, prior writer exit, and no replacement conversation on a failed open.
-- [Forced recovery](../../sdd/spec/agents.md#req-agent-311-vibe-to-code-switch-recovery) opens the last saved branch of the same transcript after Chat exits, without replay. The [packaged smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) checks this with an older live selection.
+- After Chat exits, [forced recovery](../../sdd/spec/agents.md#req-agent-311-vibe-to-code-switch-recovery) opens the same transcript’s last saved branch without replay or banner. Switch errors and retries appear below the workspace, never above the terminal. The [packaged smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) tests an older live selection.
 - Record matching identities as equality results. Do not record actual transcript IDs, paths, or content.
 - Start Chat-first and switch after prewarm orphan expiry without previously opening Terminal. The healthy primary is still available without counting as user activity. A secondary Classic Pi tab owns a different conversation.
 - Open Code, switch to Vibe and use Chat past the disconnect deadline. Return to Code without Stop or Resume. Expect the same session and conversation. The [Host test](../../host/__tests__/session-idle-timeout.test.js) simulates 12 hours.
@@ -467,7 +467,7 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - On a narrow screen, verify that a long provider/model label truncates from the left. The separate next-turn button may hide, but keyboard submission and Send or Stop remain usable. Confirm the button returns on a wide screen.
 - Use **Loop** to pause or resume. An active **Goal** pauses; a paused or otherwise resumable goal resumes ([REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls)).
 - For REQ-AGENT-316 AC2, check that inactive icons dim like Reasoning. Active icons are neutral at the enabled Attach icon’s opacity, with the accent on the button background only. Verify these states follow Pi, including after a slash command. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-workflow-button -->
-- With no current goal or only a completed goal, **Goal** focuses the composer. It prefills `/goal execute open tasks without scope expansion, update and close finished tasks as you progress` into an empty draft without sending, and leaves a nonempty draft unchanged.
+- With no unfinished goal, **Goal** focuses the composer without sending or changing existing text. An empty draft gets `/goal execute open tasks without scope expansion, update tasks and delete completed / accepted ones as you progress`.
 - During handoff or before the new conversation reports state, workflow actions are unavailable. Rejected commands are announced without changing their confirmed state.
 - Interrupt the workflow connection while Chat stays visible. After several failed connections, restore the network. Verify the controls and any running agent count return with fresh state and the same draft, without switching tabs, reloading Chat or resending a command.
 - With tasks, Validator, Loop and Goal active, leave an unsent draft and background the app. Have the test proxy drop updates without closing the connection and hold the next `_attention` connection’s first `workflow-state` message.
@@ -726,6 +726,8 @@ Guided Tours ([REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tour
 Open **Settings → Guided Tours** ([REQ-TERM-057](../../sdd/spec/terminal.md#req-term-057-guided-tours-in-settings)) to check progress or choose **Start**, **Resume** or **Replay**, even with **Automatic tours** off. The Settings tour runs in place. For another feature, follow its hint to open it. The tour waits until you do. Select **Cancel tour** on the notice or **Cancel queued tour** in Settings to withdraw the request.
 
 Progress follows your account. If a change couldn’t be saved, select **Retry** in Guided Tours. **Reset all tours → Confirm reset** clears all progress and turns automatic tours back on. It leaves Guided Setup and dashboard tips alone.
+
+For [Operator guided tours](operators.md#operator-guided-tours) ([REQ-TERM-065](../../sdd/spec/terminal.md#req-term-065-operator-guidance)), open **Operators** and select **Catalog**, **My Operators** or **Runs**. Choose **Tour** again inside a specific workflow or in Administration. Nested tours wait for you to start them. Navigating a tour does not approve a version, run an Operator or mark notifications as read.
 
 ### Guided tour entry checks
 
@@ -1152,11 +1154,17 @@ Decorative WebGL canvases retire permanently on coarse-pointer backgrounding or 
 
 #### FitAddon Management
 
+Regular and Fullscreen use the full grid width. `scrollbar.showScrollbar: false` disables xterm's gutter without disabling scrollback. Keep the fit add-on paired with the pinned xterm release: older fitters subtract a scrollbar even if it is hidden. Fullscreen's own indicator stays in the last terminal column.
+
 Browser events own keyboard geometry; refitting is not a continuous keyboard-state poll. Initial fitting retries a zero-height container for at most 20 animation frames. Keyboard refit (150-ms debounce), active-state RAF, ResizeObserver RAF and Herdr visibility-return RAF coordinate. A timer ID (`kbDebounceTimer`), not boolean, suppresses competing observer fits and clears safely on cancellation. Every fit requires mounted nonzero-height container; visibility return also requires visible document.
 
 Keyboard refits and activation explicitly own mobile bottom anchoring; terminal output writes have no anchoring callback, and generic scroll correction stays inactive while a touch keyboard is open. Mobile open keyboard intentionally fit/bottom-anchors using buffer-authoritative `scrollBufferToBottom()`. Herdr Pi fullscreen history instead receives trusted End after pane activation and before opening focus; already-open taps preserve viewport. Without keyboard, fit preserves manual reader position and follows bottom only if previously there.
 
 Re-command DOM through `resyncViewportScrollState()` on scroll-owning keyboard/activation/observer/init-overlay/lifecycle refits. Herdr visibility return fits, refreshes full xterm and sends same-size resize repaint. The shared layout refit skips sending a resize when dimensions are unchanged. The terminal's ResizeObserver can still forward the same dimensions through the resize-authority check. Herdr visibility return is a separate intentional same-size repaint. [REQ-MOB-010](../../sdd/spec/terminal.md#req-mob-010-fitaddon-fit-calls-are-coordinated), [REQ-MOB-021](../../sdd/spec/terminal.md#req-mob-021-terminal-follows-visible-container-changes), [REQ-MOB-022](../../sdd/spec/terminal.md#req-mob-022-herdr-mobile-input-focus-and-viewport).
+
+#### Verify terminal width on mobile
+
+To verify [REQ-MOB-021 AC3](../../sdd/spec/terminal.md#req-mob-021-terminal-follows-visible-container-changes), open a Regular terminal with scrollback. Resize the visible area, type through the last complete column, then scroll through earlier output by touch and return to the prompt. Switch to Fullscreen and repeat the resize. Verify the integrated indicator remains visible in the rightmost column while scrolling. Return to Regular and verify typing and scrollback still work. Neither mode should reserve a second gutter or clip the last column.
 
 ### Touch Input
 

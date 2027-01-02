@@ -169,6 +169,54 @@ export class Operations {
       throw new UnknownEffect(operationId, undefined, error);
     }
   }
+  async pendingReviews(cursor = null) {
+    if (cursor !== null) id(cursor);
+    const page = success(await this.#send('/v1/dispatcher/catalog-review', { operation: 'pending', cursor }));
+    check(exact(page, ['items', 'cursor']) && Array.isArray(page.items) && page.items.length <= 5);
+    if (page.cursor !== null) id(page.cursor);
+    for (const item of page.items) {
+      check(typeof item.valid === 'boolean');
+      this.#reviewPin(item.pin);
+    }
+    return page;
+  }
+  #reviewPin(pin) {
+    check(exact(pin, ['id', 'revision', 'controlsRevision', 'bundleDigest', 'manifestDigest', 'fingerprint'])
+      && positive(pin.revision) && positive(pin.controlsRevision) && digest(pin.bundleDigest)
+      && digest(pin.manifestDigest) && digest(pin.fingerprint), 'Invalid Catalog pin');
+    id(pin.id);
+  }
+  async decideReview(pin, decision, reason) {
+    this.#reviewPin(pin);
+    check(['approve', 'flag'].includes(decision) && typeof reason === 'string' && reason.trim() && reason.length <= 2048);
+    try {
+      const value = success(await this.#send('/v1/dispatcher/catalog-review', { operation: 'decide', pin, decision, reason }), pin.id);
+      check(exact(value, ['status', 'revision']) && value.status === (decision === 'approve' ? 'approved' : 'flagged')
+        && value.revision === pin.revision + 1);
+      return value;
+    } catch (error) {
+      if (error instanceof TransportDenied || error instanceof UnknownEffect) throw error;
+      throw new UnknownEffect(pin.id, undefined, error);
+    }
+  }
+  async storageRead(operationId, key) {
+    id(operationId);
+    check(typeof key === 'string' && key.length > 0, 'Invalid storage key');
+    const value = success(await this.#send('/v1/dispatcher/storage', { operationId, operation: 'read', key }));
+    check(exact(value, ['body']) && (value.body === null || typeof value.body === 'string'));
+    return value.body;
+  }
+  async storageWrite(operationId, key, body) {
+    id(operationId);
+    check(typeof key === 'string' && key.length > 0 && typeof body === 'string', 'Invalid storage write');
+    try {
+      const value = success(await this.#send('/v1/dispatcher/storage', { operationId, operation: 'write', key, body }), operationId);
+      check(exact(value, ['written']) && value.written === true);
+    } catch (error) {
+      if (error instanceof TransportDenied || error instanceof UnknownEffect) throw error;
+      throw new UnknownEffect(operationId, undefined, error);
+    }
+  }
   async publisher(operationId, candidate) {
     id(operationId);
     const value = success(await this.#send('/v1/dispatcher/publisher', { candidate, operationId }));
@@ -267,7 +315,11 @@ export function application(handlers) {
       if (!['prepare', 'settled'].includes(step.kind)) return new Response(null, { status: 400 });
       const limit = step.initialData.settings.sourceResponseBytes;
       if (!positive(limit)) return new Response(null, { status: 400 });
-      return Response.json(await handlers.plan(step, new Operations(send, limit)));
+      const api = new Operations(send, limit);
+      if (step.kind !== 'settled' || step.settlement?.status !== 'answered') {
+        Object.defineProperty(api, 'decideReview', { value: undefined });
+      }
+      return Response.json(await handlers.plan(step, api));
     } catch (error) {
       return new Response(null, { status: error instanceof UnknownEffect ? 409 : error instanceof TransportDenied ? 403 : 422 });
     }

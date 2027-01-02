@@ -18,12 +18,12 @@ For a different job change the package identity, target selection, source valida
   },
   "operatorCompiler": {
     "repository": "nikolanovoselec/codeflare",
-    "commit": "f22d2e131dad9ab933e256bed9ef144f8b2352b0",
+    "commit": "c475290a0d34e7d25e69da87dba8d270f98cb7e9",
     "files": {
-      "scripts/operator-package/compiler.mjs": "9b362ded97b9addb42a0ad2fb7c6ed9dc10a45caf12ee2049963271a4d4d2c2c",
+      "scripts/operator-package/compiler.mjs": "2ab07f03dad1a6d0ec1c57d5c4dda44a15e0d113cbe1220ceebf53977619ed8f",
       "scripts/operator-package/cli.mjs": "61640486ada027b318ba55ef67a71289672e04329549ef85eda871e547addfcd",
-      "scripts/operator-package/dispatcher.ts": "2fd5a3c93ca795adae731be0f3aafe120ed7f4091b3a85b71ba9a9840c906712",
-      "scripts/operator-package/dispatcher-runtime.mjs": "fdae6ba3b4ffbe462677d5d675595a25f3ad4feb80be91b9d51b37051db61455"
+      "scripts/operator-package/dispatcher.ts": "a98c98f388da9597d89d87383f4c4334ef8d5e27dd79c6ac23cb7ab98d12ef1f",
+      "scripts/operator-package/dispatcher-runtime.mjs": "6762b01b3f44933525e05e6292c2f4b90a8e12971cee8027a0724d969510fd34"
     }
   }
 }
@@ -372,7 +372,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: nikolanovoselec/codeflare
-          ref: f22d2e131dad9ab933e256bed9ef144f8b2352b0
+          ref: c475290a0d34e7d25e69da87dba8d270f98cb7e9
           path: compiler
           sparse-checkout: scripts/operator-package
           persist-credentials: false

@@ -4,6 +4,90 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2027-01-02
+
+- [REQ-OPERATOR-059](operators.md#req-operator-059-new-activity-observation), [082](operators.md#req-operator-082-diagnostic-fence-noninterference), [REQ-TERM-065](terminal.md#req-term-065-operator-guidance): re-notify on new problems beyond visible history, distinguish local conflicts from inference refusals, and target only owned sessions in tours.
+
+- [REQ-OPERATOR-237](operators.md#req-operator-237-administrator-submission-review), [255](operators.md#req-operator-255-responsive-submission-review), [042](operators.md#req-operator-042-activity-overview-sizing-follows-working-state), [245](operators.md#req-operator-245-browser-approval-of-operator-proposals): separate review layout and focus, Configure placement and destructive confirmation styling from authorization checks. Keep manual viewport acceptance for the dropdown.
+
+- [REQ-TERM-065](terminal.md#req-term-065-operator-guidance), [058](terminal.md#req-term-058-account-tour-progress): guide each available Operator view using its live controls and separate account progress. Editors and confirmations require explicit tour entry.
+
+- [REQ-OPERATOR-253](operators.md#req-operator-253-recoverable-catalog-removal): remove and restore any administrator listing independently of shared enablement. Removal withdraws every live version; restoration never republishes.
+
+- [REQ-OPERATOR-254](operators.md#req-operator-254-dispatcher-failure-and-collection-evidence), [084](operators.md#req-operator-084-activity-causal-diagnosis), [085](operators.md#req-operator-085-evidence-qualified-sdk-release-observation), [212](operators.md#req-operator-212-reported-dispatcher-outcome-detail): distinguish application errors from transport failures, retain linked reads and collection timing, and explain cleanup and older evidence gaps independently of the result.
+
+- [REQ-OPERATOR-099](operators.md#req-operator-099-installed-review-invocation-and-presentation), [226](operators.md#req-operator-226-installed-role-and-activation-projection): group My Operators actions and pair personal enablement with the schedule status without granting schedule consent.
+
+- [REQ-OPERATOR-059](operators.md#req-operator-059-new-activity-observation): let owners mark current run notifications read across pages in Runs and My activity without hiding later failures or affecting other badges.
+
+- [REQ-OPERATOR-042](operators.md#req-operator-042-activity-overview-sizing-follows-working-state), [099](operators.md#req-operator-099-installed-review-invocation-and-presentation), [237](operators.md#req-operator-237-administrator-submission-review), [245](operators.md#req-operator-245-browser-approval-of-operator-proposals), [248](operators.md#req-operator-248-personal-catalog-updates): use available space for Configure and submission review, restore queue focus, and distinguish enabled copies, eligible releases, update outcomes and destructive confirmations in the rendered UI.
+
+- [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface), [086](operators.md#req-operator-086-dropdown-runs-and-installed-workspace), [059](operators.md#req-operator-059-new-activity-observation): protect drafts across section and history changes; recheck Run once readiness after discard. Count interrupted preparations until summarized, without letting claimed reservations hide them.
+
+- [REQ-OPERATOR-234](operators.md#req-operator-234-administrator-catalog-publication), [240](operators.md#req-operator-240-personal-schedule-consent), [248](operators.md#req-operator-248-personal-catalog-updates): confirm exact-version withdrawals, review schedule authority before activation and open settings only on confirmed batch results.
+
+- [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface): summarize independent permissions, stage one audience at a time and separate environment, source-specific and advanced limits without changing the saved policy contract. [REQ-OPERATOR-033](operators.md#req-operator-033-activity-surface-resilience) groups owned activity by run and returns focus from detail to its card.
+
+- [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction), [238](operators.md#req-operator-238-owner-delegation-to-a-coding-session): show the active chat and request scope before sending, and make selected package files visible and removable before private import.
+
+- [REQ-OPERATOR-235](operators.md#req-operator-235-personal-catalog-activation), [086](operators.md#req-operator-086-dropdown-runs-and-installed-workspace): pair each release with its origin and review action, and each run with its target, status and result or diagnosis. Keep the named copy and settings together on wide screens. Protect drafts with a focused Keep editing / Discard edits dialog.
+
+- [REQ-OPERATOR-242](operators.md#req-operator-242-administrator-catalog-inventory-and-labels): keep the initial administrator inventory independent of setup previews, cancel superseded reads and surface slow requests with numeric stage timings.
+
+- [REQ-OPERATOR-237](operators.md#req-operator-237-administrator-submission-review): group the human queue by Operator before paging. Filter, expand version history, compare the live and submitted versions and review one exact release. Request changes has a separate feedback step. The agent cursor is unchanged.
+
+- [REQ-OPERATOR-249](operators.md#req-operator-249-shared-installation-dismissal): put Remove in each Operator's action row next to Configure and Run once, with separate personal and shared confirmation language.
+
+- [REQ-MOB-021 AC3](terminal.md#req-mob-021-terminal-follows-visible-container-changes): reclaim the xterm scrollbar gutter in Regular and Fullscreen. Keep scrollback and the renderer's final column across resize and buffer switches.
+
+- [REQ-OPERATOR-059](operators.md#req-operator-059-new-activity-observation): Count active and actionable runs, personal updates, returned changes and administrator reviews once on Operators. Show scoped counts on the corresponding tabs without refreshing open work.
+
+- [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface): Show saved permissions while current directory choices load, without waiting for Dispatcher routing or model settings. Keep editing locked until both reads succeed.
+
+- [REQ-OPS-054](operations.md#req-ops-054-committed-npm-runtime-lock-integrity): Require `ws` 8.x ≥8.23.4 in Landing, root and workflow Wrangler locks so test dependencies cannot reintroduce either WebSocket advisory.
+
+- [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface), [REQ-OPERATOR-086](operators.md#req-operator-086-dropdown-runs-and-installed-workspace): Operator screens follow your type size and accent, with larger touch targets and keyboard navigation. Review actions, permission changes and save results stay beside the copy or submission they affect.
+
+- [REQ-AGENT-367](agents.md#req-agent-367-pi-tool-turn-responsiveness), [REQ-AGENT-161](agents.md#req-agent-161-pi-startup-header-terminal-width-safety), [REQ-AGENT-267](agents.md#req-agent-267-repository-only-pi-session-status), [REQ-AGENT-081](agents.md#req-agent-081-rpiv-todo-session-isolation): Code skips repeated work when redrawing the header, showing agent progress and checking the current branch. Routine task results carry less deleted history without losing details from explicit reads.
+
+- [REQ-AGENT-369](agents.md#req-agent-369-approved-local-check-setup): Missing test imports now point to the owning check’s approval flow even in short output. Setup and test collection are reported separately.
+
+- [REQ-OPERATOR-247](operators.md#req-operator-247-delegated-scheduled-catalog-review), [REQ-OPERATOR-251](operators.md#req-operator-251-scheduled-catalog-review-authority), [REQ-OPERATOR-252](operators.md#req-operator-252-administrator-review-of-scheduled-decisions): Assigned managers can explicitly delegate approval of exact submitted versions to a scheduled Catalog copy without authorizing publication or installation. Flagged submissions stay pending for an administrator.
+
+- [REQ-OPERATOR-246](operators.md#req-operator-246-read-only-catalog-update-safety-review): Ask for a read-only, build-specific safety assessment in Catalog, Vibe or Code before deciding whether to approve an update.
+
+- [REQ-MEM-028](memory.md#req-mem-028-pi-active-transcript-size-retention): Advanced Pi now schedules managed transcript maintenance at 50 MB, even during extended tool use. Memory and Vault still use the twenty-prompt cadence.
+
+- [REQ-OPERATOR-237](operators.md#req-operator-237-administrator-submission-review): Separate submissions into individual review cards, each headed by its Operator and version and containing its own evidence and actions.
+
+- [REQ-OPERATOR-235](operators.md#req-operator-235-personal-catalog-activation), [REQ-OPERATOR-248](operators.md#req-operator-248-personal-catalog-updates): Catalog and My Operators flag newer eligible releases for personal copies so you can review one update or use Update All across pages, confirm each permission change and check individual results. Updated copies retain their settings but require fresh enablement and schedule consent.
+
+- [REQ-OPERATOR-243](operators.md#req-operator-243-personal-copy-identity-and-removal), [REQ-OPERATOR-249](operators.md#req-operator-249-shared-installation-dismissal), [REQ-OPERATOR-250](operators.md#req-operator-250-persistent-shared-assignments): In My Operators, remove a personal copy or hide a shared entry from your list alone. Administrators can require an active shared configuration for assigned runners without changing personal copies, work or consent.
+
+- [REQ-AUTH-009](authentication.md#req-auth-009-logout-dispatches-by-mode), [REQ-AUTH-022](authentication.md#req-auth-022-session-expiry-on-resume-produces-a-clean-sign-in-redirect-never-a-blank-page), [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction): Distinguish a Cloudflare challenge from an expired login. A challenged catalog offers neither logout nor registration, and a challenged import keeps its files and copy name without replaying the upload.
+
+- [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface), [224](operators.md#req-operator-224-installation-permission-choices-and-explanation), REQ-OPERATOR-068/223: Align the four Administration sections, searchable identity selections and labeled switches. Show missing prerequisites for independent private and curated limits before saving.
+- [REQ-OPERATOR-013](operators.md#req-operator-013-enterprise-operator-administration-authorization), REQ-OPERATOR-044/233: Replace administrator compiler entry with a managed local-build opt-in. Preserve earlier approvals on unrelated edits and warn before revocation blocks existing copies.
+
+- [REQ-OPERATOR-238](operators.md#req-operator-238-owner-delegation-to-a-coding-session), [REQ-AGENT-368](agents.md#req-agent-368-delegated-private-operator-delivery): Send Create with Codeflare to the active chat or focused MultiView pane without a picker. Confirm only a newly saved user message, retain unconfirmed drafts without replay and distinguish the chat reply from installation and test results.
+
+- [REQ-OPERATOR-081](operators.md#req-operator-081-retained-dispatcher-causal-evidence), REQ-OPERATOR-063, REQ-OPERATOR-231: Keep the original protected read refusal and timing across restart, distinguish an interrupted status check from failed work, and show which write still needs verification. A normal prior-receipt miss or blocked replay is not a new failed attempt.
+- [REQ-OPERATOR-091](operators.md#req-operator-091-protected-raw-logging-transport-and-delivery): Report zero recorded capture losses separately from an unavailable counter, even when optional timeline evidence is missing.
+
+- [REQ-OPERATOR-237](operators.md#req-operator-237-administrator-submission-review), [242](operators.md#req-operator-242-administrator-catalog-inventory-and-labels): Administrators can check approved GitHub submissions from Catalog using their own connection, compare the verified release with the latest approval and approve the exact build without publishing it, changing earlier audiences or needing the creator’s copy.
+- [REQ-OPERATOR-043](operators.md#req-operator-043-catalog-and-installations), [234](operators.md#req-operator-234-administrator-catalog-publication), [237](operators.md#req-operator-237-administrator-submission-review): Administrators can find approved submissions beside registrations, inspect version history and change or withdraw each audience without accessing the creator’s installation.
+- [REQ-OPERATOR-067](operators.md#req-operator-067-verified-catalog-identity-and-search), [235](operators.md#req-operator-235-personal-catalog-activation): An administrator can set one searchable Catalog display name across versions. Verified package identity and personal installation names remain unchanged.
+
+- [REQ-OPERATOR-043](operators.md#req-operator-043-catalog-and-installations), REQ-OPERATOR-226, REQ-OPERATOR-239, REQ-OPERATOR-240: Disable or confirm removal of an owned copy without losing history or releasing outstanding claims. Reinstall with fresh settings and no schedule.
+- [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction), REQ-OPERATOR-235, REQ-OPERATOR-236: Name private copies at import or later, distinguish them from Catalog copies on links and upgrades, and show existing review status without offering duplicate submissions.
+- [REQ-OPERATOR-058](operators.md#req-operator-058-guided-dispatcher-invocation), REQ-OPERATOR-099: Show the saved repository in manual review instead of asking for a second optional target.
+
+- REQ-OPERATOR-040, REQ-OPERATOR-042, [REQ-OPERATOR-086](operators.md#req-operator-086-dropdown-runs-and-installed-workspace), REQ-OPERATOR-209: Fit the Operator workspace to the available space and center list messages between notices and paging or guidance. Preserve pending actions and drafts, intercept outside clicks over embedded panes, and keep form controls, descriptions and five prompt lines readable at the selected scale.
+
+- [REQ-OPERATOR-020](operators.md#req-operator-020-operator-scoped-r2-interception), REQ-OPERATOR-014, REQ-OPERATOR-220, REQ-OPERATOR-224, REQ-OPERATOR-230: Enterprise and onboarding can authorize private and curated Dispatcher packages to read and write their own scoped R2 objects. The parent checks permissions on every operation and replay; packages receive neither bucket credentials nor access to Pi or Conductor files.
+
+- [REQ-AGENT-369](agents.md#req-agent-369-approved-local-check-setup): Use the existing countdown for setup approval. With temporary dependencies, render Solid components through the browser runtime and load the Workers Agents SDK and scoped Pi OAuth without running install scripts.
+
 ## 2027-01-01
 
 - [REQ-OPERATOR-236](operators.md#req-operator-236-private-creator-submission): Let the original creator preview and submit a newer verified GitHub release for separate Catalog review without reimporting, replacing either copy or carrying over approval. Codeflare verifies the owner’s access to the original repository before each follow-up resubmission and preserves feedback if GitHub denies access or policy blocks the proposal but allows a replacement.

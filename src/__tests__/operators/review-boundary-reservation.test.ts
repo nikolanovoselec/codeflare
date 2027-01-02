@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { env, runInDurableObject } from 'cloudflare:test';
 import { OperatorRegistry } from '../../operators/registry';
+import { operatorOwnerKey } from '../../operators/browser-activity';
 
 const protectedEnv = { ENCRYPTION_KEY: btoa('k'.repeat(32)) };
 const first = { repositoryId: 138, pullRequest: 34, protectedRef: 'refs/heads/main', contextDigest: 'a'.repeat(64),
@@ -88,6 +89,120 @@ describe('REQ-OPERATOR-053: exact-context preparation is one durable Registry re
     expect(await registry.listOwnedActivities(first.ownerKey)).toMatchObject([{
       activityId: a.value.activityId, executionStatus: 'unknown', attention: true,
     }]);
+  }));
+  async function interrupted(ctx: DurableObjectState) {
+    const bindings = { ...protectedEnv, ENTERPRISE_MODE: 'active' as const };
+    const registry = new OperatorRegistry(ctx, bindings);
+    const human = { subject: 'owner', email: 'owner@example.test', issuer: 'https://access.example.test',
+      audiences: ['app'], issuedAt: 1, expiresAt: Math.floor(Date.now() / 1000) + 300 };
+    const ownerKey = await operatorOwnerKey(human);
+    const counts = (viewer = human) => registry.operatorNotifications({ human: viewer, platformAdmin: false });
+    const reservation = await registry.reserveBoundaryPreparation({ ...first, ownerKey });
+    if (!reservation.ok) throw Error('Expected reservation');
+    return { registry, bindings, human, ownerKey, counts, activityId: reservation.value.activityId };
+  }
+  it('rejects stale notices and counts new attention once while a run remains working', () => withRegistry(async (_, ctx) => {
+    const { registry, ownerKey, human, activityId } = await interrupted(ctx);
+    const snapshot = () => registry.operatorNotifications({ human, platformAdmin: false }, true);
+    const run = { activityId, operatorId: first.operatorId, executionStatus: 'running' as const, cleanupStatus: 'pending' as const,
+      collectionStatus: 'unavailable' as const, attention: false, sessionId: null, source: null, updatedAt: Date.now() };
+    await registry.upsertOwnedActivity(ownerKey, run);
+    const running = await snapshot();
+    const blocked = { ...run, executionStatus: 'unknown' as const, attention: true };
+    await registry.upsertOwnedActivity(ownerKey, blocked);
+    expect(await registry.markRunNotificationsRead(human, running!.runReceipt!)).toBe(false);
+    expect(await snapshot()).toMatchObject({ runs: 1 });
+    expect(await registry.markRunNotificationsRead(human, (await snapshot())!.runReceipt!)).toBe(true);
+    await registry.upsertOwnedActivity(ownerKey, { ...blocked, updatedAt: blocked.updatedAt + 1 });
+    expect(await snapshot()).toMatchObject({ runs: 0 });
+    await registry.upsertOwnedActivity(ownerKey, run);
+    expect(await snapshot()).toMatchObject({ runs: 0 });
+    await registry.upsertOwnedActivity(ownerKey, { ...run, activityId: 'another' });
+    const other = await snapshot();
+    expect(other).toMatchObject({ runs: 1 });
+    await registry.upsertOwnedActivity(ownerKey, blocked);
+    expect(await registry.markRunNotificationsRead(human, other!.runReceipt!)).toBe(false);
+    expect(await snapshot()).toMatchObject({ runs: 2 });
+    await registry.upsertOwnedActivity(ownerKey, { ...blocked, activityId: 'another' });
+    expect(await snapshot()).toMatchObject({ runs: 2 });
+    expect(await registry.markRunNotificationsRead(human, (await snapshot())!.runReceipt!)).toBe(true);
+    expect(await snapshot()).toMatchObject({ runs: 0 });
+    expect(await registry.listOwnedActivityPage(ownerKey, null)).toMatchObject({ workingCount: 2, unreadCount: 0 });
+  }));
+  it('marks the observed run notices across pages and restarts without suppressing new activity or a later failure', () => withRegistry(async (_, ctx) => {
+    const { registry, bindings, human, ownerKey, counts, activityId } = await interrupted(ctx);
+    const actor = { human, platformAdmin: false };
+    const snapshot = () => registry.operatorNotifications(actor, true);
+    const run = { operatorId: first.operatorId, executionStatus: 'running' as const, cleanupStatus: 'pending' as const,
+      collectionStatus: 'unavailable' as const, attention: false, sessionId: null, source: null, updatedAt: Date.now() };
+    for (let n = 0; n < 22; n++) await registry.upsertOwnedActivity(ownerKey, { ...run, activityId: `work-${n}` });
+    const failed = { ...run, activityId: 'work-3', attention: true, executionStatus: 'failed' as const };
+    await registry.upsertOwnedActivity(ownerKey, failed);
+    await registry.acknowledgeOwnedActivities(ownerKey, 22);
+    const before = await snapshot();
+    expect(before).toMatchObject({ runs: 23, runReceipt: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    const other = { ...human, email: 'elsewhere@example.test', subject: 'other' };
+    expect(await registry.markRunNotificationsRead(other, before!.runReceipt!)).toBe(false);
+    expect(await registry.markRunNotificationsRead(human, before!.runReceipt!)).toBe(true);
+    const reopened = new OperatorRegistry(ctx, bindings);
+    expect(await reopened.operatorNotifications(actor)).toMatchObject({ runs: 0 });
+    expect(await reopened.listOwnedActivityPage(ownerKey, null)).toMatchObject({ workingCount: 21, unreadCount: 0 });
+    expect(await reopened.listOwnedActivities(ownerKey)).toContainEqual(expect.objectContaining({ activityId, attention: true }));
+    await reopened.upsertOwnedActivity(ownerKey, { ...failed, updatedAt: failed.updatedAt + 1 });
+    expect(await counts()).toMatchObject({ runs: 0 });
+    const history = async () => (await reopened.listOwnedActivities(ownerKey)).map(item => item.activityId);
+    const retained = await history();
+    expect(retained).not.toContain('work-1');
+    const cleared = await counts();
+    await reopened.upsertOwnedActivity(ownerKey, { ...failed, activityId: 'work-1' });
+    await reopened.upsertOwnedActivity(ownerKey, { ...failed, activityId: 'work-1', updatedAt: failed.updatedAt + 1 });
+    expect(await counts()).toEqual({ ...cleared, runs: 1 });
+    expect(await history()).toEqual(retained);
+    expect(await registry.markRunNotificationsRead(human, (await snapshot())!.runReceipt!)).toBe(true);
+    expect(await counts()).toEqual(cleared);
+    await reopened.upsertOwnedActivity(ownerKey, { ...failed, activityId: 'work-4' });
+    expect(await counts()).toMatchObject({ runs: 1 });
+    const stale = await snapshot();
+    await reopened.upsertOwnedActivity(ownerKey, { ...run, activityId: 'later' });
+    expect(await registry.markRunNotificationsRead(human, stale!.runReceipt!)).toBe(false);
+    await reopened.upsertOwnedActivity(ownerKey, { ...run, activityId: 'work-0', executionStatus: 'completed' });
+    expect(await counts()).toMatchObject({ runs: 2 });
+    await registry.acknowledgeOwnedActivities(ownerKey, 23);
+    await reopened.upsertOwnedActivity(ownerKey, { ...run, activityId: 'later', executionStatus: 'completed' });
+    expect(await counts()).toMatchObject({ runs: 1 });
+    await reopened.upsertOwnedActivity(ownerKey, { ...run, activityId });
+    expect(await counts()).toMatchObject({ runs: 2 });
+    expect(await registry.markRunNotificationsRead(human, (await snapshot())!.runReceipt!)).toBe(true);
+    expect(await counts()).toMatchObject({ runs: 0 });
+  }));
+  it('keeps an interrupted run visible and counted behind 100 claimed reservations', () => withRegistry(async (_, ctx) => {
+    const { registry, ownerKey, counts, activityId } = await interrupted(ctx);
+    for (let i = 1; i <= 100; i++) {
+      const pullRequest = first.pullRequest + i;
+      ctx.storage.sql.exec('INSERT INTO operator_boundary_preparations VALUES(?,?,?)', first.repositoryId, pullRequest,
+        JSON.stringify({ ...first, ownerKey, pullRequest, phase: 'claimed', activityId: `claimed-${i}` }));
+    }
+    expect(await registry.listOwnedActivities(ownerKey)).toMatchObject([{ activityId, attention: true }]);
+    expect(await counts()).toMatchObject({ runs: 1 });
+  }));
+  it('counts an interrupted preparation only for its owner and only once across summary publication', () => withRegistry(async (_, ctx) => {
+    const { registry, human, ownerKey, counts, activityId } = await interrupted(ctx);
+    expect(await counts()).toMatchObject({ runs: 1 });
+    expect(await counts({ ...human, subject: 'other', email: 'other@example.test' })).toMatchObject({ runs: 0 });
+    const summary = { activityId, operatorId: first.operatorId, executionStatus: 'running' as const, cleanupStatus: 'pending' as const,
+      collectionStatus: 'unavailable' as const, attention: false, sessionId: null, source: 'pr-boundary', updatedAt: Date.now() };
+    await registry.upsertOwnedActivity(ownerKey, summary);
+    expect(await counts()).toMatchObject({ runs: 1 });
+    await registry.acknowledgeOwnedActivities(ownerKey, 1);
+    expect(await counts()).toMatchObject({ runs: 1 });
+    await registry.upsertOwnedActivity(ownerKey, { ...summary, executionStatus: 'completed' });
+    expect(await counts()).toMatchObject({ runs: 0 });
+    // Eviction of an acknowledged summary must not revive the original reservation.
+    for (let i = 0; i < 20; i++) await registry.upsertOwnedActivity(ownerKey, { ...summary, activityId: `work-${i}` });
+    expect(await counts()).toMatchObject({ runs: 20 });
+    const next = await registry.reserveBoundaryPreparation({ ...first, ownerKey, pullRequest: 35, contextDigest: 'd'.repeat(64) });
+    if (!next.ok) throw Error('Expected another reservation');
+    expect(await counts()).toMatchObject({ runs: 21 });
   }));
   it('persists one protected handoff only after exact Activity preparation without exposing the token on lookup', () => withRegistry(async registry => {
     const reserved = await registry.reserveBoundaryPreparation(first);

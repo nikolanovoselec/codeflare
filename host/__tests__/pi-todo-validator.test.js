@@ -5,6 +5,10 @@ import { setImmediate as tick } from 'node:timers/promises';
 import test from 'node:test';
 import { check, create, criterion, done, fixture, request } from '../__fixtures__/pi-todo-validator.mjs';
 
+// This suite exercises the ordinary editable graph. The separate policy suite
+// starts both TUI and RPC fixtures with strict graph validation explicitly on.
+test.before(() => { process.env.CODEFLARE_STRICT_GRAPH_VALIDATION = 'false'; });
+
 for (const mode of ['default', 'advanced']) test(`REQ-AGENT-341 AC1: ${mode} seed loads its own opt-in validator`, async t => {
   const h = await fixture(t, { mode });
   await h.control('');
@@ -33,6 +37,33 @@ for (const mode of ['default', 'advanced']) test(`REQ-AGENT-341 AC1: ${mode} see
   await h.call(done);
   assert.equal((await h.list())[0].status, 'completed');
   assert.deepEqual(h.launches, []);
+});
+
+test('REQ-AGENT-081: repeated Todo results omit redundant deleted history without losing explicit reads or replay', async t => {
+  const h = await fixture(t);
+  const large = 'Archived task evidence. '.repeat(400);
+  await h.call({ ...create, description: large });
+  await h.call({ action: 'delete', id: 1 });
+  await h.call({ ...create, subject: 'Another layout' });
+  const active = await h.call({ action: 'update', id: 2, status: 'in_progress' });
+  assert.ok(!JSON.stringify(active).includes(large), 'unrelated updates must not copy deleted descriptions');
+  assert.equal(active.tasks.find(row => row.id === 2).description, create.description);
+  assert.equal(active.tasks.find(row => row.id === 1).status, 'deleted');
+  assert.equal(active.nextId, undefined, 'a partial display result must not qualify as a replay checkpoint');
+  const summary = await h.call({ action: 'list' });
+  assert.ok(!JSON.stringify(summary).includes(large));
+  const nested = await h.call({ action: 'list' }, { nested: true });
+  assert.equal(nested.tasks[0].description, large);
+  const checkpoint = h.manager.getBranch().findLast(row => row.customType === 'rpiv-todo-state');
+  assert.equal(checkpoint.data.tasks[0].description, large);
+  assert.equal(checkpoint.data.nextId, 3);
+  await h.emit('session_tree', {});
+  const explicit = await h.call({ action: 'list', includeDeleted: true });
+  assert.equal(explicit.tasks[0].description, large);
+  assert.equal(explicit.tasks[1].status, 'in_progress');
+  assert.equal(explicit.nextId, 3);
+  const get = await h.call({ action: 'get', id: 1 });
+  assert.equal(get.tasks[0].description, large);
 });
 
 test('REQ-AGENT-341 AC1: default off, incompatible images and child sessions never start checks', async t => {

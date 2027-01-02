@@ -52,7 +52,10 @@ async function mountClassic(t, dir, pane, theme) {
   }
   writeFileSync(join(dir, 'open-tui.json'), '{}');
   const stub = `export default pi => {
-    pi.on('session_start', (_, ctx) => ctx.ui.setHeader(() => ({ render: () => [] })));
+    pi.on('session_start', (_, ctx) => ctx.ui.setHeader(() => ({
+      render: width => ctx.model ? [ctx.ui.theme.fg('accent', [width, ctx.model.provider, ctx.model.id, pi.getThinkingLevel(), ctx.cwd, ctx.preview].join(' '))] : [],
+      invalidate() {},
+    })));
     pi.on('turn_end', event => event.proposal);
   }`;
   const hooks = registerHooks({ resolve(specifier, context, next) {
@@ -65,28 +68,59 @@ async function mountClassic(t, dir, pane, theme) {
   const { default: start } = await import('../../preseed/agents/pi/extensions/startup-header.ts').finally(() => hooks.deregister());
   const events = new Map();
   let header, observer;
-  start({ on(name, handle) { events.set(name, handle); } });
+  let thinking = 'low';
+  start({ on(name, handle) { events.set(name, handle); }, getThinkingLevel: () => thinking });
   const write = process.stdout.write.bind(process.stdout);
   t.mock.method(process.stdout, 'write', (chunk, ...args) => {
     const signal = typeof chunk === 'string' && /^\x1b\](\d+);([01])\x07$/.exec(chunk);
     if (signal) return handlers.get(Number(signal[1]))(signal[2]);
     return write(chunk, ...args);
   });
+  const context = { mode: 'tui', hasUI: true, cwd: '/repo', preview: 'A' };
   async function mount() {
     header = observer = undefined;
-    await events.get('session_start')({}, { mode: 'tui', hasUI: true, ui: {
+    await events.get('session_start')({}, Object.assign(context, { ui: {
       theme, notify() {}, setHeader(factory) { header = factory(); },
       setWidget(_, factory) { observer = factory?.({}, theme); },
-    } });
+    } }));
     return header;
   }
   assert.ok(await mount());
   const turnEnd = (event, mode = 'tui') => events.get('turn_end')(event, { mode, hasUI: true, ui: { theme } });
-  return { mount, turnEnd, redraw() {
+  return { mount, turnEnd, context, effort(value) { thinking = value; }, redraw() {
     header?.render(80);
     if (observer) assert.deepEqual(observer.render(80), []);
   } };
 }
+
+test('REQ-AGENT-161: a stable header reuses the frame until invalidated and tracks all visible inputs', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'classic-frame-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let color = 'blue';
+  const theme = { name: 'dark', fg: (_, value) => `${color}:${value}` };
+  const { context, mount, effort } = await mountClassic(t, dir, { toggleAttribute() {} }, theme);
+  context.model = { id: 'm', provider: 'p' };
+  const header = await mount();
+  const first = header.render(80);
+  assert.deepEqual(first, ['blue:80 p m low /repo A']);
+  first[0] = 'caller changed the array';
+  context.preview = 'B'; // new native content is published on component invalidation
+  assert.deepEqual(header.render(80), ['blue:80 p m low /repo A']);
+  header.invalidate();
+  assert.deepEqual(header.render(80), ['blue:80 p m low /repo B']);
+  color = 'red';
+  assert.deepEqual(header.render(80), ['red:80 p m low /repo B']);
+  context.model.id = 'other';
+  assert.match(header.render(80)[0], /p other/);
+  context.model.provider = 'new';
+  assert.match(header.render(80)[0], /new other/);
+  effort('high');
+  assert.match(header.render(80)[0], /high/);
+  context.cwd = '/next';
+  assert.match(header.render(80)[0], /next/);
+  assert.match(header.render(72)[0], /^red:72/);
+  assert.deepEqual(header.render(0), []);
+});
 
 test('REQ-AGENT-367 AC5: queued input reaches the terminal before tool-turn dispatch continues', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'classic-input-'));

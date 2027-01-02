@@ -4,6 +4,8 @@ import { createSignal } from 'solid-js';
 import OperatorActivityButton from '../../components/OperatorActivityButton';
 import { piLoginRecoveryCopy, type OperatorActivityDetail } from '../../api/operator-activities';
 import { sessionStore } from '../../stores/session';
+import { ApiError } from '../../api/fetch-helper';
+import { expandTechnicalDetails, readingOrder } from './operator-run-view';
 
 const getPreferencesMock = vi.hoisted(() => vi.fn());
 vi.mock('../../api/client', async original => ({
@@ -36,8 +38,7 @@ describe('REQ-OPERATOR-083/084/108: direct run diagnostics', () => {
   it('opens the selected run in one action and pages, exports and reopens via passive v2 only', async () => {
     const run = { ...active, activityId: 'chosen-run', operatorId: 'dispatcher', sessionId: null };
     listMock.mockResolvedValue({ items: [active, run] });
-    // Ordinary detail can resume cold work. Model that consequence even if the UI
-    // discards the response, and keep the real v2 client and schema validation.
+    // Direct diagnosis must stay on passive v2 even if another response would be discarded.
     const effects: string[] = [];
     detailMock.mockImplementation(async id => { effects.push(`resume ${id}`); return null; });
     cancelMock.mockImplementation(async id => { effects.push(`cancel ${id}`); });
@@ -82,6 +83,10 @@ describe('REQ-OPERATOR-083/084/108: direct run diagnostics', () => {
     vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
       const url = new URL(input, window.location.origin);
       const path = url.pathname + url.search;
+      if (path === '/api/operator-activities/notifications/counts' && init?.method === 'GET'
+        && init.cache === 'no-store' && init.credentials === 'same-origin' && init.body === undefined) {
+        return Response.json({ runs: 1, updates: 0, changes: 0 });
+      }
       if (access === 'idle' || !responses.has(path) || init?.method !== 'GET' || init.cache !== 'no-store'
         || init.credentials !== 'same-origin' || init.body !== undefined) effects.push(`unexpected request ${path}`);
       if (access !== 'allowed') return Response.json({ error: 'PRIVATE_ACCESS_DENIED' }, { status: 404 });
@@ -102,20 +107,27 @@ describe('REQ-OPERATOR-083/084/108: direct run diagnostics', () => {
       await screen.findByRole('button', { name: `View ${run.activityId}` });
       access = 'allowed';
       const panel = await action();
-      // All of this must be understandable without expanding the technical timeline.
-      expect(await panel.findByText(/OperatorActivity/)).toBeVisible();
-      const visibleFact = (pattern: RegExp) => panel.getAllByText(pattern).find(node => !node.closest('details:not([open])'))!;
-      for (const fact of [/memory/i, /delivery/i, /Pi task 7/i, /JSON handoff/i, /settlement/i, /unacknowledged/i, /uncertain|unresolved/i, /do not replay/i]) {
-        expect(visibleFact(fact)).toBeVisible();
+      const view = screen.getByRole('tabpanel', { name: 'Runs' });
+      await waitFor(() => expect(readingOrder(view)).toMatch(/memory/i));
+      const initial = readingOrder(view);
+      expect(initial).toMatch(/blocked.*(?:uncertain|unconfirmed|unresolved|unknown)/i);
+      expect(initial).toMatch(/tool.*(?:rejected|invalid|could not)/i);
+      expect(initial.match(/(?:do not|don.t|never) (?:replay|repeat|retry|rerun|run again)/gi)).toHaveLength(1);
+      expect(initial).not.toMatch(/chosen-run|e-[123]\b|Pi task 7|model_error|settlement-failed|tool-json-invalid/);
+      expect(panel.queryByRole('button', { name: /export metadata/i })).toBeNull();
+      expect(panel.queryByRole('button', { name: /view record e-1/i })).toBeNull();
+      await expandTechnicalDetails(view);
+      for (const fact of [/chosen-run/, /OperatorActivity/, /delivery/i, /Pi task 7/i, /JSON handoff/i, /settlement/i, /unacknowledged/i]) {
+        expect(readingOrder(view)).toMatch(fact);
       }
-      expect(await panel.findByText(/view record e-1/i)).not.toBeVisible();
-      await fireEvent.click(panel.getByText(/timeline technical details and retained records/i));
+      expect(await panel.findByRole('button', { name: /view record e-1/i })).toBeVisible();
       await fireEvent.click(await panel.findByRole('button', { name: /next history page/i }));
       expect(await panel.findByRole('button', { name: /view record e-3/i })).toBeVisible();
       await fireEvent.click(panel.getByRole('button', { name: /export metadata/i }));
       expect(await panel.findByRole('link', { name: /save metadata/i })).toBeVisible();
       expect(downloads).toEqual(['chosen-run-diagnostics.json']);
       await fireEvent.click(screen.getByRole('button', { name: /back to activities/i }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Diagnostics for chosen-run' })).toHaveFocus());
       access = 'denied';
       const denied = await action();
       expect(await denied.findByRole('alert')).toHaveTextContent(/access|permission|not available/i);
@@ -125,6 +137,93 @@ describe('REQ-OPERATOR-083/084/108: direct run diagnostics', () => {
     } finally {
       cleanup(); click.mockRestore(); vi.unstubAllGlobals(); cancelMock.mockReset();
     }
+  });
+});
+
+describe('REQ-OPERATOR-027/057/085/086: one outcome across Runs and result', () => {
+  const finished = { ...active, operatorId: 'dispatcher', operatorName: 'Upgrade review', executionStatus: 'completed',
+    cleanupStatus: 'unknown', collectionStatus: 'consumed', sessionId: null, source: null, context: 'acme/widget' } as const;
+  const mixed = { ...finished, attention: true, version: 'v1.2.3',
+    resultSummary: { assessed: 3, merged: 1, notMerged: 1, deferred: 1, unknown: 0 } };
+  const result = { repository: 'acme/widget', resultSummary: mixed.resultSummary, results: [
+    { pullRequest: 14, outcome: 'MERGED', decision: 'MERGE', comment: 'Compatible upgrade.' },
+    { pullRequest: 15, outcome: 'NOT_MERGED', decision: 'DO_NOT_MERGE', comment: 'Needs a migration.' },
+    { pullRequest: 16, outcome: 'DEFERRED', reason: 'response-failed' },
+  ] };
+  const statuses = /^(?:partial success|failed|blocked|stopped|in progress|finished)$/i;
+
+  it.each([
+    { status: 'In progress', run: active },
+    { status: 'In progress', run: { ...active, executionStatus: 'queued' } },
+    { status: 'In progress', run: { ...active, executionStatus: 'waiting' } },
+    { status: 'In progress', run: { ...active, executionStatus: 'cancel-requested', cleanupStatus: 'stopping' } },
+    { status: 'Stopped', run: { ...active, executionStatus: 'cancel-requested', cleanupStatus: 'stopped' } },
+    { status: 'Failed', run: { ...finished, executionStatus: 'failed', cleanupStatus: 'stopped', attention: true } },
+    { status: 'Blocked', run: { ...active, executionStatus: 'unknown', attention: true,
+      authFailure: { code: 'PI_LOGIN_REQUIRED', reason: 'missing', provider: 'openai' } } },
+    { status: 'Finished', run: { ...finished, cleanupStatus: 'released', sdkCleanupReleased: true } },
+  ])('$run.executionStatus / $run.cleanupStatus reads as $status on both surfaces', async ({ status, run }) => {
+    listMock.mockResolvedValue({ items: [run] });
+    detailMock.mockResolvedValue({ ...run, checkpoint: null, result: null });
+    render(() => <OperatorActivityButton enabled />);
+    await fireEvent.click(screen.getByRole('button', { name: 'Operator activity' }));
+    const row = await screen.findByRole('article');
+    expect(within(row).getByText(statuses)).toHaveTextContent(new RegExp(`^${status}$`, 'i'));
+    await fireEvent.click(within(row).getByRole('button', { name: 'View activity-1' }));
+    const runs = screen.getByRole('tabpanel', { name: 'Runs' });
+    expect(await within(runs).findByText(statuses)).toHaveTextContent(new RegExp(`^${status}$`, 'i'));
+    if (run.executionStatus === 'cancel-requested') {
+      if (run.cleanupStatus === 'stopping') expect(readingOrder(runs)).toMatch(/stopping|stop requested|cancell?ation requested/i);
+      else expect(readingOrder(runs)).not.toMatch(/result pending|still running/i);
+    }
+    expect(readingOrder(runs)).not.toMatch(/physically stopped|cancel-requested|PI_LOGIN_REQUIRED/);
+    expect(within(runs).queryByRole('button', { name: /replay|restart|collect|run again/i })).toBeNull();
+  });
+
+  it.each([320, 1024])('at %i px prioritizes actionable runs on this page and carries impact into detail and back', async width => {
+    const previous = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
+    try {
+      listMock.mockResolvedValue({ items: [{ ...finished, activityId: 'quiet', context: 'acme/widget-docs' }, mixed] });
+      detailMock.mockResolvedValue({ ...mixed, checkpoint: null, result });
+      render(() => <OperatorActivityButton enabled />);
+      await fireEvent.click(screen.getByRole('button', { name: 'Operator activity' }));
+      const filter = await screen.findByRole('searchbox', { name: 'Find a run' });
+      await fireEvent.input(filter, { target: { value: 'widget' } });
+      const view = await screen.findByRole('button', { name: 'View activity-1' });
+      const row = screen.getAllByRole('article')[0];
+      expect(row).toContainElement(view);
+      expect(readingOrder(row)).toMatch(/partial success.*1 merged.*1 not merged.*1 deferred.*(?:updated|v1\.2\.3)/i);
+      expect(readingOrder(row)).not.toMatch(/completed|\b3 (?:attempts|failures)\b/i);
+      view.focus();
+      expect(view).toHaveFocus();
+      await fireEvent.click(view);
+      await screen.findByRole('link', { name: 'PR #16' });
+      const runs = screen.getByRole('tabpanel', { name: 'Runs' });
+      expect(readingOrder(runs)).toMatch(/partial success.*1 merged.*1 not merged.*1 deferred.*PR #16.*PR #14/i);
+      expect(readingOrder(runs)).not.toMatch(/response-failed|activity-1|execution: completed/i);
+      const back = within(runs).getByRole('button', { name: 'Back to activities' });
+      expect(back).toHaveFocus();
+      await fireEvent.click(back);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'View activity-1' })).toHaveFocus());
+      expect(screen.getByRole('searchbox', { name: 'Find a run' })).toHaveValue('widget');
+      expect(within(screen.getAllByRole('article')[0]).getByText(/^partial success$/i)).toBeVisible();
+    } finally { Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: previous }); }
+  });
+
+  it('distinguishes confirmed non-merges from failures and missing metadata from a verified zero', async () => {
+    const counts = { assessed: 0, merged: 0, notMerged: 0, deferred: 0, unknown: 0 };
+    listMock.mockResolvedValue({ items: [finished, { ...finished, activityId: 'empty', resultSummary: counts },
+      { ...finished, activityId: 'held', resultSummary: { ...counts, assessed: 2, notMerged: 2 } }] });
+    render(() => <OperatorActivityButton enabled />);
+    await fireEvent.click(screen.getByRole('button', { name: 'Operator activity' }));
+    await screen.findByRole('button', { name: 'View held' });
+    const row = (id: string) => readingOrder(screen.getByRole('button', { name: `View ${id}` }).closest('article')!);
+    expect(row('activity-1')).toMatch(/outcome.*unavailable/i);
+    expect(row('activity-1')).not.toMatch(/\b0 (?:merged|assessed|failed)/i);
+    expect(row('empty')).toMatch(/0 (?:merged|assessed|outcomes)|no (?:pull request )?outcomes/i);
+    expect(row('held')).toMatch(/finished.*2 not merged/i);
+    expect(row('held')).not.toMatch(/failed|partial success|blocked|\bnext:/i);
   });
 });
 
@@ -155,7 +254,7 @@ describe('REQ-OPERATOR-086: regional run timestamps', () => {
       expect(await screen.findByText(`Updated ${refreshTime}`)).toBeVisible();
       await fireEvent.click(screen.getByRole('button', { name: 'View activity-1' }));
       expect(await screen.findByText(`Updated ${timestamp}`)).toBeVisible();
-      expect(screen.getByText('Execution: running')).toBeVisible();
+      expect(screen.getByText(/^In progress$/i)).toBeVisible();
     } finally {
       // Preserve explicit absence: JSON serialization would omit it and merge the prior zone.
       getPreferencesMock.mockResolvedValue({ ...previousPreferences, userTimezone: previousPreferences.userTimezone });
@@ -215,14 +314,103 @@ describe('REQ-OPERATOR-027: operator activity header control', () => {
     expect(listMock).not.toHaveBeenCalled();
   });
 
+  it('counts shared update destinations once and routes admin reviews without changing the open activity list', async () => {
+    vi.useFakeTimers();
+    listMock.mockResolvedValue({ items: [active], workingCount: 1, unreadCount: 0 });
+    let summary = { runs: 1, updates: 2, changes: 1, submissions: 3 };
+    vi.stubGlobal('fetch', async (input: string) => new URL(input, location.origin).pathname === '/api/operator-activities/notifications/counts'
+      ? Response.json(summary) : Response.json({}, { status: 404 }));
+    try {
+      render(() => <OperatorActivityButton enabled />);
+      await vi.advanceTimersByTimeAsync(0);
+      const trigger = screen.getByRole('button', { name: 'Operator activity' });
+      expect(trigger).toHaveTextContent('7');
+      expect(trigger).toHaveAccessibleDescription(/7 notifications/i);
+      fireEvent.click(trigger);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(screen.getByRole('tab', { name: 'Catalog' })).toHaveTextContent('2');
+      expect(screen.getByRole('tab', { name: 'My Operators' })).toHaveTextContent('3');
+      expect(screen.getByRole('tab', { name: 'Runs' })).toHaveTextContent('1');
+      const review = screen.getByRole('link', { name: /submissions/i });
+      expect(review).toHaveAttribute('href', '/operators?view=submissions');
+      expect(review).toHaveTextContent('3');
+      summary = { runs: 0, updates: 0, changes: 0, submissions: 0 };
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(trigger).toHaveTextContent(/^$/);
+      expect(screen.getByRole('tab', { name: 'Runs' })).toHaveTextContent(/^Runs$/);
+      expect(screen.queryByRole('link', { name: /submissions/i })).toBeNull();
+      expect(screen.getByText('In progress')).toBeVisible();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('marks all run notices read without clearing other badges, filtering history or stopping work', async () => {
+    listMock.mockResolvedValue({ items: [active], nextCursor: 'older', unreadCount: 0 });
+    let runs = 9;
+    const receipt = 'b'.repeat(64);
+    const posts: string[] = [];
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const path = new URL(input, location.origin).pathname;
+      if (path.endsWith('/notifications/counts')) return Response.json({ runs, updates: 1, submissions: 2, changes: 0,
+        ...(runs && new Headers(init?.headers).get('X-Operator-Run-Receipt') === '1' ? { runReceipt: receipt } : {}) });
+      if (init?.method === 'POST') posts.push(path);
+      if (path.endsWith('/notifications/read') && init?.credentials === 'same-origin'
+        && new Headers(init.headers).get('X-Requested-With') === 'XMLHttpRequest' && init.body === JSON.stringify({ receipt })) {
+        if (posts.length === 1) return Response.json({ error: 'Changed' }, { status: 409 });
+        runs = 0;
+        return Response.json({ marked: true });
+      }
+      return Response.json({}, { status: 404 });
+    });
+    try {
+      render(() => <OperatorActivityButton enabled />);
+      const trigger = screen.getByRole('button', { name: 'Operator activity' });
+      await fireEvent.click(trigger);
+      const tab = screen.getByRole('tab', { name: 'Runs' });
+      const mark = await screen.findByRole('button', { name: 'Mark all as read' });
+      expect(tab).toHaveAccessibleDescription('9 notifications');
+      expect(mark).toHaveAccessibleDescription(/all run notifications.*pages/i);
+      await fireEvent.click(mark);
+      expect(await screen.findByRole('alert')).toHaveTextContent(/changed/i);
+      expect(trigger).toHaveAccessibleDescription('12 notifications');
+      mark.focus();
+      await fireEvent.click(mark);
+      await waitFor(() => expect(tab).not.toHaveAttribute('aria-description'));
+      expect(screen.queryByRole('button', { name: 'Mark all as read' })).toBeNull();
+      expect(trigger).toHaveAccessibleDescription('3 notifications');
+      expect(screen.getByRole('link', { name: /submissions/i })).toHaveTextContent('2');
+      expect(screen.getByText('In progress')).toBeVisible();
+      expect(screen.getByText('Run notifications marked as read.')).toBeVisible();
+      expect(tab).toHaveFocus();
+      expect(posts).toEqual(['/api/operator-activities/notifications/read', '/api/operator-activities/notifications/read']);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('clears counts on denied access instead of restoring a stale unread badge', async () => {
+    vi.useFakeTimers();
+    listMock.mockResolvedValue({ items: [active], unreadCount: 1 });
+    let allowed = true;
+    vi.stubGlobal('fetch', async () => allowed ? Response.json({ runs: 1, submissions: 2, updates: 0, changes: 0 })
+      : Response.json({ error: 'Denied' }, { status: 403 }));
+    try {
+      render(() => <OperatorActivityButton enabled />);
+      await vi.advanceTimersByTimeAsync(0);
+      const trigger = screen.getByRole('button', { name: 'Operator activity' });
+      expect(trigger).toHaveTextContent('3');
+      allowed = false;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(trigger).toHaveTextContent(/^$/);
+      expect(trigger).not.toHaveAttribute('aria-description');
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('shows an unread badge and execution states in the overview', async () => {
     listMock.mockResolvedValue({ unreadCount: 1, workingCount: 2, items: [active, { ...active, activityId: 'activity-2', executionStatus: 'failed',
       cleanupStatus: 'stopped', collectionStatus: 'ready', attention: true, sessionId: null }] });
     render(() => <OperatorActivityButton enabled />);
     await waitFor(() => expect(screen.getByText('1')).toBeTruthy());
     await fireEvent.click(screen.getByRole('button', { name: /operator activity/i }));
-    await waitFor(() => expect(screen.getByText('running')).toBeTruthy());
-    expect(screen.getByText('failed')).toBeTruthy();
+    expect(await screen.findByText(/^In progress$/i)).toBeVisible();
+    expect(screen.getByText(/^Failed$/i)).toBeVisible();
     expect(screen.getByText('Needs attention')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open session' }).getAttribute('href')).toContain('session-1');
     expect(screen.getByRole('button', { name: 'Cancel activity-1' })).toBeTruthy();
@@ -284,7 +472,7 @@ describe('REQ-OPERATOR-027: operator activity header control', () => {
     listMock.mockResolvedValue({ items: [{ ...active, executionStatus: 'completed' as const, cleanupStatus: 'stopped' as const }] });
     render(() => <OperatorActivityButton enabled />);
     await fireEvent.click(screen.getByRole('button', { name: /operator activity/i }));
-    await waitFor(() => expect(screen.getByText('completed')).toBeTruthy());
+    expect(await screen.findByText(/^Finished$/i)).toBeVisible();
     expect(screen.getByRole('dialog', { name: /operator activity/i }).className).toContain('operator-activity-panel--compact');
     expect(screen.getByRole('dialog', { name: /operator activity/i }).className).not.toContain('operator-activity-panel--active');
   });
@@ -306,11 +494,11 @@ describe('REQ-OPERATOR-027: operator activity header control', () => {
     window.dispatchEvent(new Event('online'));
     document.dispatchEvent(new Event('visibilitychange'));
     await vi.advanceTimersByTimeAsync(0);
-    expect(screen.getByText('running')).toBeTruthy();
-    expect(screen.queryByText('completed')).toBeNull();
+    expect(screen.getByText(/^In progress$/i)).toBeVisible();
+    expect(screen.queryByText(/^Finished$/i)).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Refresh runs' }));
     await vi.advanceTimersByTimeAsync(0);
-    expect(screen.getByText('completed')).toBeTruthy();
+    expect(screen.getByText(/^Finished$/i)).toBeVisible();
     expect(screen.getByRole('dialog', { name: /operator activity/i }).className).toContain('operator-activity-panel--compact');
     expect(screen.getByRole('dialog', { name: /operator activity/i }).className).not.toContain('operator-activity-panel--active');
   });
@@ -417,12 +605,13 @@ describe('REQ-OPERATOR-027: operator activity header control', () => {
       return { items: [], unreadCount: 2, latestSequence: 2 };
     }).mockResolvedValue({ items: [active] });
     await fireEvent.click(screen.getByRole('button', { name: /operator activity/i }));
-    expect(await screen.findByText('Loading activity…')).toBeVisible();
+    expect(await screen.findByText('Refreshing…')).toBeVisible();
+    expect(screen.getByText('No activity')).toBeVisible();
     await fireEvent.click(screen.getByRole('button', { name: 'Refresh runs' }));
-    expect(await screen.findByText('running')).toBeVisible();
+    expect(await screen.findByText(/^In progress$/i)).toBeVisible();
     release();
     await new Promise(resolve => setTimeout(resolve, 0));
-    expect(screen.getByText('running')).toBeVisible();
+    expect(screen.getByText(/^In progress$/i)).toBeVisible();
     expect(readMock).not.toHaveBeenCalled();
   });
 
@@ -436,7 +625,10 @@ describe('REQ-OPERATOR-027: operator activity header control', () => {
     listMock.mockResolvedValue({ items: [] });
     await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.getByText('No activity')).toBeTruthy());
-    await fireEvent.mouseDown(document.body);
+    const shade = document.querySelector<HTMLElement>('.operator-activity-backdrop')!;
+    await fireEvent.mouseDown(shade);
+    expect(screen.getByText('No activity')).toBeVisible();
+    await fireEvent.click(shade);
     expect(screen.queryByText('No activity')).toBeNull();
     await fireEvent.click(trigger);
     await waitFor(() => expect(screen.getByText('No activity')).toBeTruthy());
@@ -567,8 +759,11 @@ describe('REQ-OPERATOR-027: readable owned activity and bounded history', () => 
     expect(screen.getByText('Result pending')).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Refresh runs' }));
     await vi.advanceTimersByTimeAsync(0);
-    expect(screen.getByText('activity-1')).toBeTruthy();
-    expect(screen.getByText('Activity ID:')).toBeTruthy();
+    const runs = screen.getByRole('tabpanel', { name: 'Runs' });
+    expect(readingOrder(runs)).not.toContain('activity-1');
+    await expandTechnicalDetails(runs);
+    expect(screen.getByText('activity-1')).toBeVisible();
+    expect(screen.getByRole('button', { name: /copy activity id/i })).toBeVisible();
     expect(screen.getByText('Execution: completed')).toBeTruthy();
     expect(screen.getByText('Cleanup: stopped')).toBeTruthy();
     expect(screen.getByText('Collection: ready')).toBeTruthy();
@@ -577,7 +772,7 @@ describe('REQ-OPERATOR-027: readable owned activity and bounded history', () => 
     expect(screen.getByRole('button', { name: 'Back to activities' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /collect|restart|retry activity/i })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Back to activities' }));
-    expect(screen.getByText('completed')).toBeTruthy();
+    expect(screen.getByText(/^Finished$/i)).toBeVisible();
     expect(screen.getByRole('link', { name: 'Open session' }).getAttribute('href')).toBe('/app?session=session-1');
   });
 
@@ -586,7 +781,7 @@ describe('REQ-OPERATOR-027: readable owned activity and bounded history', () => 
     let unavailable = false;
     listMock.mockResolvedValue({ items: [active] });
     detailMock.mockImplementation(async () => {
-      if (unavailable) throw new Error('denied');
+      if (unavailable) throw new ApiError('Access denied', 403, 'Forbidden');
       return { ...active, executionStatus: 'completed', checkpoint: null, result: { verdict: 'reviewed' } };
     });
     render(() => <OperatorActivityButton enabled />);
@@ -651,13 +846,17 @@ describe('REQ-OPERATOR-027: readable owned activity and bounded history', () => 
     render(() => <OperatorActivityButton enabled />);
     await fireEvent.click(screen.getByRole('button', { name: /operator activity/i }));
     const row = await screen.findByRole('article');
-    expect(within(row).getByText('completed')).toBeVisible();
+    expect(within(row).getByText(/^Finished$/i)).toBeVisible();
     expect(within(row).queryAllByRole('link')).toHaveLength(0);
     await fireEvent.click(within(row).getByRole('button', { name: 'View activity-1' }));
     expect(await screen.findByText('Conclusion: incomplete')).toBeVisible();
     const detail = within(screen.getByRole('dialog', { name: /operator activity/i }));
-    expect(detail.getByText('Execution: completed')).toBeVisible();
-    expect(detail.getByText('Cleanup: unknown')).toBeVisible();
+    expect(detail.getByText(/^Finished$/i)).toBeVisible();
+    const cleanupGap = 'Cleanup: unconfirmed — this record has no stop or release acknowledgement. Check diagnostics for cleanup events without rerunning.';
+    expect(detail.getByText(cleanupGap)).not.toBeVisible();
+    await expandTechnicalDetails(screen.getByRole('tabpanel', { name: 'Runs' }));
+    expect(detail.getByText(cleanupGap)).toBeVisible();
+    expect(detail.queryByText(/shared Flue|SDK release confirmed/i)).toBeNull();
     expect(detail.getByText('Collection: ready')).toBeVisible();
     // This result has no result-owned links either: any anchor would invent navigation.
     expect(detail.queryAllByRole('link')).toHaveLength(0);
@@ -677,13 +876,35 @@ describe('REQ-OPERATOR-027: readable owned activity and bounded history', () => 
     await fireEvent.click(screen.getByRole('button', { name: 'View activity-1' }));
     await waitFor(() => expect(screen.getByText(/incomplete/)).toBeTruthy());
     expect(screen.getByText('Execution: completed')).toBeTruthy();
-    expect(screen.getByText('Cleanup: unknown')).toBeTruthy();
+    expect(screen.getByText('Cleanup: unconfirmed — this record has no stop or release acknowledgement. Check diagnostics for cleanup events without rerunning.')).toBeTruthy();
     expect(screen.getByText('Collection: consumed')).toBeTruthy();
-    expect(screen.getByText('Checkpoint saved. Work may still be in progress.')).toBeTruthy();
+    expect(screen.getByText(/checkpoint saved/i)).toBeTruthy();
+    expect(readingOrder(screen.getByRole('tabpanel', { name: 'Runs' }))).not.toMatch(/work may still be in progress/i);
     expect(detailMock).toHaveBeenCalledWith('activity-1');
     expect(cancelMock).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole('button', { name: 'Back to activities' }));
     expect(screen.getByRole('button', { name: 'View activity-1' })).toBeTruthy();
+  });
+
+  it.each([
+    { cleanupStatus: 'unknown', cleanupEvidence: 'shared-flue-no-release-ack', label: /Cleanup: unconfirmed.*shared Flue.*per-run release.*assessment outcome in diagnostics without rerunning/i },
+    { cleanupStatus: 'stopped', cleanupEvidence: 'owned-session-stopped', label: /Cleanup: owned session stop confirmed/i },
+    { cleanupStatus: 'stopped', cleanupEvidence: 'assessment-aborted', label: /Cleanup: assessment abort confirmed.*physical stop unconfirmed/i },
+    { cleanupStatus: 'stopped', cleanupEvidence: 'not-started', label: /Cleanup: no runtime was started/i },
+  ])('REQ-OPERATOR-085: explains $cleanupEvidence without inferring SDK release from a result', async ({ cleanupStatus, cleanupEvidence, label }) => {
+    const cancelled = cleanupEvidence === 'assessment-aborted' || cleanupEvidence === 'not-started';
+    const item = { ...active, cleanupStatus, cleanupEvidence, executionStatus: cancelled ? 'cancel-requested' : 'completed',
+      collectionStatus: cancelled ? 'unavailable' : 'consumed', sessionId: null };
+    listMock.mockResolvedValue({ items: [item] });
+    detailMock.mockResolvedValue({ ...item, checkpoint: null, result: cancelled ? null : { verdict: 'reviewed' } });
+    render(() => <OperatorActivityButton enabled />);
+    await fireEvent.click(screen.getByRole('button', { name: /operator activity/i }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'View activity-1' }));
+    await screen.findByText(`Execution: ${item.executionStatus}`);
+    await expandTechnicalDetails(screen.getByRole('tabpanel', { name: 'Runs' }));
+    expect(screen.getByText(label)).toBeVisible();
+    expect(screen.getByText(`Collection: ${item.collectionStatus}`)).toBeVisible();
+    expect(screen.queryByText(/Cleanup: SDK release confirmed/i)).toBeNull();
   });
 
   it('REQ-OPERATOR-085: renders confirmed SDK release without an unknown or stopped cleanup label', async () => {
@@ -699,7 +920,7 @@ describe('REQ-OPERATOR-027: readable owned activity and bounded history', () => 
     expect(screen.getByText('Execution: completed')).toBeTruthy();
     expect(screen.getByText('Collection: consumed')).toBeTruthy();
     expect(screen.getByText(/completed assessment/)).toBeTruthy();
-    expect(screen.queryByText('Cleanup: unknown')).toBeNull();
+    expect(screen.queryByText(/Cleanup: (unknown|unconfirmed)/)).toBeNull();
     expect(screen.queryByText('Cleanup: stopped')).toBeNull();
   });
 
@@ -930,7 +1151,8 @@ describe('REQ-OPERATOR-027: readable owned activity and bounded history', () => 
     await waitFor(() => expect(screen.getByText('Needs a migration check')).toBeTruthy());
     await fireEvent.click(screen.getByRole('button', { name: 'Back to activities' }));
     await fireEvent.click(screen.getByRole('button', { name: 'View activity-1' }));
-    await waitFor(() => expect(screen.getByText(/CONDUCTOR_REVIEW_FAILED/)).toBeTruthy());
+    expect(await screen.findByText(/review (?:has )?failed|could not complete (?:the )?review/i)).toBeVisible();
+    expect(screen.queryByText(/CONDUCTOR_REVIEW_FAILED/)).toBeNull();
     expect(screen.queryByText('secret-data')).toBeNull();
   });
 
@@ -953,6 +1175,133 @@ describe('REQ-OPERATOR-027: readable owned activity and bounded history', () => 
 });
 
 
+describe('REQ-OPERATOR-033/086/217/227: last verified Runs reads', () => {
+  const verifiedAt = Date.parse('2026-11-10T12:15:31Z');
+  const row = { ...active, operatorName: 'Owner A review', context: 'acme/private', updatedAt: verifiedAt - 30_000,
+    executionStatus: 'completed', cleanupStatus: 'unknown', collectionStatus: 'consumed' };
+  const detail = { ...row, checkpoint: null, result: { verdict: 'Original assessment' } };
+  const view = () => screen.getByRole('dialog', { name: 'Operator activity' });
+  const refresh = async () => {
+    await fireEvent.click(screen.getByRole('button', { name: 'Refresh runs' }));
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  async function open(selected: boolean) {
+    vi.useFakeTimers(); vi.setSystemTime(verifiedAt);
+    listMock.mockResolvedValue({ items: [row] });
+    detailMock.mockResolvedValue(detail);
+    const mounted = render(() => <OperatorActivityButton enabled />);
+    await vi.advanceTimersByTimeAsync(0);
+    await fireEvent.click(screen.getByRole('button', { name: 'Operator activity' }));
+    await vi.advanceTimersByTimeAsync(0);
+    await fireEvent.input(screen.getByRole('searchbox', { name: 'Find a run' }), { target: { value: 'acme' } });
+    if (selected) {
+      await fireEvent.click(screen.getByRole('button', { name: 'View activity-1' }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(view()).toHaveTextContent('Original assessment');
+    } else expect(screen.getByRole('article')).toHaveTextContent('acme/private');
+    return mounted;
+  }
+
+  it.each(['list', 'detail'] as const)('keeps the verified %s through pending, offline and 503; only a successful explicit refresh replaces it', async surface => {
+    const selected = surface === 'detail';
+    await open(selected);
+    const original = selected ? 'Original assessment' : 'acme/private';
+    const read = selected ? detailMock : listMock;
+    const clock = (at: number) => new Date(at).toLocaleTimeString(navigator.languages.slice(), { timeZone: sessionStore.preferences.userTimezone });
+    const failedAt = verifiedAt + 70_000;
+    vi.setSystemTime(failedAt);
+    let reject!: (error: Error) => void;
+    read.mockReturnValueOnce(new Promise((_, no) => { reject = no; }));
+    await refresh();
+    expect(readingOrder(view())).toContain(original);
+    expect(readingOrder(view())).toMatch(/refreshing|updating|loading/i);
+    reject(new TypeError('Failed to fetch'));
+    await vi.advanceTimersByTimeAsync(0);
+    const stale = () => {
+      const text = readingOrder(view());
+      expect(text).toContain(original);
+      expect(text).toContain(clock(verifiedAt));
+      expect(text).not.toContain(clock(failedAt));
+      expect(text).toMatch(/stale|last (?:verified|successful|known)|out of date/i);
+      expect(text).toMatch(/(?:refresh|update).*(?:fail|unavailable)|(?:could not|couldn.t|unable to) (?:refresh|update)/i);
+      expect(text).toMatch(/finished/i);
+      expect(text).not.toMatch(/(?:run|activity|work) failed|no activity|PRIVATE_ERROR|Failed to fetch/i);
+      expect(within(view()).queryByRole('button', { name: /restart|replay|retry (?:run|activity)|collect/i })).toBeNull();
+    };
+    stale();
+    read.mockRejectedValueOnce(new ApiError('PRIVATE_ERROR', 503, 'Unavailable'));
+    await refresh();
+    stale();
+    const changed = { ...row, context: 'acme/new' };
+    listMock.mockResolvedValue({ items: [changed] });
+    detailMock.mockResolvedValue({ ...detail, result: { verdict: 'Updated assessment' } });
+    window.dispatchEvent(new Event('online')); window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    stale();
+    await refresh();
+    expect(readingOrder(view())).toContain(selected ? 'Updated assessment' : 'acme/new');
+    expect(readingOrder(view())).not.toContain(original);
+    expect(readingOrder(view())).not.toMatch(/stale|refresh failed|out of date/i);
+    if (selected) await fireEvent.click(screen.getByRole('button', { name: 'Back to activities' }));
+    expect(screen.getByRole('searchbox', { name: 'Find a run' })).toHaveValue('acme');
+  });
+
+  it.each([401, 403, 404])('discards the last verified list and detail on %i, even after a transient failure', async status => {
+    await open(true);
+    detailMock.mockRejectedValueOnce(new ApiError('Unavailable', 503, 'Unavailable'));
+    await refresh();
+    expect(readingOrder(view())).toContain('Original assessment');
+    const denied = new ApiError('PRIVATE_DENIAL', status, 'Denied');
+    detailMock.mockRejectedValue(denied); listMock.mockRejectedValue(denied);
+    await refresh();
+    expect(view()).not.toHaveTextContent(/Original assessment|Owner A review|acme\/private|PRIVATE_DENIAL/);
+    expect(readingOrder(view())).toMatch(/unavailable|access|permission|sign in/i);
+    const back = screen.queryByRole('button', { name: 'Back to activities' });
+    if (back) await fireEvent.click(back);
+    expect(screen.queryByRole('button', { name: 'View activity-1' })).toBeNull();
+    expect(view()).not.toHaveTextContent(/Owner A review|acme\/private/);
+  });
+
+  it('does not present a stale result under another selection when its first read fails', async () => {
+    await open(true);
+    detailMock.mockRejectedValue(new ApiError('Unavailable', 503, 'Unavailable'));
+    listMock.mockResolvedValue({ items: [row, { ...row, activityId: 'other', context: 'acme/second' }] });
+    await refresh();
+    expect(readingOrder(view())).toContain('Original assessment');
+    await fireEvent.click(screen.getByRole('button', { name: 'Back to activities' }));
+    await refresh();
+    await fireEvent.click(screen.getByRole('button', { name: 'View other' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view()).not.toHaveTextContent(/Original assessment|acme\/private/);
+    expect(readingOrder(view())).toMatch(/unavailable|could not load|couldn.t load/i);
+  });
+
+  it('retires stale data and ignores a late refresh when the owner shell is replaced, even for the same activity key', async () => {
+    const ownerA = await open(true);
+    detailMock.mockRejectedValueOnce(new ApiError('Unavailable', 503, 'Unavailable'));
+    await refresh();
+    expect(readingOrder(view())).toContain('Original assessment');
+    let resolve!: (value: typeof detail) => void;
+    detailMock.mockReturnValueOnce(new Promise(yes => { resolve = yes; }));
+    await refresh();
+    ownerA.unmount();
+    listMock.mockResolvedValue({ items: [{ ...row, operatorName: 'Owner B review', context: 'other/project' }] });
+    detailMock.mockRejectedValue(new ApiError('Unavailable', 503, 'Unavailable'));
+    render(() => <OperatorActivityButton enabled />);
+    await vi.advanceTimersByTimeAsync(0);
+    await fireEvent.click(screen.getByRole('button', { name: 'Operator activity' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByRole('article')).toHaveTextContent('Owner B review');
+    await fireEvent.click(screen.getByRole('button', { name: 'View activity-1' }));
+    await vi.advanceTimersByTimeAsync(0);
+    resolve({ ...detail, result: { verdict: 'Late assessment' } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view()).not.toHaveTextContent(/Owner A|acme\/private|Original assessment|Late assessment/);
+    expect(readingOrder(view())).toMatch(/unavailable|could not load|couldn.t load/i);
+  });
+});
+
 describe('REQ-OPERATOR-027: repository-only Dispatcher result presentation', () => {
   it('REQ-OPERATOR-057: distinguishes absent decisions from unreadable content and shows the reported deferral reason', async () => {
     listMock.mockResolvedValue({ items: [active] });
@@ -965,9 +1314,10 @@ describe('REQ-OPERATOR-027: repository-only Dispatcher result presentation', () 
     await fireEvent.click(await screen.findByRole('button', { name: 'View activity-1' }));
     for (const number of [1500, 1499, 1476]) {
       const row = (await screen.findByRole('link', { name: `PR #${number}` })).closest('article')!;
-      expect(within(row).getByText('Outcome: DEFERRED')).toBeTruthy();
-      expect(within(row).getByText('Decision: Not reported')).toBeTruthy();
-      expect(within(row).getByText('Reason: response-failed')).toBeTruthy();
+      expect(readingOrder(row)).toMatch(/deferred|postponed|skipped/i);
+      expect(row).toHaveTextContent(/decision: not reported|no decision/i);
+      expect(readingOrder(row)).toMatch(/(?:response|assessment|review).*(?:fail|unavailable)|could not.*(?:response|assess|review)/i);
+      expect(row).not.toHaveTextContent(/response-failed/);
       expect(within(row).queryByText(/Content unavailable/)).toBeNull();
     }
     expect(screen.queryByText('do-not-render')).toBeNull();
@@ -1001,9 +1351,11 @@ describe('REQ-OPERATOR-027: repository-only Dispatcher result presentation', () 
       expect(screen.queryByText('No eligible pull requests discovered.')).toBeNull();
     } else {
       expect(screen.getByText('PR #17')).toBeTruthy();
-      expect(screen.getByText('Decision: DO_NOT_MERGE')).toBeTruthy();
-      expect(screen.getByText('Outcome: NOT_MERGED')).toBeTruthy();
-      expect(screen.getByText('Migration evidence is incomplete')).toBeTruthy();
+      const row = screen.getByRole('article');
+      expect(row).toHaveTextContent(/do not merge|against merg|not to merge/i);
+      expect(row).not.toHaveTextContent(/DO_NOT_MERGE|NOT_MERGED/);
+      expect(readingOrder(row)).toMatch(/not merged|left open/i);
+      expect(readingOrder(row).match(/Migration evidence is incomplete/g)).toHaveLength(1);
     }
     expect(screen.queryByText('do-not-render')).toBeNull();
     expect(screen.queryByText(/Result format unavailable/)).toBeNull();
@@ -1025,6 +1377,7 @@ describe('REQ-OPERATOR-057: functional Pi login recovery', () => {
     await fireEvent.click(view);
     expect(await screen.findByText(`Native Pi credentials required for ${provider}`)).toBeTruthy();
     expect(screen.getByText(piLoginRecoveryCopy)).toBeTruthy();
+    expect(screen.getByText(/^Blocked$/i)).toBeVisible();
     expect(screen.getByText('Execution: unknown')).toBeTruthy();
     expect(screen.queryByText('Needs attention')).toBeNull();
   });
@@ -1045,7 +1398,7 @@ describe('REQ-OPERATOR-057: functional Pi login recovery', () => {
     // Intentional visible outcome contract in both the run row and detail.
     expect(row.getByText(/Provider authentication rejected/)).toBeTruthy();
     expect(row.getByText(/openai-codex/)).toBeTruthy();
-    expect(row.getByText('failed')).toBeTruthy();
+    expect(row.getByText(/^Failed$/i)).toBeVisible();
     await fireEvent.click(view);
     expect(await screen.findByText(/Provider authentication rejected/)).toBeTruthy();
     // Named recovery-copy contract: actionable advice, not a diagnosis of an expired account.
@@ -1057,6 +1410,7 @@ describe('REQ-OPERATOR-057: functional Pi login recovery', () => {
     expect(screen.getByText(/gpt-6\.1-sol/)).toBeTruthy();
     expect(screen.getByText(/Low/)).toBeTruthy();
     expect(screen.getByText(/override/i)).toBeTruthy();
+    expect(screen.getByText(/^Failed$/i)).toBeVisible();
     expect(screen.getByText('Execution: failed')).toBeTruthy();
     expect(screen.getByText('Cleanup: stopped')).toBeTruthy();
     expect(screen.getByText('Collection: unavailable')).toBeTruthy();

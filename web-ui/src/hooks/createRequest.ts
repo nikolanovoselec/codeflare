@@ -2,7 +2,8 @@ import { createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 
 // Unlike a silent memo refresh, these views need explicit pending state and an
 // awaitable result. Only the current request may update shared state or callers.
-export function createRequest<K, T>(source: () => K | null, fetchData: (key: K) => Promise<T>, commit?: (data: T) => void) {
+export function createRequest<K, T>(source: () => K | null, fetchData: (key: K) => Promise<T>, commit?: (data: T) => void,
+  retainOnRefreshError?: (error: unknown) => boolean) {
   const key = createMemo<K | null>(() => source());
   const [data, setData] = createSignal<T>();
   const [loading, setLoading] = createSignal(true);
@@ -24,9 +25,9 @@ export function createRequest<K, T>(source: () => K | null, fetchData: (key: K) 
       commit?.(result);
       setData(() => result);
       return result;
-    } catch {
+    } catch (error) {
       if (!current()) return;
-      setData(undefined);
+      if (!retainOnRefreshError?.(error)) setData(undefined);
       setFailed(true);
     } finally {
       if (current()) setLoading(false);
@@ -37,5 +38,9 @@ export function createRequest<K, T>(source: () => K | null, fetchData: (key: K) 
     setData(undefined);
     void load(value);
   });
-  return { data, loading, failed, refetch: () => load(key()) };
+  function invalidate() {
+    ++generation;
+    setData(undefined); setFailed(true); setLoading(false);
+  }
+  return { data, loading, failed, invalidate, refetch: () => load(key()) };
 }

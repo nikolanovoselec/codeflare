@@ -137,12 +137,14 @@ A response that explicitly issues or clears the app session cookie wins over ren
 
 ### Logout
 
-The frontend calls `/auth/logout`. The Worker dispatches session-OIDC deployments to `/auth/github/logout`, which clears `codeflare_session`; default/Enterprise Access deployments use `/cdn-cgi/access/logout`. This avoids sending a session-OIDC return target through Access's incompatible logout redirect rules. Operator catalog “Sign in again” uses native navigation to this dispatcher, not SPA navigation to `/` that can retain the denied session. <!-- @impl: src/routes/auth-redirects.ts::app --> <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorManagement -->
+The frontend calls `/auth/logout`. The Worker dispatches session-OIDC deployments to `/auth/github/logout`, which clears `codeflare_session`; default/Enterprise Access deployments use `/cdn-cgi/access/logout`. This avoids sending a session-OIDC return target through Access's incompatible logout redirect rules. For a denied Operator catalog, “Sign in again” uses native navigation to this dispatcher, not SPA navigation to `/` that can retain the denied session. A Cloudflare challenge instead directs you to an administrator and offers neither sign-in nor registration. <!-- @impl: src/routes/auth-redirects.ts::app --> <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorManagement -->
 
 <a id="access-session-expiry-and-restored-pages-req-auth-022"></a>
 ### Access Session Expiry and Restored Pages
 
 `web-ui/src/api/fetch-helper.ts::redirectExpiredSession` matches `/app`, `/app/*`, `/admin`, `/admin/*` and exact `/operators`. An expired-session 401 on these paths replaces location with `/` and throws `ApiError` tagged `authRedirect`, rather than returning a non-resolving promise ([REQ-AUTH-022](../../sdd/spec/authentication.md#req-auth-022-session-expiry-on-resume-produces-a-clean-sign-in-redirect-never-a-blank-page) AC1).
+
+A Cloudflare 403 with [`cf-mitigated: challenge`](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/) means a security check intercepted the request, not that sign-in expired. The client rejects the request without displaying the challenge HTML, redirecting or resending it. <!-- @impl: web-ui/src/api/fetch-helper.ts::baseFetch -->
 
 Authenticated API clients treat explicit 401, manual/opaque redirects, and HTML login responses as the same expired-session condition. They replace the top-level location with `/` and render a redirecting state until navigation commits. Mobile/bfcache restoration revalidates on visibility return and persisted `pageshow`; valid sessions continue, expired sessions re-enter the normal sign-in path. Fingerprinted application assets remain immutable while HTML remains revalidating, preventing an expired restored page from replacing CSS/JavaScript with login HTML. <!-- @impl: web-ui/src/api/fetch-helper.ts::expiredSessionError --> <!-- @impl: web-ui/src/App.tsx::App -->
 

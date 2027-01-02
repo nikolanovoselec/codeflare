@@ -1,8 +1,33 @@
 .operator-run-interval { display: grid; min-width: 0; gap: var(--space-2); }
-.operator-interval { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: var(--space-2); }
+.operator-interval { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); align-items: end; gap: var(--space-2); }
 .operator-interval :is(label, input, select) { min-width: 0; max-width: 100%; }
 .operator-interval :is(input, select) { width: 100%; box-sizing: border-box; }
 .operator-run-interval > button { justify-self: start; }
-.operator-automatic-field { display: flex; align-items: center; gap: var(--space-2); }
-.operator-automatic-field input { flex: none; margin: 0; }
+/* Keep the unit beside its quantity on phones when the labels still fit. */
+.operator-dropdown .operator-interval { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+.operator-dropdown .operator-run-interval { font-variant-numeric: tabular-nums; }
+.operator-dropdown .operator-run-interval > [role="alert"] { color: var(--color-warning); }
+.operator-dropdown .operator-run-interval > button { color: var(--color-text-secondary); }
+.operator-field-group { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-3); grid-column: 1 / -1; }
+.operator-field-group legend { padding: 0; margin-bottom: var(--space-2); font-weight: var(--font-semibold); color: var(--color-text-primary); }
+.operator-toggle-field { display: grid; min-width: 0; gap: var(--space-1); }
+.operator-toggle-field label.operator-automatic-field { display: flex; align-items: center; justify-content: space-between; min-height: 44px; gap: var(--space-2); }
+/* Keep native checkbox behavior and forced colors. Grid placement keeps the thumb inside the track at either end. */
+.operator-toggle-field .operator-automatic-field input[type="checkbox"] {
+  appearance: none; display: grid; align-content: center; justify-content: start; flex: none; box-sizing: border-box;
+  width: 44px; height: 24px; padding: 2px; border: 0; margin: 0; border-radius: var(--radius-full);
+  background: var(--color-bg-muted); box-shadow: inset 0 0 0 1px var(--color-border-strong); cursor: pointer;
+}
+.operator-automatic-field input::before { content: ''; width: 20px; height: 20px; border-radius: 50%; background: var(--color-text-primary); }
+.operator-toggle-field .operator-automatic-field input[type="checkbox"]:checked { background: var(--color-accent); justify-content: end; }
+.operator-automatic-field input:checked::before { background: var(--color-accent-contrast); }
+.operator-toggle-field .operator-automatic-field input:disabled { opacity: .55; cursor: not-allowed; }
+.operator-dropdown .operator-toggle-field .operator-automatic-field { padding-inline-end: var(--space-1); cursor: pointer; }
+.operator-dropdown .operator-toggle-field .operator-automatic-field input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--color-text-primary); outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .operator-toggle-field .operator-automatic-field input[type="checkbox"] { appearance: auto; }
+  .operator-automatic-field input::before { content: none; }
+}
 .operator-management .operator-run-interval { margin-block: var(--space-3); }

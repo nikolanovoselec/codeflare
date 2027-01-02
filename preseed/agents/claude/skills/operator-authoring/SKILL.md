@@ -13,6 +13,7 @@ For a new project read [Ship](../ship/SKILL.md) and its [brief](../ship/referenc
 
 | Current need | Read only this next | Return |
 |---|---|---|
+| Install, manage, run, schedule or administer existing Operators in chat | [Reviewed actions](references/manage.md) | Resolve the exact target, guide missing decisions, execute and verify |
 | Working private Operator or Create with Codeflare | [Private delivery](references/connect.md#private-delivery) first | Use the current owner request, implement through the verified test and report gaps |
 | New or changed behavior | [Brief](references/brief.md) | Agreed outcome and boundaries |
 | Implement or check compatibility | [Contract](references/contract.md) | Supported steps and smallest grants |

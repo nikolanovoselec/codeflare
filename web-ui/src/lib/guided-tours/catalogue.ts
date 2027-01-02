@@ -1,7 +1,11 @@
 import type { tourIds } from '../../../../src/lib/guided-tours';
+import { operatorTours } from './operators';
 
 export type TourId = typeof tourIds[number];
-export type Capabilities = { demo: boolean; pi: boolean; github: boolean; vscode: boolean };
+export type Capabilities = {
+  demo: boolean; pi: boolean; github: boolean; vscode: boolean;
+  operators?: boolean; operatorManagement?: 'admin' | 'manager';
+};
 export type Step = {
   id: string;
   target: string;
@@ -12,7 +16,7 @@ export type Step = {
   section?: 'appearance' | 'session' | 'deploy' | 'mcp' | 'tours' | 'admin';
   when?: (caps: Capabilities) => boolean;
 };
-type Tour = { name: string; hint: string; steps: Step[]; when?: Step['when'] };
+export type Tour = { name: string; hint: string; steps: Step[]; when?: Step['when']; contextual?: boolean };
 const pi = (caps: Capabilities) => caps.pi;
 const github = (caps: Capabilities) => caps.github;
 const files: Step = { id: 'files', target: 'storage', title: 'Browse your files',
@@ -30,7 +34,7 @@ const mode: Step = { id: 'mode', target: 'mode', title: 'Change how you work',
   body: 'Continue the same Pi conversation in chat or in the terminal. Your choice also sets the default for new Pi sessions.', when: pi };
 
 const operators: Step = { id: 'operators', target: 'session-operators', title: 'Check Operator activity',
-  body: 'Review recent runs or switch to Installed to see your Operators.' };
+  body: 'Open Runs to check your work, Catalog to find releases or My Operators to configure a copy. Select Tour in any view for a walkthrough.' };
 const sessionHeader: Step[] = [
   { id: 'dashboard', target: 'session-home', title: 'Return to Dashboard', body: 'Go back to your session cards without stopping this session.' },
   sessions,
@@ -102,6 +106,7 @@ const dashboardBrowser = (browser: 'github' | 'storage', steps: Step[]): Step[] 
 // IDs, not array positions or translated strings, are saved on the account.
 // Each target names a data-tour control or an embedded control in targets.ts.
 export const catalogue: Record<TourId, Tour> = {
+  ...operatorTours,
   dashboard: {
     name: 'Dashboard', hint: 'Return to the dashboard.', steps: [
       { id: 'home', target: 'dashboard-home', title: 'Your dashboard', body: 'Start work here, check your storage and come back to the sessions you’ve already created.' },

@@ -20,7 +20,7 @@ beforeEach(() => {
         : json({ ok: true });
     }
     if (path.endsWith('/preview')) return json({ name: 'Document sync', description: 'Synchronizes an approved collection.',
-      version: 'v1.0.0', guidedAssessment: false, guidedMode: null, requiresSourceHost: false, inputSchema,
+      version: 'v1.0.0', revision: 1, guidedAssessment: false, guidedMode: null, requiresSourceHost: false, inputSchema,
       application: supported ? { controlVersion: 1 } : null });
     if (path === '/api/operator-activities') return json({ items: [] });
     if (path === '/api/operator-activities/owned-run') return json(activity);
@@ -38,7 +38,7 @@ describe('generic manual application intake', () => {
     expect(screen.queryByRole('combobox', { name: 'Source host' })).not.toBeInTheDocument();
     fireEvent.click(start);
     await waitFor(() => expect(mutations).toEqual([
-      { path: '/api/operator-activities', body: { installationId: 'installation', invocation: {} } },
+      { path: '/api/operator-activities', body: { installationId: 'installation', revision: 1, invocation: {} } },
       { path: '/api/operator-activities/owned-run/start', body: { capability: 's'.repeat(43) } },
     ]));
     expect(await screen.findByText('Activity start accepted. Observe execution and cleanup separately.')).toBeVisible();
@@ -55,7 +55,7 @@ describe('generic manual application intake', () => {
     fireEvent.input(screen.getByRole('textbox', { name: 'Collection to synchronize' }), { target: { value: 'invoices' } });
     fireEvent.submit(start.closest('form')!);
     await waitFor(() => expect(mutations[0]).toEqual({ path: '/api/operator-activities',
-      body: { installationId: 'installation', invocation: { collection: 'invoices' } } }));
+      body: { installationId: 'installation', revision: 1, invocation: { collection: 'invoices' } } }));
   });
 
   it('REQ-OPERATOR-014: an unsupported installed control contract cannot start work', async () => {

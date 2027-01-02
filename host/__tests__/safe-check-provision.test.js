@@ -41,8 +41,8 @@ function lockedFixture(t) {
 
 test('REQ-AGENT-369: detects Workers and Solid test packages without loading project code or requesting unrelated tools', async t => {
   for (const [name, required, excluded] of [
-    ['.', ['vitest', 'wrangler', '@cloudflare/vitest-plugin'], ['jsdom', 'knip', 'oxlint']],
-    ['web-ui', ['vitest', '@solidjs/vite-plugin', 'jsdom', 'vitest-jest-dom'], ['wrangler', 'knip', 'oxlint']],
+    ['.', ['vitest', 'wrangler', '@cloudflare/vitest-plugin', 'agents', 'esbuild'], ['jsdom', 'knip', 'oxlint']],
+    ['web-ui', ['vitest', '@solidjs/vite-plugin', '@solidjs/testing-library', 'jsdom', 'vitest-jest-dom'], ['wrangler', 'knip', 'oxlint']],
   ]) {
     const dir = project(t, name);
     writeFileSync(join(dir, 'vitest.config.ts'), 'throw Error("never evaluate config during planning")');

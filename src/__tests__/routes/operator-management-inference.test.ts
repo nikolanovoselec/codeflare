@@ -137,6 +137,26 @@ describe('REQ-OPERATOR-096 AC1/2/3/6: current caller next-manual-run inference o
     state.settings = { defaultProvider: 'owner-provider', defaultModel: 'owner-model', ...item.settings };
     expect((await readOptions(await fixture().request())).inference).toMatchObject({ status: 'selected', reasoningLevel: item.reasoningLevel });
   });
+  it('returns access choices without a routing or inference preview', async () => {
+    const { request } = fixture();
+    state.revokeOnRead = true;
+    state.routes.routeCatalog.push('invalid route label '.repeat(20));
+    try {
+      const response = await request('?scope=permissions');
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      const choices = await response.json();
+      expect(choices).toMatchObject({ allowGroups: true, ceiling: { capabilities: ['inference'] } });
+      expect(choices).not.toHaveProperty('managedRoutes');
+      expect(choices).not.toHaveProperty('inference');
+      expect(state.reads).toEqual([]);
+      for (const suffix of ['&installationId=installation-1', '&scope=permissions', '&other=1']) {
+        expect((await request(`?scope=permissions${suffix}`)).status).toBe(400);
+      }
+      state.current = false;
+      expect((await request('?scope=permissions')).status).toBe(403);
+    } finally { state.routes.routeCatalog.pop(); }
+  });
   it('returns caller-owned profile metadata without claiming installation eligibility when context is absent', async () => {
     expect((await readOptions(await fixture().request(''))).inference).toMatchObject({ status: 'profile', source: 'pi-native', model: 'owner-model' });
   });

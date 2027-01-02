@@ -1,0 +1,57 @@
+.operator-submissions { container-type: inline-size; }
+.operator-review-workspace, .operator-queue-list, .operator-version-detail {
+  display: grid; align-content: start; gap: var(--space-3); min-width: 0; grid-template-columns: minmax(0, 1fr);
+}
+.operator-review-workspace[data-selected='true'] .operator-queue-list { display: none; }
+.operator-version-detail > button { justify-self: start; }
+.operator-queue-list .operator-card[aria-current='true'] {
+  border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 6%, var(--color-bg-surface));
+}
+.operator-version-comparison {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
+  gap: var(--space-2); color: var(--color-accent); overflow-wrap: anywhere;
+}
+.operator-version-comparison > div {
+  display: grid; align-content: center; gap: var(--space-1); background: var(--color-bg-base); border-radius: var(--radius-md);
+  padding: var(--space-3); color: var(--color-text-primary); align-self: stretch;
+}
+.operator-version-comparison > div:last-child { background: var(--color-accent-muted); }
+.operator-version-comparison small { color: var(--color-text-secondary); font-size: var(--text-sm); }
+.operator-version-detail .operator-submission-facts { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); overflow-wrap: anywhere; }
+.operator-version-detail .operator-submission-facts dd { text-align: end; }
+.operator-version-detail .operator-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.operator-version-detail .operator-actions > button { flex: 1 1 10rem; min-width: 0; white-space: normal; }
+.operator-version-detail .operator-scheduled-review { padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-bg-tertiary); }
+.operator-queue-search { position: relative; display: flex; align-items: center; }
+.operator-queue-search svg { position: absolute; inset-inline-start: var(--space-3); color: var(--color-text-secondary); }
+.operator-management .operator-queue-search input { width: 100%; padding-inline-start: calc(var(--space-3) * 2 + 18px); }
+.operator-queue-filters {
+  display: flex; gap: var(--space-1); padding: var(--space-1); border-radius: var(--radius-md);
+  background: var(--color-bg-base); border: 1px solid var(--color-border-default);
+}
+.operator-queue-filters button, .operator-management .operator-history-toggle {
+  font: inherit; font-size: var(--text-sm); font-weight: var(--font-medium); color: var(--color-text-secondary);
+  cursor: pointer; border: 0; background: transparent; padding: var(--space-2) var(--space-1); min-height: 2.75rem;
+}
+.operator-queue-filters button { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; border-radius: var(--radius-sm); }
+.operator-queue-filters [aria-pressed='true'] { background: var(--color-accent-muted); color: var(--color-accent); }
+.operator-queue-state, .operator-history-version, .operator-management .operator-history-toggle {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2);
+}
+.operator-queue-state { font-size: var(--text-sm); }
+.operator-queue-state small { display: inline-flex; gap: var(--space-1); color: var(--color-success); align-items: center; }
+.operator-queue-state > span { padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); background: var(--color-bg-tertiary); }
+.operator-queue-state [data-state='pending'], .operator-queue-state [data-state='changes'] {
+  background: var(--color-warning-muted); color: color-mix(in srgb, var(--color-warning) 78%, var(--color-text-primary));
+}
+.operator-queue-list .operator-card > button { white-space: normal; overflow-wrap: anywhere; }
+.operator-management .operator-history-toggle { border-top: 1px solid var(--color-border-default); color: var(--color-text-primary); }
+.operator-history-version { font-size: var(--text-sm); color: var(--color-text-secondary); }
+.operator-queue-list .operator-activity-pages:empty { display: none; }
+.operator-queue-list .operator-activity-pages { display: flex; flex-wrap: wrap; justify-content: space-between; }
+@container (min-width: 54rem) {
+  .operator-review-workspace[data-selected='true'] { grid-template-columns: minmax(19rem, 2fr) minmax(0, 3fr); gap: var(--space-4); align-items: start; }
+  .operator-review-workspace[data-selected='true'] .operator-queue-list { display: grid; }
+  .operator-review-workspace[data-selected='false'] .operator-queue-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .operator-queue-list > :not(article) { grid-column: 1 / -1; }
+}

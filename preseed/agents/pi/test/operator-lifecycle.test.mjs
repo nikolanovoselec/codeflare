@@ -8,6 +8,7 @@ import { registerOperatorLifecycle } from '../extensions/operator-lifecycle.ts';
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 const submission = `3.${Date.now() * 1000}.26746e2b-f136-4392-be87-73d24831c0ce`;
+const manager = session => ({ getSessionId: () => session, getSessionFile: () => '/fixture/session.jsonl', getBranch: () => [] });
 const marked = (text, stamp = submission) => `${text}\n[codeflare-request:${stamp}]`;
 
 test('REQ-OPERATOR-226: the browser handoff sends only the matching original business request to the selected Pi conversation', async () => {
@@ -15,8 +16,9 @@ test('REQ-OPERATOR-226: the browser handoff sends only the matching original bus
   let command;
   registerOperatorLifecycle({ registerCommand(name, value) { if (name === 'operator-request') command = value; }, on() {}, registerTool() {} },
     async () => Response.json({ id, text: prompt }));
-  const ctx = { sessionManager: { getSessionId: () => 'selected' }, isIdle: () => true,
+  const ctx = { mode: 'rpc', sessionManager: manager('selected'), isIdle: () => true,
     sendUserMessage: async text => messages.push(text), ui: { notify() {} } };
+  await command.handler(`${hash(prompt)} ${submission}`, { ...ctx, mode: 'tui' });
   await command.handler(`${'a'.repeat(64)} ${submission}`, ctx);
   await command.handler(`${hash(prompt)} ${submission}`, { ...ctx, isIdle: () => false });
   assert.deepEqual(messages, []);
@@ -24,12 +26,12 @@ test('REQ-OPERATOR-226: the browser handoff sends only the matching original bus
   assert.deepEqual(messages, []);
   await command.handler(`${hash(prompt)} ${next}`, ctx);
   assert.equal(messages.length, 1);
-  assert.ok(messages[0].includes(prompt));
+  assert.equal(messages[0], prompt);
 });
 test('REQ-OPERATOR-226: Code handoff never submits a draft or injects shell text and detaches on shutdown', async () => {
   const messages = [], events = {};
   let input, draft = 'do not submit';
-  const ctx = { hasUI: true, isIdle: () => true, sessionManager: { getSessionId: () => 'code' },
+  const ctx = { mode: 'tui', hasUI: true, isIdle: () => true, sessionManager: manager('code'),
     ui: { onTerminalInput(fn) { input = fn; return () => { input = undefined; }; }, getEditorText: () => draft, notify() {} } };
   registerOperatorLifecycle({ registerTool() {}, on(key, fn) { events[key] = fn; }, sendUserMessage(text) { messages.push(text); } },
     async () => Response.json({ id, text: prompt }));
@@ -45,7 +47,7 @@ test('REQ-OPERATOR-226: Code handoff never submits a draft or injects shell text
   assert.deepEqual(input(frame.replace(submission, next)), { consume: true });
   await flush();
   assert.equal(messages.length, 1);
-  assert.ok(messages[0].includes(prompt));
+  assert.equal(messages[0], prompt);
   await events.session_shutdown({}, ctx);
   assert.equal(input, undefined);
 });
@@ -60,7 +62,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 async function panel(surface, parent) {
   const events = {}, messages = [];
   let input, command;
-  const ctx = { hasUI: true, isIdle: () => true, sessionManager: { getSessionId: () => 'selected' },
+  const ctx = { mode: surface === 'Code' ? 'tui' : 'rpc', hasUI: true, isIdle: () => true, sessionManager: manager('selected'),
     ui: { onTerminalInput(listener) { input = listener; return () => {}; }, getEditorText: () => '', notify() {} },
     sendUserMessage: async text => messages.push(text) };
   registerOperatorLifecycle({ on(name, fn) { events[name] = fn; }, registerTool() {},
@@ -110,7 +112,7 @@ for (const surface of ['Code', 'Vibe']) test(`REQ-OPERATOR-238: ${surface} canno
   await deliver(submission);
   assert.deepEqual([...live], [next]);
   assert.equal(messages.length, 1);
-  assert.ok(messages[0].includes(prompt));
+  assert.equal(messages[0], prompt);
 });
 
 for (const surface of ['Code', 'Vibe']) {
@@ -138,7 +140,7 @@ for (const surface of ['Code', 'Vibe']) {
     await first;
     await flush();
     assert.equal(messages.length, 1);
-    assert.ok(messages[0].includes(prompt));
+    assert.equal(messages[0], prompt);
   });
 
   test(`REQ-OPERATOR-238: ${surface} rejects replay during and after a lost panel cancellation but accepts a fresh request`, async () => {
@@ -161,7 +163,7 @@ for (const surface of ['Code', 'Vibe']) {
     assert.deepEqual(messages, []);
     await deliver(next);
     assert.equal(messages.length, 1);
-    assert.ok(messages[0].includes(prompt));
+    assert.equal(messages[0], prompt);
   });
 
   for (const outcome of ['denied', 'confirmed', 'stopped']) test(`REQ-OPERATOR-238: ${surface} preserves pending delivery until verified supersession or stop (${outcome})`, async () => {
@@ -336,4 +338,100 @@ for (const source of ['interactive', 'rpc']) test(`REQ-OPERATOR-226: ${source} i
   assert.deepEqual(effects, ['reserved', 'revoked']);
   await events.session_shutdown({}, ctx);
   assert.match(await call('status'), /user request/i);
+});
+
+for (const surface of ['chat', 'terminal']) {
+  for (const outcome of ['saved', 'old', 'changed text', 'wrong role', 'duplicate', 'changed conversation', 'lost acknowledgement']) {
+    test(`REQ-OPERATOR-238: ${surface} acknowledges only one new saved user entry (${outcome})`, async () => {
+      const events = {}, calls = [], messages = [];
+      let input, command, tool;
+      const entry = { type: 'message', id: '00aa11bb', message: { role: 'user', content: [{ type: 'text', text: prompt }] } };
+      const branch = [entry]; // Identical historical text is not the new receipt.
+      const ctx = { mode: surface === 'terminal' ? 'tui' : 'rpc', hasUI: true, isIdle: () => true, sessionManager: { ...manager('selected'), getBranch: () => [...branch] },
+        ui: { onTerminalInput(listener) { input = listener; return () => {}; }, getEditorText: () => '', notify() {} } };
+      registerOperatorLifecycle({ on(name, fn) { events[name] = fn; }, registerTool(value) { tool = value; },
+        registerCommand(name, value) { if (name === 'operator-request') command = value; },
+        sendUserMessage(text) { messages.push(text); } }, async (url, init) => {
+        const h = new Headers(init.headers);
+        const action = url.split('/').at(-1);
+        calls.push([action, h.get('x-codeflare-conversation'), h.get('x-codeflare-surface'), h.get('x-codeflare-entry')]);
+        if (action === 'prompt') return Response.json({ id, text: prompt });
+        if (action === 'delivered') {
+          assert.equal(h.get('x-codeflare-grant'), id);
+          assert.equal(h.get('x-codeflare-submission'), submission);
+          if (outcome === 'lost acknowledgement') throw Error('reply lost');
+          return Response.json({ saved: true });
+        }
+        return Response.json({ id, revision: 0 });
+      });
+      await events.session_start({}, ctx);
+      const args = `${hash(prompt)} ${submission}`;
+      const invoke = async () => {
+        if (surface === 'chat') await command.handler(args, ctx);
+        else { input(`\u001bPcodeflare;operator-request;${args}\u001b\\`); await flush(); }
+      };
+      await invoke();
+      assert.deepEqual(messages, [prompt]);
+      assert.deepEqual(calls, [['prompt', 'selected', surface, null]]);
+      const options = { promptGuidelines: ['Existing policy'] };
+      await events.before_agent_start({ prompt, systemPromptOptions: options }, ctx);
+      assert.match(options.promptGuidelines.join(' '), /Existing policy.*operator_lifecycle/);
+      const status = async () => (await tool.execute('status', { action: 'status' }, undefined, undefined, ctx)).content[0].text;
+      assert.match(await status(), /not confirmed|no matching/i);
+      if (outcome !== 'old') branch.push({ ...entry, id: 'aabbccdd', message: { role: outcome === 'wrong role' ? 'assistant' : 'user',
+        content: [{ type: 'text', text: outcome === 'changed text' ? `${prompt} altered` : prompt }] } });
+      if (outcome === 'duplicate') branch.push({ ...entry, id: 'ddccaabb' });
+      if (outcome === 'changed conversation') ctx.sessionManager.getSessionId = () => 'different';
+      await events.context({}, ctx);
+      await events.context({}, ctx);
+      ctx.sessionManager.getSessionId = () => 'selected';
+      await invoke();
+      assert.deepEqual(messages, [prompt]);
+      const saved = outcome === 'saved' || outcome === 'lost acknowledgement';
+      assert.deepEqual(calls.filter(([action]) => action === 'delivered'), saved ? [['delivered', 'selected', surface, 'aabbccdd']] : []);
+      if (outcome === 'saved') assert.equal(JSON.parse(await status()).id, id);
+      if (!saved) assert.match(await status(), /not confirmed|no matching/i);
+    });
+  }
+}
+
+for (const source of ['interactive', 'rpc']) test(`REQ-OPERATOR-238: reviewed proposals in ${source} are neither private grants nor replayable effects`, async () => {
+  const events = {}, calls = [];
+  let input, tool, unanswered = true;
+  const text = 'Install Operator ABC from the Catalog';
+  const ctx = { hasUI: true, sessionManager: manager('mine'), ui: { onTerminalInput(listener) { input = listener; return () => {}; } } };
+  registerOperatorLifecycle({ on(name, fn) { events[name] = fn; }, registerTool(value) { tool = value; } }, async (url, init) => {
+    const path = new URL(url).pathname.split('/').pop();
+    const body = JSON.parse(init.body);
+    assert.equal(init.headers.get('x-codeflare-request'), hash(text));
+    assert.equal(init.headers.get('x-codeflare-submission'), submission);
+    assert.equal(init.credentials, 'omit');
+    calls.push({ path, body });
+    if (path === 'cancel') return Response.json({ cancelled: true });
+    if (path === 'propose') return Response.json({ state: 'pending' });
+    if (unanswered) { unanswered = false; throw Error('reply lost'); }
+    return Response.json({ state: 'answered', result: { id: 'my-copy', enabled: false } });
+  });
+  await events.session_start({}, ctx);
+  if (source === 'interactive') {
+    assert.deepEqual(input(`\u001bPcodeflare;operator-proposal;${submission}\u001b\\`), { consume: true });
+    await events.input({ source, text }, ctx);
+  } else assert.deepEqual(await events.input({ source, text: `${text}\n[codeflare-proposal:${submission}]` }, ctx), { action: 'transform', text });
+  const options = { promptGuidelines: [] };
+  await events.before_agent_start({ prompt: text, systemPromptOptions: options }, ctx);
+  assert.match(options.promptGuidelines.join(' '), /operator_lifecycle.*propose/);
+  const run = async data => (await tool.execute('call', data, undefined, undefined, ctx)).content[0].text;
+  await run({ action: 'install', directory: '.' });
+  await run({ action: 'propose', command: { action: 'admin.register', githubPat: 'do-not-transport' } });
+  assert.deepEqual(calls, []);
+  const command = { action: 'catalog', search: 'ABC' };
+  assert.match(await run({ action: 'propose', command }), /unconfirmed/i);
+  await run({ action: 'propose', command });
+  assert.deepEqual(calls.map(value => value.path), ['propose', 'answer']);
+  assert.deepEqual(calls[0].body.command, command);
+  assert.deepEqual(JSON.parse(await run({ action: 'status' })), { id: 'my-copy', enabled: false });
+  assert.deepEqual(calls[2], { path: 'answer', body: { id: calls[0].body.id } });
+  await events.input({ source, text: 'Stop.' }, ctx);
+  await run({ action: 'propose', command });
+  assert.deepEqual(calls.map(value => value.path), ['propose', 'answer', 'answer', 'cancel']);
 });

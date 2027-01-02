@@ -6,9 +6,11 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env as pool, runInDurableObject } from 'cloudflare:test';
 import { OperatorActivity } from '../../operators/activity';
+import { authorizeDispatcherPlan } from '../../operators/operator-runtime-capability';
 import { parseOperatorManifest } from '../../operators/distribution';
 import type { OperatorLoaderBinding } from '../../operators/loader';
 import { clientSource } from '../../../scripts/operator-package/dispatcher-runtime.mjs';
+import { diagnosticClientSource } from '../../operators/dispatcher-child';
 import { releaseBriefEntry, releaseBriefPackage } from './fixtures/release-brief';
 import type { Env } from '../../types';
 import { activateApplicationSchedule, applicationScheduleStatus, retirePersonalSchedule, runApplicationSchedules,
@@ -211,6 +213,45 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(epoch); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('application-only release brief', () => {
+  it('REQ-OPERATOR-247: only a live manager delegation reaches a timer Activity', async () => {
+    const kv = createMockKV();
+    const f = fixture(undefined, kv);
+    const consent = authority();
+    const { email, subject } = consent.human;
+    kv._set(`user:${email}`, { role: 'user', subscriptionTier: 'standard' });
+    let assigned = true;
+    vi.stubGlobal('fetch', async () => Response.json({ user_uuid: subject, email, groups: assigned ? [{ id: 'verified-invokers' }] : [] }));
+    const everyone = { mode: 'everyone' as const, users: [], groups: [] };
+    const capabilities = ['catalog-review', 'inference'];
+    const { selection } = f;
+    selection.reviewManagers = everyone;
+    selection.operator.managers = selection.operator.invokers;
+    selection.operator.policy.capabilities = selection.installation.policy.capabilities = selection.release.requestedCapabilities = capabilities;
+    selection.manifestJson = JSON.stringify({ ...JSON.parse(selection.manifestJson), requiredCapabilities: capabilities });
+    selection.installation.catalog = true;
+    selection.installation.personalOwnerKey = await operatorOwnerKey(consent.human);
+    selection.installation.configurationJson = JSON.stringify({ jobs: { automatic: true, interval: 1800 } });
+    selection.sourceLimits = { inference: true, githubRead: false, githubWrite: false, httpHosts: [], portalTools: [], r2: false, automatic: true };
+    Object.assign(selection.operator, { useAudience: everyone, scheduleAudience: everyone, catalogAudience: everyone });
+    expect((await f.activate(consent)).ok).toBe(false);
+    consent.delegation!.catalogReview = true;
+    expect((await f.activate(consent)).ok).toBe(true);
+    vi.setSystemTime(f.storage.alarm!);
+    await runApplicationSchedules(f.context); await f.flush();
+    expect([...f.deliveries.values()].map(item => item.authority.delegation?.catalogReview)).toEqual([true]);
+    const [activityId, view] = [...f.activities][0];
+    const plan = { activityId, deadline: view.intent!.deadline, executionContext: view.context!, invocationJson: '{}',
+      receipt: { selection: view.selection!, activityId, installationId: 'installation', expectedControlsRevision: 3,
+        expectedInstallationRevision: 7, expectedOperatorRevision: 4, intentDigest: 'a'.repeat(64), admittedAt: Date.now(), deadline: view.intent!.deadline } };
+    await expect(authorizeDispatcherPlan(plan, f.context.env, 'catalog-review')).resolves.toMatchObject({ delegation: { catalogReview: true } });
+    assigned = false;
+    await expect(authorizeDispatcherPlan(plan, f.context.env, 'catalog-review')).rejects.toThrow();
+    vi.setSystemTime(f.storage.alarm!);
+    await runApplicationSchedules(f.context); await f.flush();
+    expect(f.deliveries.size).toBe(1);
+    expect(await f.status(consent)).toBe('inactive');
+  });
+
   it('REQ-OPERATOR-216: stopping one owner retires only that revision and never revives or stops another consent', async () => {
     const f = fixture();
     const first = authority(), other = authority('other@example.test');
@@ -409,7 +450,8 @@ describe('application-only release brief', () => {
         const loader: OperatorLoaderBinding = { load: code => ({ getEntrypoint: () => ({ fetch: async (request: Request) => {
           received.push(await request.clone().json());
           expect(code.mainModule).toBe(f.bundle.mainModule);
-          expect(code.modules).toEqual({ ...f.bundle.modules, 'codeflare-dispatcher-v1.js': { js: clientSource } });
+          expect(code.modules).toEqual({ ...f.bundle.modules, 'codeflare-dispatcher-v1.js': { js: diagnosticClientSource },
+            'codeflare+dispatcher-v1.js': { js: clientSource } });
           const decision = await releaseBriefEntry(request);
           decisions.push(await decision.clone().json());
           return decision;

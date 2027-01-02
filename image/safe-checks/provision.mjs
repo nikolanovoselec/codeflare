@@ -140,7 +140,7 @@ async function testSetup(files, manifest, lock, declared, edits, missingLock, wr
     const options = wrangler ? `{ wrangler: { configPath: './${wrangler}' } }` : '{}';
     edits['vitest.config.mjs'] = workers
       ? `import { cloudflareTest } from '@cloudflare/vitest-plugin';\nexport default { plugins: [cloudflareTest(${options})] };\n`
-      : "import solid from '@solidjs/vite-plugin';\nexport default { plugins: [solid()], test: { environment: 'jsdom' }, resolve: { conditions: ['development', 'browser'] } };\n";
+      : "import solid from '@solidjs/vite-plugin';\nexport default { plugins: [solid()], test: { environment: 'jsdom', server: { deps: { inline: ['@solidjs/testing-library'] } } }, resolve: { conditions: ['development', 'browser'] } };\n";
   }
 }
 
@@ -196,8 +196,11 @@ async function packagePlan(directory, mode, files, edits) {
 }
 
 function testRoots(mode, manifest) {
+  // Workers can import the Cloudflare Agents SDK in a Durable Object even
+  // when the bundler supplies it from devDependencies. Never add it implicitly.
+  const worker = mode === 'vitest' && (manifest.devDependencies?.['@cloudflare/vitest-plugin'] || manifest.dependencies?.['@cloudflare/vitest-plugin']);
   return [...new Set([...(mode === 'vitest' ? ['vitest'] : []), ...Object.keys(manifest.dependencies ?? {}),
-    ...Object.keys(manifest.devDependencies ?? {}).filter(name => testLibraries.test(name))])];
+    ...Object.keys(manifest.devDependencies ?? {}).filter(name => testLibraries.test(name) || (worker && name === 'agents'))])];
 }
 
 // Use only the hoists the wrapper can select. A package that would shadow

@@ -257,6 +257,41 @@ describe('REQ-OPERATOR-024 AC6: per-operation receipts remain independent of cle
   });
 });
 
+it('REQ-OPERATOR-085: only the matching parent Conductor stop confirms cleanup across cold owner reads', () =>
+  withNativeConductor(async (activity, ctx, activityEnv) => {
+    const context = (await activity.getExecutionContext())!;
+    const ownerKey = await operatorOwnerKey(context.owner);
+    const fixture = ownedSessionFixture();
+    const session = { ...fixture, profile: { ...fixture.profile, policyDigest: context.policyDigest,
+      deadline: (await activity.getRuntimePlan())!.deadline, human: { ...context.owner, issuer: new URL(context.owner.issuer).href } } };
+    const result = { cleanup: 'stopped', sdkCleanupReleased: true };
+    expect(await activity.saveOwnedSession(session)).toEqual({ ok: true });
+    expect(await activity.commitDrive(1, { schemaVersion: 1, status: 'completed', checkpoint: null, result })).toMatchObject({ ok: true });
+    expect(await activity.getBrowserDetail()).toMatchObject({ cleanupStatus: 'unknown', collectionStatus: 'ready', result });
+    for (const status of ['stopping', 'unknown', 'stopping', 'stopped'] as const) {
+      expect(await activity.saveOwnedSession({ ...session, status })).toEqual({ ok: true });
+      const cold = new OperatorActivity(ctx, activityEnv);
+      const summary = await cold.getBrowserSummary(ownerKey);
+      expect(summary).toMatchObject({ cleanupStatus: status, executionStatus: 'completed', collectionStatus: 'ready', sessionId: null });
+      expect(JSON.stringify(summary)).not.toMatch(/owner-bucket|session-1|request-1|@example|sdkCleanupReleased/);
+      if (status === 'stopped') expect(summary).toMatchObject({ cleanupEvidence: 'owned-session-stopped' });
+      else expect(summary).not.toHaveProperty('cleanupEvidence');
+      expect(await cold.getBrowserDetail()).toMatchObject({ ...summary, result });
+    }
+    expect(await activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { cleanupStatus: 'stopped',
+      cleanupEvidence: 'owned-session-stopped', collectionStatus: 'consumed', result } });
+    const stopped = await activity.getOwnedSession();
+    for (const invalid of [{ ...stopped, activityId: 'other' }, { ...stopped, sessionId: 'other' },
+      { ...stopped, requestDigest: 'invalid' }, { ...stopped, profile: { ...session.profile, policyDigest: '0'.repeat(64) } },
+      { ...stopped, profile: { ...session.profile, operatorId: 'other' } }, { ...stopped, profile: { ...session.profile,
+        human: { ...session.profile.human, subject: 'other' } } }, { status: 'stopped' }]) {
+      await ctx.storage.put('ownedSession', invalid);
+      const detail = await activity.getBrowserDetail();
+      expect(detail).toMatchObject({ cleanupStatus: 'unknown', result });
+      expect(detail).not.toHaveProperty('cleanupEvidence');
+    }
+  }));
+
 describe('REQ-OPERATOR-007/047: durable Conductor native recovery without logging', () => {
   it.each([{ override: undefined, source: 'inherited' }, { override: 'low' as const, source: 'installation' }])(
     'shows effective native reasoning origin $source without changing admitted inference identity', async ({ override, source }) => {
@@ -525,13 +560,14 @@ describe('REQ-OPERATOR-003: instrumented activity state outcomes', () => {
 
     const detail = await activity.getBrowserDetail();
     expect(detail).toMatchObject({ activityId: 'activity', executionStatus: 'completed', cleanupStatus: 'unknown',
-      collectionStatus: 'ready', result: assessment });
+      cleanupEvidence: 'shared-flue-no-release-ack', collectionStatus: 'ready', result: assessment });
     expect(detail).not.toHaveProperty('sdkCleanupReleased');
     const resultBytes = JSON.stringify(detail!.result);
     const refreshed = await registry.listOwnedActivityPage(ownerKey, null);
     expect(refreshed).toMatchObject({ latestSequence: before.latestSequence, unreadCount: before.unreadCount,
       workingCount: before.workingCount, nextCursor: before.nextCursor,
-      items: [{ activityId: 'activity', executionStatus: 'completed', cleanupStatus: 'unknown', collectionStatus: 'ready' }] });
+      items: [{ activityId: 'activity', executionStatus: 'completed', cleanupStatus: 'unknown',
+        cleanupEvidence: 'shared-flue-no-release-ack', collectionStatus: 'ready' }] });
     expect(refreshed.items[0]).not.toHaveProperty('result');
     expect(refreshed.items[0]).not.toHaveProperty('sdkCleanupReleased');
     expect(await registry.acknowledgeOwnedActivities(ownerKey, before.latestSequence)).toEqual({ unreadCount: 0 });
@@ -558,6 +594,14 @@ describe('REQ-OPERATOR-003: instrumented activity state outcomes', () => {
     expect(await activity.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
     expect(await activity.getBrowserSummary('f'.repeat(64))).toBeNull();
     expect(await registry.getOwnedActivity('f'.repeat(64), 'activity')).toBeNull();
+    // An unbound or missing application lease cannot establish the hosting model for this result.
+    const lease = await ctx.storage.get<Record<string, unknown>>('dispatcher:lease');
+    await ctx.storage.put('dispatcher:lease', { ...lease, generation: 2 });
+    expect(await activity.getBrowserSummary(ownerKey)).not.toHaveProperty('cleanupEvidence');
+    await ctx.storage.delete('dispatcher:lease');
+    const legacy = await activity.getBrowserDetail();
+    expect(legacy).toMatchObject({ cleanupStatus: 'unknown', result: assessment });
+    expect(legacy).not.toHaveProperty('cleanupEvidence');
   }));
 
   it.each([

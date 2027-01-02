@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Env } from '../../types';
 import type { DispatcherApplication } from '../../operators/distribution';
 import { OperatorRuntimeCapability } from '../../operators/operator-runtime-capability';
-import { invokeDispatcherChild } from '../../operators/dispatcher-child';
+import { diagnosticClientSource, invokeDispatcherChild } from '../../operators/dispatcher-child';
 import { clientSource } from '../../../scripts/operator-package/dispatcher-runtime.mjs';
 
 const activityId = 'dispatcher-activity';
@@ -90,7 +90,8 @@ describe('REQ-OPERATOR-048: private Dispatcher Loader', () => {
     for (const [step, grant] of grants.entries()) await invokeDispatcherChild(loader, bundle, grant as unknown as Fetcher, { step });
     expect(received).toEqual(grants.map((grant, step) => ({ body: { step }, authorization: null,
       code: { mainModule: bundle.mainModule, compatibilityDate: bundle.compatibilityDate,
-        modules: { ...bundle.modules, 'codeflare-dispatcher-v1.js': { js: clientSource } },
+        modules: { ...bundle.modules, 'codeflare-dispatcher-v1.js': { js: diagnosticClientSource },
+          'codeflare+dispatcher-v1.js': { js: clientSource } },
         compatibilityFlags: bundle.compatibilityFlags, env: { OPERATOR: grant }, globalOutbound: null } })));
   });
 });

@@ -13,7 +13,11 @@ import { parseOperatorManifest, parsePinnedOperatorManifest, parseDispatcherAppl
 import { AppError, ValidationError } from '../lib/error-types';
 import { LOCAL_PACKAGE_ENDPOINT, type PrivatePackage } from './private-package';
 import { allowsPackage, allowsSettings, allowsStep, matchesAgentSource, type AgentBinding, type AgentRequest, type AgentStep } from './agent-request';
+import { AgentProposalStore, type ProposalMessage, type ProposalPoll, type ProposalRef } from './agent-proposal-store';
 import type { PrivateGithubPackage } from './github-release-management';
+import { catalogUpdateCandidate, type CatalogUpdateCommand, type CatalogUpdatePin, type CatalogUpdateResult } from './catalog-update';
+import { assessCatalogUpdate } from './catalog-update-safety';
+import { canDelegateCatalogReview, catalogReviewRequest, type AutomaticReview, type CatalogReviewRequest } from './catalog-review';
 import { catalogPermissions, packageAccess, packageFingerprint, packageHash, packageSource, submittedPackage, submissionChanges,
   type GithubSubmissionCommand, type ReviewCommand, type SubmissionActor, type SubmissionCommand, type SubmissionFacts,
   type SubmissionRecord } from './catalog-submission';
@@ -52,6 +56,20 @@ import { requireOwnerRawReader, parseOwnerRawReadRequest, readOwnerRawCapturePag
 const workingActivity = (status: OperatorBrowserSummary['executionStatus']): boolean =>
   status === 'queued' || status === 'running' || status === 'waiting'
   || status === 'cancel-requested' || status === 'unknown';
+
+/** Marking read rotates the receipt, so old per-run markers need no scan or rewrite. */
+interface RunNotices {
+  receipt?: string;
+  pending: string[];
+  outstanding: number;
+  revision: number;
+}
+function attentionReason(item: OperatorBrowserSummary) {
+  if (!item.attention && !item.authFailure && item.executionStatus !== 'failed'
+    && !item.resultSummary?.deferred && !item.resultSummary?.unknown) return;
+  return packageHash(JSON.stringify([item.executionStatus, item.attention, item.authFailure,
+    item.resultSummary?.deferred, item.resultSummary?.unknown]));
+}
 
 /** RPC carries bounded JSON text rather than recursively serialized schema types. */
 function normalizePolicyJson(json: string): string {
@@ -144,8 +162,8 @@ export interface ManagementRelease {
   applicationVersion?: 3;
   /** Verified GitHub release metadata. Absent on records acquired before display metadata was retained. */
   tagName?: string; publishedAt?: string;
-  /** Verified manifest metadata projected for display, never persisted into the immutable release identity. */
-  name?: string; description?: string;
+  /** Projected display facts and administrator publication eligibility, never part of immutable release identity. */
+  name?: string; description?: string; valid?: boolean;
   /** Bounded manifest JSON stays text across RPC, like configurationJson and manifestJson. */
   applicationJson?: string;
   assets: Array<{ id: number; name: string; digest: string }>;
@@ -190,9 +208,17 @@ export interface CatalogPublication {
 export interface PublicationCommand extends Omit<CatalogPublication, 'revision'> {
   revision: number; controlsRevision: number; publicationRevision: number;
 }
+interface CatalogWithdrawal {
+  revision: number; controlsRevision: number; count: number; fingerprint: string;
+}
+interface CatalogListingCommand extends CatalogWithdrawal { action: 'remove' | 'restore' }
+interface CatalogUpdate {
+  releaseId: string; version: string; fromReleaseId: string; fromPublicationRevision: number;
+}
 interface CatalogCard {
   operatorId: string; releaseId: string; revision: number; controlsRevision: number; publicationRevision: number;
-  name: string; description: string; version: string; bundleDigest: string; repositoryUrl: string;
+  update?: CatalogUpdate;
+  name: string; packageName?: string; description: string; version: string; bundleDigest: string; repositoryUrl: string;
   permissions: string[]; destinations: string[]; setup: string[];
   limits: { automatic: boolean; operationLimit: number; sourceResponseBytes: number; inferenceRequestBytes?: number };
   installed: { id: string; revision: number; releaseId: string; version: string; permissions: string[] } | null;
@@ -203,6 +229,7 @@ export interface ManagementAdmissionRequest {
 }
 export interface ManagementExecutionSelection {
   sourceLimits?: OperatorSourceLimits;
+  reviewManagers?: OperatorAudience;
   installation: ManagementInstallation; operator: ManagementOperatorProjection; release: ManagementRelease; manifestJson: string; controlsRevision: number;
 }
 export interface ManagementAdmissionReceipt extends ManagementAdmissionRequest {
@@ -211,13 +238,21 @@ export interface ManagementAdmissionReceipt extends ManagementAdmissionRequest {
 
 export interface ManagementCatalogQuery {
   email: string; issuer: string; groups: string[]; platformAdmin: boolean; limit: number; cursor: string | null;
-  profile?: string; realm?: string; state?: string; search?: string;
+  profile?: string; realm?: string; state?: string; search?: string; removed?: boolean;
   /** Activity reads may include invokers, without expanding the management catalog. */
   includeInvokers?: boolean; managersEligible?: boolean; useEligible?: boolean;
 }
 // Shared management projections must filter *before* pagination, even for admins.
 // A JSON null or otherwise malformed owner is not a legacy central installation.
 const centralInstallation = "json_type(data, '$.personalOwnerKey') IS NULL";
+// Only approved copies have both a review and an isolated release under the Catalog identity.
+const approvedCopies = `FROM operator_submissions s JOIN operator_releases r ON r.id=s.id AND r.operator_id=s.operator_id
+  WHERE json_extract(s.data,'$.status')='approved' AND json_type(s.data,'$.approval')='object'`;
+// Approval order and the latest audience are not release chronology. Local builds have no GitHub timestamp.
+const approvalOrder = "ORDER BY julianday(json_extract(r.data,'$.publishedAt')) DESC, s.rowid DESC";
+const centralDefinition = "json_type(c.data,'$.catalogOnly') IS NULL";
+const administratorDefinition = `(${centralDefinition} OR (json_type(c.data,'$.catalogOnly')='true'
+  AND EXISTS (SELECT 1 ${approvedCopies} AND s.operator_id=c.id)))`;
 // Only use with alias p. Compare identities before counting, searching or choosing a cursor.
 const publicationAudience = `(json_extract(p.data, '$.audience.mode')='everyone' OR (json_extract(p.data, '$.audience.mode')='selected' AND (
   EXISTS (SELECT 1 FROM json_each(p.data, '$.audience.users') WHERE value=?) OR
@@ -246,8 +281,11 @@ export interface ManagementInstallation {
 }
 interface ManagementOperatorState {
   id: string; revision: number; repositoryUrl: string; repositoryId: OperatorSourceId;
+  displayName?: string;
+  /** Independent of the execution revision: listing changes must not invalidate shared automation. */
+  catalogListing?: { removed: boolean; revision: number };
   privateOwnerKey?: string;
-  /** Reviewed packages cannot be managed as central registrations or acquired with an administrator credential. */
+  /** Reviewed packages are not central registrations and never hold a registration PAT. */
   catalogOnly?: true;
   githubPatCiphertext: string; profile: ManagementOperatorProfile; realm: ManagementOperatorRealm;
   managers: ManagementGrant; invokers: ManagementGrant;
@@ -257,7 +295,7 @@ interface ManagementOperatorState {
 export interface ManagementOperatorProjection {
   useAudience?: OperatorAudience; scheduleAudience?: OperatorAudience; catalogAudience?: OperatorAudience;
   id: string; operatorId: string; revision: number; repositoryUrl: string; repositoryId: OperatorSourceId;
-  name?: string; description?: string; installedGithubReleaseId?: number; installedTagName?: string; installedPublishedAt?: string; installationCount?: number;
+  name?: string; displayName?: string; description?: string; installedGithubReleaseId?: number; installedTagName?: string; installedPublishedAt?: string; installationCount?: number;
   profile: ManagementOperatorProfile; realm: ManagementOperatorRealm; enabled: boolean;
   managers: ManagementGrant; invokers: ManagementGrant; policy: ManagementOperatorPolicy;
   source: { kind: 'local-build'; credentialConfigured: false; approvedWorkflow: null }
@@ -603,6 +641,9 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         generation INTEGER NOT NULL, submitted INTEGER NOT NULL, PRIMARY KEY(bucket, session_id));
       CREATE TABLE IF NOT EXISTS operator_submissions (id TEXT PRIMARY KEY, operator_id TEXT NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS operator_submissions_source ON operator_submissions(operator_id);
+      CREATE INDEX IF NOT EXISTS operator_submission_queue ON operator_submissions(json_extract(data,'$.status'),operator_id);
+      CREATE TABLE IF NOT EXISTS operator_automatic_reviews (
+        submission_id TEXT NOT NULL, revision INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(submission_id,revision));
       CREATE TABLE IF NOT EXISTS operator_publications (operator_id TEXT NOT NULL, release_id TEXT NOT NULL,
         data TEXT NOT NULL, PRIMARY KEY(operator_id, release_id));
       CREATE INDEX IF NOT EXISTS publication_order ON operator_publications(release_id);
@@ -610,9 +651,15 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         publication_revision INTEGER NOT NULL, controls_revision INTEGER NOT NULL, terms TEXT);
       CREATE TABLE IF NOT EXISTS operator_installations (id TEXT PRIMARY KEY, operator_id TEXT NOT NULL, name TEXT NOT NULL, enabled INTEGER NOT NULL, data TEXT NOT NULL, UNIQUE(operator_id,name));
       CREATE INDEX IF NOT EXISTS operator_installation_owner ON operator_installations(operator_id,id);
+      CREATE INDEX IF NOT EXISTS operator_personal_inventory ON operator_installations(json_extract(data,'$.personalOwnerKey'),operator_id);
+      CREATE TABLE IF NOT EXISTS operator_shared_dismissals (viewer_key TEXT NOT NULL, installation_id TEXT NOT NULL,
+        PRIMARY KEY(viewer_key, installation_id));
+      CREATE TABLE IF NOT EXISTS operator_shared_persistence (installation_id TEXT PRIMARY KEY, persistent INTEGER NOT NULL,
+        revision INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS operator_bytes (digest TEXT NOT NULL, part INTEGER NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY(digest,part));
       CREATE TABLE IF NOT EXISTS operator_configuration_history (installation_id TEXT NOT NULL, revision INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(installation_id,revision));
       CREATE TABLE IF NOT EXISTS operator_admissions (activity_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS operator_admission_installation ON operator_admissions(json_extract(data, '$.installationId'));
       CREATE TABLE IF NOT EXISTS operator_management_controls (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS operator_boundary_preparations (
         repository_id INTEGER NOT NULL, pull_request INTEGER NOT NULL, data TEXT NOT NULL,
@@ -640,6 +687,13 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         this.indexManagementInvokers(JSON.parse(row.data) as ManagementOperatorState);
       }
       this.ctx.storage.sql.exec('INSERT INTO operator_search_schema VALUES(2)');
+    }
+    if (!this.ctx.storage.sql.exec('SELECT version FROM operator_search_schema WHERE version=3').toArray().length) {
+      for (const row of this.ctx.storage.sql.exec<{ data: string }>(
+        `SELECT data FROM operator_catalog WHERE json_type(data,'$.catalogOnly')='true' AND json_type(data,'$.privateOwnerKey') IS NULL`).toArray()) {
+        this.indexManagementSearch(JSON.parse(row.data) as ManagementOperatorState);
+      }
+      this.ctx.storage.sql.exec('INSERT INTO operator_search_schema VALUES(3)');
     }
   }
 
@@ -1024,7 +1078,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     }
     if (input.capabilityLimits !== undefined) {
       const limits = capabilityLimitsSchema.safeParse(input.capabilityLimits);
-      if (!limits.success || !limitsWithinEnvironment(limits.data, input.ceiling.capabilities, operatorDeployment(this.env as Env) === 'enterprise')) {
+      if (!limits.success || !limitsWithinEnvironment(limits.data, input.ceiling.capabilities)
+        || (limits.data.private.r2 || limits.data.curated.r2) && !operatorDeployment(this.env as Env)) {
         throw new ValidationError('Invalid Operator capability limits');
       }
       input = { ...input, capabilityLimits: limits.data };
@@ -1102,8 +1157,18 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
 
   private indexManagementSearch(state: ManagementOperatorState): void {
     const sql = this.ctx.storage.sql;
-    const facts = this.managementCatalogFacts(state.id);
-    const search = [state.repositoryUrl, state.id, facts.name, facts.description].filter(Boolean).join(' ').toLowerCase();
+    const terms: Array<string | undefined> = [state.repositoryUrl, state.id, state.displayName];
+    if (state.catalogOnly) {
+      for (const item of sql.exec<{ name: string; description: string; version: string }>(
+        `SELECT json_extract(s.data,'$.facts.name') name, json_extract(s.data,'$.facts.description') description,
+          json_extract(s.data,'$.facts.version') version ${approvedCopies} AND s.operator_id=?`, state.id)) {
+        terms.push(item.name, item.description, item.version);
+      }
+    } else {
+      const facts = this.managementCatalogFacts(state.id);
+      if ('name' in facts) terms.push(facts.name, facts.description);
+    }
+    const search = terms.filter(Boolean).join(' ').toLowerCase();
     sql.exec('UPDATE operator_catalog SET search=? WHERE id=?', search, state.id);
     sql.exec('DELETE FROM operator_search WHERE id=?', state.id);
     const grams = new Set<string>();
@@ -1142,7 +1207,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     return null;
   }
 
-  async registerManagement(input: Omit<ManagementAcquisition, 'id' | 'revision' | 'sourceRevision' | 'githubPatCiphertext' | 'privateOwnerKey' | 'catalogOnly'> & { githubPat: string }, authority: Omit<ManagementAuthority, 'operatorRevision'>): Promise<OperatorRegistryResult<ManagementOperatorProjection>> {
+  async registerManagement(input: Omit<ManagementAcquisition, 'id' | 'revision' | 'sourceRevision' | 'githubPatCiphertext' | 'privateOwnerKey' | 'catalogOnly' | 'displayName' | 'catalogListing'> & { githubPat: string }, authority: Omit<ManagementAuthority, 'operatorRevision'>): Promise<OperatorRegistryResult<ManagementOperatorProjection>> {
     if (!input.githubPat.trim()) throw new ValidationError('GitHub acquisition credential is required');
     const id = crypto.randomUUID();
     const githubPatCiphertext = await sealOperatorSecret(input.githubPat, this.env, { purpose: 'connection', recordId: id });
@@ -1160,7 +1225,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   }
 
   /** Project only an unambiguous pinned version or a sole discovered package description. */
-  private managementCatalogFacts(operatorId: string): Pick<ManagementOperatorProjection, 'name' | 'description' | 'installedGithubReleaseId' | 'installedTagName' | 'installedPublishedAt' | 'installationCount'> {
+  private managementCatalogFacts(operatorId: string, publicationStatus = false) {
     const installations = this.ctx.storage.sql.exec<{ data: string }>(
       `SELECT data FROM operator_installations WHERE operator_id=? AND ${centralInstallation} LIMIT 100`, operatorId).toArray()
       .map(row => JSON.parse(row.data) as ManagementInstallation);
@@ -1175,18 +1240,27 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const release = releases[0];
     const manifest = JSON.parse(release.manifest) as { name?: unknown; description?: unknown };
     if (typeof manifest.name !== 'string' || typeof manifest.description !== 'string') throw new ValidationError('Operator description unavailable');
-    const pinned = selectedId ? JSON.parse(release.data) as ManagementRelease : undefined;
+    const version = JSON.parse(release.data) as ManagementRelease;
+    const pinned = selectedId ? version : undefined;
     return { name: manifest.name, description: manifest.description, installationCount: installations.length,
+      ...(publicationStatus && { approved: version.approved, publication: this.catalogPublication(operatorId, version.id) ?? null }),
       ...(pinned ? { installedGithubReleaseId: pinned.githubReleaseId, installedTagName: pinned.tagName,
         installedPublishedAt: pinned.publishedAt } : {}) };
   }
 
   /** Permission/search/filter indexes are applied before keyset pagination. No global scan or hidden totals. */
-  async listManagementOperators(query: ManagementCatalogQuery): Promise<{ items: ManagementOperatorProjection[]; cursor: string | null }> {
+  async listManagementOperators(query: ManagementCatalogQuery) {
     this.managementSchema();
     const principals = [`u:${query.email.trim().toLowerCase()}`, ...query.groups.map(id => `g:${JSON.stringify([query.issuer, id])}`)];
     const params: (string | number)[] = [];
-    const clauses: string[] = ["json_type(c.data, '$.privateOwnerKey') IS NULL", "json_type(c.data, '$.catalogOnly') IS NULL"];
+    const administrator = query.platformAdmin && !query.includeInvokers;
+    const clauses: string[] = ["json_type(c.data, '$.privateOwnerKey') IS NULL",
+      administrator && !query.state ? administratorDefinition : centralDefinition];
+    if (query.removed && !administrator) return { items: [], cursor: null };
+    if (administrator) {
+      clauses.push("coalesce(json_extract(c.data,'$.catalogListing.removed'),0)=?");
+      params.push(Number(!!query.removed));
+    }
     if (!query.platformAdmin) {
       const selections: string[] = [];
       if (!query.includeInvokers || query.managersEligible) {
@@ -1211,16 +1285,25 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     params.push(query.limit + 1);
     const rows = this.ctx.storage.sql.exec<{ id: string; data: string; enabled: number }>(
       `SELECT c.id,c.data,c.enabled FROM operator_catalog c WHERE ${clauses.join(' AND ')} ORDER BY c.id LIMIT ?`, ...params).toArray();
-    const items = rows.slice(0, query.limit).map(row => ({ ...managementProjection(JSON.parse(row.data), Boolean(row.enabled)),
-      ...this.managementCatalogFacts(row.id) }));
+    const controlsRevision = administrator ? this.managementControls().revision : 0;
+    const items = rows.slice(0, query.limit).map(row => {
+      const state = JSON.parse(row.data) as ManagementOperatorState;
+      const showPublication = administrator && state.profile === 'dispatcher';
+      const summary = state.catalogOnly ? this.approvedCatalogSummary(state, this.latestApproval(state.id)!, controlsRevision)
+        : { ...managementProjection(state, Boolean(row.enabled)), displayName: state.displayName,
+          ...this.managementCatalogFacts(row.id, showPublication) };
+      return administrator ? { ...summary, ...this.catalogActions(state, row.enabled, controlsRevision) } : summary;
+    });
     return { items, cursor: rows.length > query.limit ? items[items.length - 1].id : null };
   }
 
-  async getManagementOperator(operatorId: string, ownerKey?: string): Promise<OperatorRegistryResult<ManagementOperatorProjection>> {
+  async getManagementOperator(operatorId: string, ownerKey?: string, administrator = false):
+    Promise<OperatorRegistryResult<ManagementOperatorProjection & { catalogRemoved?: true }>> {
     const state = this.managementState(operatorId, ownerKey);
     if (!state) return { ok: false, reason: 'not-found' };
     const enabled = this.ctx.storage.sql.exec(`SELECT id FROM operator_installations WHERE operator_id=? AND ${centralInstallation} AND enabled=1 LIMIT 1`, operatorId).toArray().length > 0;
-    return { ok: true, value: { ...managementProjection(state, enabled), ...this.managementCatalogFacts(operatorId) } };
+    return { ok: true, value: { ...managementProjection(state, enabled), displayName: state.displayName,
+      ...(administrator && state.catalogListing?.removed && { catalogRemoved: true as const }), ...this.managementCatalogFacts(operatorId) } };
   }
 
   /** Parent-only: the acquisition PAT never enters release, installation or activity records. */
@@ -1230,27 +1313,92 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     return { ok: true, value: { ...state, repositoryId: state.repositoryId, approvedWorkflow: state.approvedWorkflow } };
   }
 
-  async getManagementReleases(operatorId: string, ownerKey?: string): Promise<ManagementRelease[]> {
-    if (!this.managementState(operatorId, ownerKey)) return [];
+  async getManagementReleases(operatorId: string, ownerKey?: string, catalogEligibility = false): Promise<ManagementRelease[]> {
+    const state = this.managementState(operatorId, ownerKey);
+    if (!state) return [];
+    const controls = catalogEligibility && state.profile === 'dispatcher' ? this.managementControls() : null;
     return this.ctx.storage.sql.exec<{ data: string; manifest: string }>('SELECT data,manifest FROM operator_releases WHERE operator_id=? ORDER BY id LIMIT 100', operatorId)
       .toArray().map(row => {
         const manifest = JSON.parse(row.manifest) as { name?: unknown; description?: unknown; application?: OperatorManifest['application'] };
         if (typeof manifest.name !== 'string' || typeof manifest.description !== 'string') throw new ValidationError('Operator description unavailable');
-        return { ...JSON.parse(row.data) as ManagementRelease, name: manifest.name, description: manifest.description,
+        const release = JSON.parse(row.data) as ManagementRelease;
+        return { ...release, name: manifest.name, description: manifest.description,
+          ...(controls && { valid: this.publishable(state, release, row.manifest, controls) }),
           ...(manifest.application ? { applicationJson: JSON.stringify(manifest.application) } : {}) };
       });
   }
 
-  async getManagementInstallations(operatorId: string): Promise<ManagementInstallation[]> {
+  async getManagementInstallations(operatorId: string): Promise<(ManagementInstallation & { persistent?: boolean; persistenceRevision?: number })[]> {
     this.managementSchema();
-    return this.ctx.storage.sql.exec<{ data: string }>(`SELECT data FROM operator_installations WHERE operator_id=? AND ${centralInstallation} ORDER BY id LIMIT 100`, operatorId)
-      .toArray().map(row => this.parseManagementInstallation(row.data));
+    return this.ctx.storage.sql.exec<{ data: string; persistent: number | null; revision: number | null }>(`
+      SELECT i.data, p.persistent, p.revision FROM operator_installations i
+      LEFT JOIN operator_shared_persistence p ON p.installation_id=i.id
+      WHERE i.operator_id=? AND ${centralInstallation} ORDER BY i.id LIMIT 100`, operatorId).toArray()
+      .map(row => ({ ...this.parseManagementInstallation(row.data), ...(row.revision !== null && {
+        persistent: row.persistent === 1, persistenceRevision: row.revision }) }));
+  }
+
+  /** List policy is independent of the execution revision: a toggle must not disturb an active schedule. */
+  async setSharedPersistence(id: string, command: { revision: number; operatorRevision: number; persistenceRevision: number; persistent: boolean },
+    actor: { platformAdmin: boolean; human: VerifiedHumanAccessClaims; controlsRevision: number }):
+    Promise<OperatorRegistryResult<{ persistent: boolean; persistenceRevision: number }>> {
+    const mode = operatorDeployment(this.env as Env);
+    if (!mode || !actor.platformAdmin) return { ok: false, reason: 'not-found' };
+    this.managementSchema();
+    return this.ctx.storage.transactionSync(() => {
+      const installation = this.managementInstallation(id);
+      const operator = installation && this.managementState(installation.operatorId);
+      if (!installation || installation.personalOwnerKey !== undefined || installation.catalog || !operator
+        || mode === 'onboarding' && operator.profile !== 'dispatcher') return { ok: false, reason: 'not-found' };
+      const fence = this.managementFence(operator, { operatorRevision: command.operatorRevision,
+        controlsRevision: actor.controlsRevision, expiresAt: actor.human.expiresAt * 1000 });
+      if (fence) return fence;
+      const sql = this.ctx.storage.sql;
+      const stored = sql.exec<{ revision: number }>('SELECT revision FROM operator_shared_persistence WHERE installation_id=?', id).toArray()[0];
+      if ((stored?.revision ?? 0) !== command.persistenceRevision || installation.revision !== command.revision) {
+        return { ok: false, reason: 'revision-conflict' };
+      }
+      const persistenceRevision = command.persistenceRevision + 1;
+      sql.exec('INSERT OR REPLACE INTO operator_shared_persistence(installation_id,persistent,revision) VALUES(?,?,?)',
+        id, Number(command.persistent), persistenceRevision);
+      return { ok: true, value: { persistent: command.persistent, persistenceRevision } };
+    });
+  }
+
+  /** A shared row is not a personal pin. Removing it never mutates the shared installation or its schedule. */
+  async dismissSharedInstallation(id: string, actor: { human: VerifiedHumanAccessClaims; platformAdmin: boolean },
+    command: { expectedName: string; confirmed: true; revision: number; controlsRevision: number }): Promise<OperatorRegistryResult<{ id: string }>> {
+    const { human, platformAdmin } = actor;
+    const viewerKey = await operatorOwnerKey(human);
+    this.managementSchema();
+    return this.ctx.storage.transactionSync(() => {
+      const mode = operatorDeployment(this.env as Env);
+      const controls = this.managementControls();
+      const rights = operatorRights(human, controls, mode === 'onboarding');
+      const installation = this.managementInstallation(id);
+      const operator = installation && this.managementState(installation.operatorId);
+      if (!mode || !(human.expiresAt * 1000 > Date.now()) || command.confirmed !== true || !installation || !operator
+        || installation.personalOwnerKey !== undefined || installation.catalog || (mode === 'onboarding' && operator.profile !== 'dispatcher')
+        || !(platformAdmin || rights.sharedUse && canInvokeOperator(human, operator)
+          || rights.manageShared && canManageOperator(human, operator, controls.permissions?.manageShared ?? controls.managers))) {
+        return { ok: false, reason: 'not-found' };
+      }
+      if (controls.revision !== command.controlsRevision || installation.revision !== command.revision || installation.name !== command.expectedName) {
+        return { ok: false, reason: 'revision-conflict' };
+      }
+      if (installation.enabled && rights.sharedUse && canInvokeOperator(human, operator)
+        && this.ctx.storage.sql.exec('SELECT 1 FROM operator_shared_persistence WHERE installation_id=? AND persistent=1', id).toArray().length) {
+        return { ok: false, reason: 'revision-conflict' };
+      }
+      this.ctx.storage.sql.exec('INSERT OR IGNORE INTO operator_shared_dismissals(viewer_key,installation_id) VALUES(?,?)', viewerKey, id);
+      return { ok: true, value: { id } };
+    });
   }
 
   /** REQ-OPERATOR-086 AC2/5: page installation identities after current-human ACL selection. */
   async listManagementInstallationPage(query: Pick<ManagementCatalogQuery,
     'email' | 'issuer' | 'groups' | 'platformAdmin' | 'managersEligible' | 'cursor' | 'profile' | 'useEligible'>
-    & { ownerKey?: string }): Promise<{ items: (ManagementInstallation & { testActivityId?: string })[]; cursor: string | null }> {
+    & { ownerKey?: string; viewerKey?: string }): Promise<{ items: (ManagementInstallation & { testActivityId?: string; persistent?: true })[]; cursor: string | null }> {
     this.managementSchema();
     const params: string[] = [];
     const clauses: string[] = [];
@@ -1283,10 +1431,19 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     }
     if (!visible.length) return { items: [], cursor: null };
     clauses.push(`(${visible.join(' OR ')})`, 'i.id>?'); params.push(query.cursor ?? '');
-    const rows = this.ctx.storage.sql.exec<{ data: string }>(
-      `SELECT i.data FROM operator_installations i WHERE ${clauses.join(' AND ')} ORDER BY i.id LIMIT 6`, ...params).toArray();
+    if (query.viewerKey) {
+      // A prior dismissal remains a preference, but an active required assignment takes precedence.
+      const required = query.useEligible ? ` OR (p.persistent=1 AND i.enabled=1 AND ${invoke})` : '';
+      clauses.push(`(NOT EXISTS (SELECT 1 FROM operator_shared_dismissals d WHERE d.viewer_key=? AND d.installation_id=i.id)${required})`);
+      params.push(query.viewerKey);
+      if (query.useEligible) params.push(principals);
+    }
+    const rows = this.ctx.storage.sql.exec<{ data: string; persistent: number | null }>(
+      `SELECT i.data, p.persistent FROM operator_installations i LEFT JOIN operator_shared_persistence p ON p.installation_id=i.id
+        WHERE ${clauses.join(' AND ')} ORDER BY i.id LIMIT 6`, ...params).toArray();
     const items = rows.slice(0, 5).map(row => {
       const item = this.parseManagementInstallation(row.data);
+      if (row.persistent === 1 && item.enabled && !item.personalOwnerKey) return { ...item, persistent: true as const };
       if (!query.ownerKey || item.personalOwnerKey !== query.ownerKey || item.catalog || !item.enabled || !item.releaseId) return item;
       // A reservation is a pointer, not evidence that the test started or passed. Never return the grant.
       const test = this.ctx.storage.sql.exec<{ activityId: string | null }>(`
@@ -1480,7 +1637,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const manifest = parsePinnedOperatorManifest(manifestJson, state.repositoryUrl);
     if (sourceRestriction(controls.capabilityLimits.private, release.requestedCapabilities, !!manifest.application?.githubWriteRepositoriesPath)) return null;
     const facts = submittedPackage(state, release, manifestJson, controls, previous?.facts.description ?? manifest.description);
-    return { facts, previous, fingerprint, submissionId, source: packageSource(state), release, controls, installation, manifestId: manifest.id };
+    return { facts, previous, fingerprint, submissionId, source: packageSource(state), release, controls, installation, manifestId: manifest.id, manifestName: manifest.name };
   }
 
   /** A creator follows the latest review for this pin. Agent repair still sees only the installed package. */
@@ -1532,6 +1689,9 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (!candidate.facts || !this.bundleMatches(release.bundleDigest)) return { ok: false, reason: 'artifact-unapproved' };
       const facts = { ...candidate.facts, description: command.description };
       const operatorId = `curated-${packageHash(release.operatorId)}`;
+      if (release.githubReleaseId && this.conflictingCatalogReview(operatorId, release, true)) {
+        return { ok: false, reason: 'revision-conflict' };
+      }
       const sql = this.ctx.storage.sql;
       const prior = sql.exec<{ data: string }>('SELECT data FROM operator_submissions WHERE operator_id=? ORDER BY rowid DESC LIMIT 1', operatorId).toArray()[0];
       const baseline = previous ?? (prior && JSON.parse(prior.data) as SubmissionRecord);
@@ -1573,7 +1733,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         return { ok: true, value: { candidate: null } };
       }
       const sql = this.ctx.storage.sql;
-      if (!(Date.parse(release.publishedAt) > Date.parse(prior.publishedAt)) || sql.exec(`SELECT 1 FROM operator_releases
+      if (!(Date.parse(release.publishedAt) > Date.parse(prior.publishedAt))
+        || this.conflictingCatalogReview(previous.operatorId, release, true) || sql.exec(`SELECT 1 FROM operator_releases
         WHERE operator_id=? AND (id=? OR json_extract(data,'$.githubReleaseId')=? OR json_extract(data,'$.tagName')=?
           OR json_extract(data,'$.sourceCommit')=? OR json_extract(data,'$.bundleDigest')=?) LIMIT 1`, prior.operatorId,
         release.id, release.githubReleaseId, release.tagName, release.sourceCommit, release.bundleDigest).toArray().length) {
@@ -1610,16 +1771,66 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     return facts && sameApplicationValue(facts, record.facts) ? stored : null;
   }
 
-  async listSubmissions(cursor: string | null, actor: SubmissionActor) {
-    if (!operatorDeployment(this.env as Env) || !actor.platformAdmin || actor.human.expiresAt * 1000 <= Date.now()) return null;
+  /** The human queue pages Operators, not versions. Validate package bytes only when the
+   * administrator opens a specific review. The flat five-review agent contract stays separate. */
+  async submissionQueue(actor: SubmissionActor, cursor: string | null, view:
+    { view: 'operators'; filter: 'pending' | 'approved' | 'all'; query: string }
+    | { view: 'history'; operatorId: string; exclude: string }) {
+    if (!operatorDeployment(this.env as Env) || !actor.platformAdmin || !(actor.human.expiresAt * 1000 > Date.now())) return null;
+    this.managementSchema();
+    const sql = this.ctx.storage.sql;
+    const summary = (data: string) => {
+      const item = JSON.parse(data) as SubmissionRecord;
+      const { name, version, source, description } = item.facts;
+      const audience = this.catalogPublication(item.operatorId, item.id)?.audience;
+      return { id: item.id, operatorId: item.operatorId, name, version, source, description,
+        status: item.status, published: !!audience && audience.mode !== 'nobody', update: !!(item.baseReleaseId || item.catalogUpdate) };
+    };
+    if (view.view === 'history') {
+      const rows = sql.exec<{ data: string }>(`SELECT data FROM operator_submissions
+        WHERE operator_id=? AND id<>? AND id>? ORDER BY id LIMIT 6`, view.operatorId, view.exclude, cursor ?? '').toArray();
+      const items = rows.slice(0, 5).map(row => summary(row.data));
+      return { items, cursor: rows.length > 5 ? items[4].id : null };
+    }
+    // Use arrival order only for which version to highlight, never as release precedence.
+    // Count and page the same matching IDs even when an older version matched the search.
+    const groups = `WITH grouped AS (SELECT operator_id, count(*) versions, max(rowid) newest,
+        max(CASE WHEN json_extract(data,'$.status')='pending' THEN rowid END) pending,
+        max(CASE WHEN json_extract(data,'$.status')='approved' THEN rowid END) approved
+      FROM operator_submissions GROUP BY operator_id
+      HAVING ?='' OR max(instr(lower(json_extract(data,'$.facts.name')), lower(?)))>0)`;
+    const totals = sql.exec<{ all: number; pending: number; approved: number }>(`${groups}
+      SELECT count(*) AS "all", count(pending) pending, count(approved) approved FROM grouped`, view.query, view.query).one();
+    const head = view.filter === 'pending' ? 'g.pending' : view.filter === 'approved' ? 'g.approved' : 'coalesce(g.pending,g.newest)';
+    const rows = sql.exec<{ data: string; versions: number; live: string | null }>(`${groups}
+      SELECT s.data, g.versions, (SELECT json_extract(v.data,'$.facts.version') FROM operator_submissions v
+        JOIN operator_publications p ON p.operator_id=v.operator_id AND p.release_id=v.id
+        WHERE v.operator_id=g.operator_id AND json_extract(p.data,'$.audience.mode')!='nobody'
+        ORDER BY v.rowid DESC LIMIT 1) live FROM grouped g JOIN operator_submissions s ON s.rowid=${head}
+      WHERE g.operator_id>? ORDER BY g.operator_id LIMIT 6`, view.query, view.query, cursor ?? '').toArray();
+    const items = rows.slice(0, 5).map(row => ({ ...summary(row.data), versions: row.versions, live: row.live }));
+    return { items, totals, cursor: rows.length > 5 ? items[4].operatorId : null };
+  }
+
+  async listSubmissions(cursor: string | null, actor: SubmissionActor, exact?: { operatorId: string; id: string }) {
+    if (!operatorDeployment(this.env as Env) || !actor.platformAdmin || !(actor.human.expiresAt * 1000 > Date.now())) return null;
     const controls = this.managementControls();
-    const rows = this.ctx.storage.sql.exec<{ data: string }>(
-      'SELECT data FROM operator_submissions WHERE id>? ORDER BY id LIMIT 6', cursor ?? '').toArray();
+    const rows = exact ? this.ctx.storage.sql.exec<{ data: string }>(
+      'SELECT data FROM operator_submissions WHERE operator_id=? AND id=?', exact.operatorId, exact.id).toArray()
+      : this.ctx.storage.sql.exec<{ data: string }>(
+        'SELECT data FROM operator_submissions WHERE id>? ORDER BY id LIMIT 6', cursor ?? '').toArray();
+    if (exact && !rows.length) return null;
     const items = rows.slice(0, 5).map(row => {
       const record = JSON.parse(row.data) as SubmissionRecord;
       const { id, status, operatorId, revision, facts, changes, feedback } = record;
       const publication = this.catalogPublication(operatorId, id) ?? null;
-      return { ...facts, id, revision, status, changes, feedback, operatorId, operatorRevision: this.managementState(operatorId, undefined, id)?.revision ?? 1,
+      const listing = this.managementState(operatorId, undefined, id);
+      const trace = this.ctx.storage.sql.exec<{ data: string }>(`SELECT data FROM operator_automatic_reviews
+        WHERE submission_id=? AND revision>=? ORDER BY revision DESC LIMIT 1`, id, status === 'pending' ? revision : revision - 1).toArray()[0];
+      return { ...facts, id, revision, status, changes, feedback, ...(record.catalogUpdate && { catalogUpdate: true as const }),
+        ...(trace && { automaticReview: (JSON.parse(trace.data) as { review: AutomaticReview }).review }),
+        operatorId, operatorRevision: listing?.revision ?? 1,
+        ...(listing?.catalogListing?.removed && { catalogRemoved: true as const }),
         valid: !!this.reviewPackage(record, controls) && this.bundleMatches(facts.bundleDigest), controlsRevision: controls.revision, publication };
     });
     return { items, cursor: rows.length > 5 ? items[items.length - 1].id : null };
@@ -1629,42 +1840,257 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const mode = operatorDeployment(this.env as Env);
     if (!mode || !actor.platformAdmin || actor.human.expiresAt * 1000 <= Date.now()) return { ok: false, reason: 'not-found' };
     this.managementSchema();
-    return this.ctx.storage.transactionSync(() => {
-      const record = this.submission(command.id);
-      if (!record) return { ok: false, reason: 'not-found' };
-      const controls = this.managementControls();
-      if (record.status !== 'pending' || command.revision !== record.revision || controls.revision !== command.controlsRevision
-        || command.bundleDigest !== record.facts.bundleDigest || command.manifestDigest !== record.facts.manifestDigest) {
-        return { ok: false, reason: 'revision-conflict' };
-      }
-      const sql = this.ctx.storage.sql;
-      if (command.decision === 'changes') {
-        record.feedback = command.feedback;
-        record.status = 'changes';
+    return this.ctx.storage.transactionSync(() => this.#decideSubmission(command, mode, routes));
+  }
+
+  /** The caller must establish its own authority inside the same transaction. A flag
+   * advances the review revision but leaves the human decision open. */
+  #decideSubmission(command: ReviewCommand | (Omit<ReviewCommand, 'decision'> & { decision: 'flag' }),
+    mode: 'enterprise' | 'onboarding', routes: string[]): OperatorRegistryResult<{ revision: number }> {
+    const record = this.submission(command.id);
+    if (!record) return { ok: false, reason: 'not-found' };
+    const controls = this.managementControls();
+    if (record.status !== 'pending' || command.revision !== record.revision || controls.revision !== command.controlsRevision
+      || command.bundleDigest !== record.facts.bundleDigest || command.manifestDigest !== record.facts.manifestDigest) {
+      return { ok: false, reason: 'revision-conflict' };
+    }
+    const sql = this.ctx.storage.sql;
+    if (command.decision === 'changes') {
+      record.feedback = command.feedback;
+      record.status = 'changes';
+    } else if (command.decision === 'approve') {
+      const candidate = this.reviewPackage(record, controls);
+      if (!candidate || !this.bundleMatches(candidate.release.bundleDigest)) return { ok: false, reason: 'artifact-unapproved' };
+      const { operatorId, source } = record;
+      const repositoryId: OperatorSourceId = typeof source.repositoryId === 'number' ? source.repositoryId : `local-${packageHash(operatorId)}`;
+      const policy = this.packagePolicy(candidate.release.requestedCapabilities, controls, mode, routes);
+      if (!this.withinManagementCeiling(policy, controls)) return { ok: false, reason: 'artifact-unapproved' };
+      const definition: ManagementOperatorState = { ...source, id: operatorId, catalogOnly: true, revision: 1, repositoryId,
+        profile: 'dispatcher', realm: 'internal', githubPatCiphertext: '', managers: { users: [], groups: [] }, invokers: { users: [], groups: [] }, policy };
+      const existing = sql.exec<{ data: string }>('SELECT data FROM operator_catalog WHERE id=?', operatorId).toArray()[0];
+      if (existing) {
+        const state = JSON.parse(existing.data) as ManagementOperatorState;
+        if (!state.catalogOnly || !sameApplicationValue(packageSource(state), packageSource(definition))) return { ok: false, reason: 'revision-conflict' };
       } else {
-        const candidate = this.reviewPackage(record, controls);
-        if (!candidate || !this.bundleMatches(candidate.release.bundleDigest)) return { ok: false, reason: 'artifact-unapproved' };
-        const { operatorId, source } = record;
-        const repositoryId: OperatorSourceId = typeof source.repositoryId === 'number' ? source.repositoryId : `local-${packageHash(operatorId)}`;
-        const policy = this.packagePolicy(candidate.release.requestedCapabilities, controls, mode, routes);
-        if (!this.withinManagementCeiling(policy, controls)) return { ok: false, reason: 'artifact-unapproved' };
-        const definition: ManagementOperatorState = { ...source, id: operatorId, catalogOnly: true, revision: 1, repositoryId,
-          profile: 'dispatcher', realm: 'internal', githubPatCiphertext: '', managers: { users: [], groups: [] }, invokers: { users: [], groups: [] }, policy };
-        const existing = sql.exec<{ data: string }>('SELECT data FROM operator_catalog WHERE id=?', operatorId).toArray()[0];
-        if (existing) {
-          const state = JSON.parse(existing.data) as ManagementOperatorState;
-          if (!state.catalogOnly || !sameApplicationValue(packageSource(state), packageSource(definition))) return { ok: false, reason: 'revision-conflict' };
-        } else {
-          sql.exec('INSERT INTO operator_catalog VALUES(?,?,?,?,?,?)', operatorId, 'dispatcher', 'internal', 1, '', JSON.stringify(definition));
-        }
-        const release: ManagementRelease = { ...candidate.release, id: record.id, operatorId, repositoryId };
-        sql.exec('INSERT INTO operator_releases VALUES(?,?,?,?)', record.id, operatorId, JSON.stringify(release), candidate.manifest);
-        record.approval = { policy, fingerprint: packageFingerprint(definition, release, candidate.manifest) };
-        record.status = 'approved';
+        sql.exec('INSERT INTO operator_catalog VALUES(?,?,?,?,?,?)', operatorId, 'dispatcher', 'internal', 1, '', JSON.stringify(definition));
       }
-      record.revision++;
-      sql.exec('UPDATE operator_submissions SET data=? WHERE id=?', JSON.stringify(record), record.id);
-      return { ok: true, value: { revision: record.revision } };
+      const release: ManagementRelease = { ...candidate.release, id: record.id, operatorId, repositoryId };
+      sql.exec('INSERT INTO operator_releases VALUES(?,?,?,?)', record.id, operatorId, JSON.stringify(release), candidate.manifest);
+      record.approval = { policy, fingerprint: packageFingerprint(definition, release, candidate.manifest) };
+      record.status = 'approved';
+    }
+    record.revision++;
+    sql.exec('UPDATE operator_submissions SET data=? WHERE id=?', JSON.stringify(record), record.id);
+    if (record.status === 'approved') this.indexManagementSearch(this.managementState(record.operatorId, undefined, record.id)!);
+    return { ok: true, value: { revision: record.revision } };
+  }
+
+  /** Apply the same exclusions before pagination and when a child names an exact target.
+   * Never project private ownership, credentials, configuration, feedback or other runs. */
+  private reviewCandidates(binding: RuntimeApplicationStateBinding, applicationId: string, request: CatalogReviewRequest) {
+    const deciding = request.operation === 'decide';
+    const rows = this.ctx.storage.sql.exec<{ data: string }>(`SELECT s.data FROM operator_submissions s
+      JOIN operator_releases r ON r.id=json_extract(s.data,'$.originalReleaseId') AND r.operator_id=json_extract(s.data,'$.originalId')
+      JOIN operator_catalog c ON c.id=r.operator_id
+      WHERE s.id ${deciding ? '=' : '>'} ? AND json_extract(s.data,'$.status')='pending'
+        AND json_extract(c.data,'$.privateOwnerKey')<>? AND s.operator_id<>? AND r.operator_id<>?
+        AND json_extract(r.data,'$.repositoryId')<>? AND json_extract(r.data,'$.bundleDigest')<>?
+        AND json_extract(r.manifest,'$.id')<>?
+        AND NOT EXISTS (SELECT 1 FROM json_each(r.manifest,'$.requiredCapabilities') WHERE value='catalog-review')
+        AND NOT EXISTS (SELECT 1 FROM operator_automatic_reviews a WHERE a.submission_id=s.id AND a.revision=json_extract(s.data,'$.revision'))
+      ORDER BY s.id LIMIT 6`, deciding ? request.pin.id : request.cursor ?? '', binding.ownerKey,
+      binding.operatorId, binding.operatorId, binding.sourceRepositoryId, binding.bundleDigest, applicationId).toArray();
+    const controls = this.managementControls();
+    const items = rows.slice(0, 5).map(row => {
+      const record = JSON.parse(row.data) as SubmissionRecord;
+      const { id, revision, facts, operatorId } = record;
+      const { bundleDigest, manifestDigest } = facts;
+      const latest = this.latestApproval(operatorId);
+      const candidate = this.reviewPackage(record, controls);
+      const valid = !!candidate && this.bundleMatches(bundleDigest) && (!latest || (
+        latest.record.facts.bundleDigest !== bundleDigest && (!candidate.release.githubReleaseId ||
+          !!latest.publishedAt && !!candidate.release.publishedAt && Date.parse(candidate.release.publishedAt) > Date.parse(latest.publishedAt))));
+      const changes = submissionChanges(latest?.record.facts, facts);
+      const fingerprint = packageHash(JSON.stringify([binding.activityId, id, revision, controls.revision, record.fingerprint,
+        facts, latest?.record.approval?.fingerprint, changes, valid]));
+      return { ...facts, changes, valid, pin: { id, revision, controlsRevision: controls.revision, bundleDigest, manifestDigest, fingerprint } };
+    });
+    return { items, cursor: rows.length > 5 ? items[items.length - 1].pin.id : null };
+  }
+
+  /** REQ-OPERATOR-247: only Activity supplies this server-side binding. No administrator
+   * identity or human review RPC is used. Reopen current local grants after all I/O. */
+  async applyCatalogReview(binding: RuntimeApplicationStateBinding, input: CatalogReviewRequest, routes: string[]) {
+    const mode = operatorDeployment(this.env as Env);
+    const parsed = catalogReviewRequest.safeParse(input);
+    if (!mode || !parsed.success || !binding.delegation?.catalogReview || !/^timer-[a-f0-9]{64}$/.test(binding.activityId)
+      || binding.ownerKey !== await operatorOwnerKey(binding.human) || !this.applicationStateCurrent(binding)
+      || !await activePersonalAccount(this.env as Env, binding.human.email)) return { status: 'denied' } as const;
+    const request = parsed.data;
+    return this.ctx.storage.transactionSync(() => {
+      const selected = this.managementExecution(binding.installationId, binding.ownerKey);
+      if (!selected.ok || !this.applicationStateCurrent(binding) || !canDelegateCatalogReview(binding.human, selected.value)) {
+        return { status: 'denied' } as const;
+      }
+      const manifest = parsePinnedOperatorManifest(selected.value.manifestJson, selected.value.operator.repositoryUrl);
+      const page = this.reviewCandidates(binding, manifest.id, request);
+      if (request.operation === 'pending') return page;
+      const { pin, decision, reason } = request;
+      const item = page.items[0];
+      if (!item || !sameApplicationValue(item.pin, pin) || decision === 'approve' && !item.valid) return { status: 'conflict' } as const;
+      const result = this.#decideSubmission({ ...pin, decision }, mode, routes);
+      if (!result.ok) return { status: 'conflict' } as const;
+      const review: AutomaticReview = { decision, reason, manager: binding.human.email, at: new Date().toISOString(),
+        reviewerId: binding.operatorId, reviewerReleaseId: binding.releaseId, activityId: binding.activityId };
+      const { revision } = result.value;
+      this.ctx.storage.sql.exec('INSERT INTO operator_automatic_reviews VALUES(?,?,?)', pin.id, revision,
+        JSON.stringify({ review, pin, reviewerDigest: binding.bundleDigest, generation: binding.generation, installationId: binding.installationId }));
+      return { status: decision === 'approve' ? 'approved' : 'flagged', revision } as const;
+    });
+  }
+
+  private latestApproval(operatorId: string) {
+    const row = this.ctx.storage.sql.exec<{ data: string; publishedAt: string | null }>(
+      `SELECT s.data, json_extract(r.data,'$.publishedAt') publishedAt ${approvedCopies}
+       AND s.operator_id=? ${approvalOrder} LIMIT 1`, operatorId).toArray()[0];
+    return row && { record: JSON.parse(row.data) as SubmissionRecord, publishedAt: row.publishedAt };
+  }
+
+  private approvedCatalogSummary(state: ManagementOperatorState, latest: { record: SubmissionRecord; publishedAt: string | null }, controlsRevision: number) {
+    const { record, publishedAt } = latest;
+    const { name, description, version, repositoryUrl, source } = record.facts;
+    return { id: state.id, revision: state.revision, displayName: state.displayName, catalogOnly: true as const, profile: state.profile,
+      name, description, version, repositoryUrl, source, approved: true as const,
+      ...(source === 'github-release' && publishedAt && { updatePin: { releaseId: record.id, controlsRevision, publishedAt } }),
+      publication: this.catalogPublication(state.id, record.id) ?? null };
+  }
+
+  /** A separate read path keeps reviewed definitions out of central management and acquisition. */
+  async getApprovedCatalogDetail(operatorId: string, actor: SubmissionActor) {
+    if (!operatorDeployment(this.env as Env) || !actor.platformAdmin || actor.human.expiresAt * 1000 <= Date.now()) return null;
+    const controls = this.managementControls();
+    const latest = this.latestApproval(operatorId);
+    if (!latest) return null;
+    const state = this.managementState(operatorId, undefined, latest.record.id);
+    if (!state?.catalogOnly) return null;
+    const releases = [];
+    const publications: CatalogPublication[] = [];
+    const rows = this.ctx.storage.sql.exec<{ data: string; release_data: string; manifest: string }>(
+      `SELECT s.data, r.data release_data, r.manifest ${approvedCopies} AND s.operator_id=? ${approvalOrder}`, operatorId);
+    for (const row of rows) {
+      const item = JSON.parse(row.data) as SubmissionRecord;
+      const release = JSON.parse(row.release_data) as ManagementRelease;
+      releases.push({ ...item.facts, id: item.id, approved: true as const,
+        valid: this.publishable(state, release, row.manifest, controls, item) && this.bundleMatches(release.bundleDigest) });
+      const publication = this.catalogPublication(operatorId, item.id);
+      if (publication) publications.push(publication);
+    }
+    return { operator: { ...this.approvedCatalogSummary(state, latest, controls.revision),
+      ...(state.catalogListing?.removed && { catalogRemoved: true as const }) }, releases, catalog: { controlsRevision: controls.revision, publications } };
+  }
+
+  /** Both sides of GitHub I/O use the approved Catalog copy, even if its creator is no longer present. */
+  private catalogUpdateBase(operatorId: string, pin: CatalogUpdatePin, actor: SubmissionActor) {
+    const mode = operatorDeployment(this.env as Env);
+    if (!mode || !actor.platformAdmin) return { ok: false, reason: 'not-found' } as const;
+    const controls = this.managementControls();
+    const record = this.latestApproval(operatorId)?.record;
+    if (!record?.approval || record.facts.source !== 'github-release') return { ok: false, reason: 'not-found' } as const;
+    const state = this.managementState(operatorId, undefined, record.id);
+    if (!state?.catalogOnly || state.profile !== 'dispatcher' || typeof state.repositoryId !== 'number' || !state.approvedWorkflow) {
+      return { ok: false, reason: 'not-found' } as const;
+    }
+    const fence = this.managementFence(state, { operatorRevision: pin.revision, controlsRevision: pin.controlsRevision,
+      expiresAt: actor.human.expiresAt * 1000 });
+    if (fence && !fence.ok) return fence;
+    if (pin.releaseId !== record.id) return { ok: false, reason: 'revision-conflict' } as const;
+    const row = this.ctx.storage.sql.exec<{ data: string; manifest: string }>(
+      'SELECT data,manifest FROM operator_releases WHERE id=? AND operator_id=?', record.id, operatorId).one();
+    const release = JSON.parse(row.data) as ManagementRelease;
+    const source = { ...packageSource(state), repositoryId: state.repositoryId, approvedWorkflow: state.approvedWorkflow };
+    if (!sameApplicationValue(source, record.source) || record.operatorId !== operatorId || release.operatorId !== operatorId
+      || !release.approved || release.id !== record.id || !release.publishedAt || !release.githubReleaseId
+      || release.repositoryId !== source.repositoryId || release.sourceRevision !== source.sourceRevision
+      || release.provenance.workflowId !== source.approvedWorkflow.id || release.provenance.workflowRef !== source.approvedWorkflow.ref
+      || release.bundleDigest !== record.facts.bundleDigest || release.manifestDigest !== record.facts.manifestDigest
+      || record.approval.fingerprint !== packageFingerprint(source, release, row.manifest)) {
+      return { ok: false, reason: 'artifact-unapproved' } as const;
+    }
+    return { ok: true, value: { mode, state, source, release, manifest: row.manifest, record, controls } } as const;
+  }
+
+  async getCatalogUpdateSource(operatorId: string, pin: CatalogUpdatePin, actor: SubmissionActor) {
+    const base = this.catalogUpdateBase(operatorId, pin, actor);
+    return base.ok ? { ok: true as const, value: base.value.source } : base;
+  }
+
+  /** A creator and a Catalog administrator must not approve two copies of one build. */
+  private conflictingCatalogReview(operatorId: string, release: ManagementRelease, updatesOnly = false) {
+    return this.ctx.storage.sql.exec(`SELECT 1 FROM operator_submissions s JOIN operator_releases r
+      ON r.id=CASE WHEN json_extract(s.data,'$.status')='approved' THEN s.id ELSE json_extract(s.data,'$.originalReleaseId') END
+      WHERE s.operator_id=? AND (?=0 OR json_type(s.data,'$.catalogUpdate')='true') AND (
+        json_extract(r.data,'$.githubReleaseId')=? OR json_extract(r.data,'$.tagName')=? OR
+        json_extract(r.data,'$.sourceCommit')=? OR json_extract(r.data,'$.bundleDigest')=?) LIMIT 1`,
+      operatorId, Number(updatesOnly), release.githubReleaseId ?? null, release.tagName ?? null, release.sourceCommit, release.bundleDigest).toArray().length > 0;
+  }
+
+  async reviewCatalogUpdate(operatorId: string, command: CatalogUpdateCommand, actor: SubmissionActor,
+    github: PrivateGithubPackage, routes: string[]): Promise<OperatorRegistryResult<CatalogUpdateResult>> {
+    this.managementSchema();
+    return this.ctx.storage.transactionSync(() => {
+      const base = this.catalogUpdateBase(operatorId, command, actor);
+      if (!base.ok) return base;
+      const { state, controls, mode } = base.value;
+      if (!this.bundleMatches(base.value.release.bundleDigest)) return { ok: false, reason: 'artifact-unapproved' };
+      const policy = this.packagePolicy(github.release.requestedCapabilities, controls, mode, routes);
+      if (!this.withinManagementCeiling(policy, controls)) return { ok: false, reason: 'artifact-unapproved' };
+      const update = catalogUpdateCandidate(base.value, github, command, controls, policy);
+      if (!update.ok) return update;
+      if (!update.value) return command.action === 'check' ? { ok: true, value: { candidate: null } } : { ok: false, reason: 'revision-conflict' };
+      const { release, record, candidate } = update.value;
+      if (this.conflictingCatalogReview(operatorId, release)) return { ok: false, reason: 'already-exists' };
+      if (command.action === 'check') return { ok: true, value: { candidate } };
+      if (command.fingerprint !== candidate.fingerprint) return { ok: false, reason: 'revision-conflict' };
+      if (command.action === 'assess') {
+        return { ok: true, value: assessCatalogUpdate(base.value.record.facts, candidate, github.bundleBytes) };
+      }
+      if (command.action !== 'approve') return { ok: false, reason: 'not-found' };
+      const sql = this.ctx.storage.sql;
+      this.storeBundle(release.bundleDigest, github.bundleBytes);
+      if (!this.bundleMatches(release.bundleDigest)) throw new ValidationError('Stored package mismatch');
+      sql.exec('INSERT INTO operator_releases VALUES(?,?,?,?)', release.id, operatorId, JSON.stringify(release), github.manifestJson);
+      sql.exec('INSERT INTO operator_submissions VALUES(?,?,?)', record.id, operatorId, JSON.stringify(record));
+      this.indexManagementSearch(state);
+      return { ok: true, value: { releaseId: release.id, fingerprint: candidate.fingerprint } };
+    });
+  }
+
+  #administratorEntry(operatorId: string, mode: 'enterprise' | 'onboarding') {
+    const row = this.ctx.storage.sql.exec<{ data: string; enabled: number }>(`SELECT c.data,c.enabled FROM operator_catalog c WHERE c.id=?
+      AND json_type(c.data,'$.privateOwnerKey') IS NULL AND ${administratorDefinition}`, operatorId).toArray()[0];
+    if (!row) return;
+    const state = JSON.parse(row.data) as ManagementOperatorState;
+    if (state.id !== operatorId || mode === 'onboarding' && state.profile !== 'dispatcher') return;
+    return { state, enabled: row.enabled };
+  }
+
+  /** Rename the definition only. A Catalog label is never package metadata, an ACL or an installation name. */
+  async setCatalogDisplayName(operatorId: string, command: { revision: number; controlsRevision: number; displayName: string },
+    actor: SubmissionActor): Promise<OperatorRegistryResult<{ revision: number }>> {
+    const mode = operatorDeployment(this.env as Env);
+    if (!mode || !actor.platformAdmin) return { ok: false, reason: 'not-found' };
+    this.managementSchema();
+    return this.ctx.storage.transactionSync(() => {
+      const sql = this.ctx.storage.sql;
+      const state = this.#administratorEntry(operatorId, mode)?.state;
+      if (!state) return { ok: false, reason: 'not-found' };
+      const fence = this.managementFence(state, { operatorRevision: command.revision, controlsRevision: command.controlsRevision,
+        expiresAt: actor.human.expiresAt * 1000 });
+      if (fence) return fence;
+      const updated = { ...state, revision: state.revision + 1, displayName: command.displayName };
+      sql.exec('UPDATE operator_catalog SET data=? WHERE id=?', JSON.stringify(updated), operatorId);
+      this.indexManagementSearch(updated);
+      return { ok: true, value: { revision: updated.revision } };
     });
   }
 
@@ -1683,6 +2109,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
 
   private publishable(state: ManagementOperatorState, release: ManagementRelease, manifestJson: string, controls: ManagementControls,
     item = state.catalogOnly ? this.submission(release.id) : undefined): boolean {
+    if (state.catalogListing?.removed) return false;
     if (state.catalogOnly) {
       return !!item && item.status === 'approved' && item.operatorId === state.id && release.operatorId === state.id
         && !!item.approval && item.approval.fingerprint === packageFingerprint(state, release, manifestJson)
@@ -1702,6 +2129,80 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     return this.ctx.storage.sql.exec(`SELECT id FROM operator_installations WHERE operator_id=? AND ${centralInstallation}
       AND enabled=1 AND json_extract(data, '$.releaseId')=? AND json_extract(data, '$.approvedSourceRevision')=?
       AND EXISTS (SELECT 1 FROM operator_bytes WHERE digest=?) LIMIT 1`, state.id, release.id, state.sourceRevision, release.bundleDigest).toArray().length > 0;
+  }
+
+  /** Bind confirmation to all live version audiences, including older approvals. No principal data in the list token. */
+  private catalogWithdrawal(state: ManagementOperatorState, controlsRevision: number): CatalogWithdrawal | undefined {
+    const versions = this.ctx.storage.sql.exec<{ release_id: string; revision: number }>(
+      `SELECT release_id, json_extract(data,'$.revision') revision FROM operator_publications
+       WHERE operator_id=? AND json_extract(data,'$.audience.mode')!='nobody' ORDER BY release_id`, state.id).toArray();
+    if (!versions.length) return;
+    return { revision: state.revision, controlsRevision, count: versions.length,
+      fingerprint: packageHash(JSON.stringify([state.id, versions.map(row => [row.release_id, row.revision])])) };
+  }
+
+  /** Approvals and shared enablement can change without advancing the Operator revision.
+   * Bind every immutable release ID, including unpublished and withdrawn versions, but no personal pins. */
+  private catalogActions(state: ManagementOperatorState, enabled: number, controlsRevision: number) {
+    const withdrawal = this.catalogWithdrawal(state, controlsRevision);
+    const versions = this.ctx.storage.sql.exec(`SELECT r.id, json_extract(r.data,'$.approved') approved,
+        json_extract(p.data,'$.revision') publicationRevision FROM operator_releases r
+      LEFT JOIN operator_publications p ON p.operator_id=r.operator_id AND p.release_id=r.id
+      WHERE r.operator_id=? ORDER BY r.id`, state.id).toArray();
+    const listing: CatalogListingCommand = { action: state.catalogListing?.removed ? 'restore' : 'remove',
+      revision: state.revision, controlsRevision, count: withdrawal?.count ?? 0,
+      fingerprint: packageHash(JSON.stringify([state.id, state.revision, controlsRevision, state.catalogListing?.revision ?? 0,
+        enabled, versions, withdrawal?.fingerprint])) };
+    return { listing, ...(withdrawal && { withdrawal }) };
+  }
+
+  #withdrawPublications(operatorId: string) {
+    this.ctx.storage.sql.exec(`UPDATE operator_publications SET data=json_set(data,
+      '$.revision', json_extract(data, '$.revision')+1, '$.audience', json(?))
+      WHERE operator_id=? AND json_extract(data,'$.audience.mode')!='nobody'`,
+      JSON.stringify({ mode: 'nobody', users: [], groups: [] }), operatorId);
+  }
+
+  async setCatalogListing(operatorId: string, command: CatalogListingCommand,
+    actor: SubmissionActor): Promise<OperatorRegistryResult<{ removed: boolean; withdrawn: number }>> {
+    const mode = operatorDeployment(this.env as Env);
+    if (!mode || !actor.platformAdmin) return { ok: false, reason: 'not-found' };
+    this.managementSchema();
+    return this.ctx.storage.transactionSync(() => {
+      const entry = this.#administratorEntry(operatorId, mode);
+      if (!entry) return { ok: false, reason: 'not-found' };
+      const { state, enabled } = entry;
+      const fence = this.managementFence(state, { operatorRevision: command.revision, controlsRevision: command.controlsRevision,
+        expiresAt: actor.human.expiresAt * 1000 });
+      if (fence) return fence;
+      const { listing } = this.catalogActions(state, enabled, command.controlsRevision);
+      if (listing.action !== command.action || listing.count !== command.count || listing.fingerprint !== command.fingerprint
+        || command.action === 'restore' && listing.count !== 0) return { ok: false, reason: 'revision-conflict' };
+      const removed = command.action === 'remove';
+      if (removed && listing.count) this.#withdrawPublications(operatorId);
+      const catalogListing = { removed, revision: (state.catalogListing?.revision ?? 0) + 1 };
+      this.ctx.storage.sql.exec('UPDATE operator_catalog SET data=? WHERE id=?', JSON.stringify({ ...state, catalogListing }), operatorId);
+      return { ok: true, value: { removed, withdrawn: listing.count } };
+    });
+  }
+
+  async withdrawCatalogOperator(operatorId: string, command: CatalogWithdrawal,
+    actor: SubmissionActor): Promise<OperatorRegistryResult<{ withdrawn: number }>> {
+    if (!operatorDeployment(this.env as Env) || !actor.platformAdmin) return { ok: false, reason: 'not-found' };
+    this.managementSchema();
+    return this.ctx.storage.transactionSync(() => {
+      const state = this.managementState(operatorId, undefined, this.latestApproval(operatorId)?.record.id);
+      if (!state || state.profile !== 'dispatcher') return { ok: false, reason: 'not-found' };
+      const fence = this.managementFence(state, { operatorRevision: command.revision, controlsRevision: command.controlsRevision,
+        expiresAt: actor.human.expiresAt * 1000 });
+      if (fence) return fence;
+      const current = this.catalogWithdrawal(state, command.controlsRevision);
+      if (!current || current.count !== command.count || current.fingerprint !== command.fingerprint) {
+        return { ok: false, reason: 'revision-conflict' };
+      }
+      this.#withdrawPublications(operatorId);
+      return { ok: true, value: { withdrawn: current.count } };
+    });
   }
 
   async setCatalogPublication(operatorId: string, command: PublicationCommand,
@@ -1754,9 +2255,66 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     return row && this.parseManagementInstallation(row.data);
   }
 
+  /** Owner-only, independent of both search and pagination. Never rank by tag, approval or opaque ID. */
+  private catalogUpdates(human: VerifiedHumanAccessClaims, ownerKey: string, controls: ManagementControls, operatorId?: string) {
+    const updates = new Map<string, { id: string; revision: number; update: CatalogUpdate }>();
+    const mode = operatorDeployment(this.env as Env);
+    if (!mode || !controls.capabilityLimits || !(human.expiresAt * 1000 > Date.now())
+      || !operatorRights(human, controls, mode === 'onboarding').use) return updates;
+    const sql = this.ctx.storage.sql;
+    const pins = sql.exec<{ id: string; publicationRevision: number }>(`SELECT i.id, json_extract(pin.data,'$.revision') publicationRevision
+      FROM operator_installations i JOIN operator_publications pin ON pin.operator_id=i.operator_id AND pin.release_id=json_extract(i.data,'$.releaseId')
+      JOIN operator_releases old ON old.operator_id=i.operator_id AND old.id=pin.release_id
+      WHERE json_extract(i.data,'$.personalOwnerKey')=? AND json_type(i.data,'$.catalog')='true'
+      AND (? IS NULL OR i.operator_id=?) AND EXISTS (SELECT 1 FROM operator_publications p
+        JOIN operator_releases r ON r.operator_id=p.operator_id AND r.id=p.release_id
+        WHERE p.operator_id=i.operator_id AND ${publicationAudience}
+          AND julianday(json_extract(r.data,'$.publishedAt')) > julianday(json_extract(old.data,'$.publishedAt')))`,
+      ownerKey, operatorId ?? null, operatorId ?? null, ...publicationPrincipals(human));
+    for (const { id, publicationRevision } of pins) {
+      const current = this.managementSelection(id, ownerKey);
+      if (!current.ok || !canInvokeOperator(human, current.value.operator)) continue;
+      const { installation, release: from } = current.value;
+      if (!installation.catalog || installation.personalOwnerKey !== ownerKey || installation.releaseId !== from.id
+        || !from.githubReleaseId || !from.tagName || !from.publishedAt) continue;
+      const baseline = Date.parse(from.publishedAt);
+      let latest = baseline;
+      let target: CatalogUpdate | undefined;
+      const candidates = sql.exec<{ data: string; manifest: string; publication: string }>(`SELECT r.data, r.manifest, p.data publication
+        FROM operator_publications p JOIN operator_releases r ON r.operator_id=p.operator_id AND r.id=p.release_id
+        WHERE p.operator_id=? AND julianday(json_extract(r.data,'$.publishedAt')) > julianday(?) AND ${publicationAudience}
+        AND EXISTS (SELECT 1 FROM operator_bytes WHERE digest=json_extract(r.data,'$.bundleDigest'))`,
+        installation.operatorId, from.publishedAt, ...publicationPrincipals(human));
+      for (const row of candidates) {
+        const release = JSON.parse(row.data) as ManagementRelease;
+        if (!release.githubReleaseId || release.githubReleaseId === from.githubReleaseId || !release.tagName
+          || release.tagName === from.tagName || !release.publishedAt) continue;
+        const time = Date.parse(release.publishedAt);
+        if (!(time > baseline) || time < latest) continue;
+        const state = this.managementState(installation.operatorId, undefined, release.id);
+        const publication = JSON.parse(row.publication) as CatalogPublication;
+        if (!state || !inOperatorAudience(human, publication.audience)
+          || !this.activePublication(state, release, row.manifest, controls, publication)) continue;
+        // Equal latest timestamps have no authoritative tie-breaker. Manual switches remain available.
+        target = time === latest ? undefined : { releaseId: release.id, version: release.tagName,
+          fromReleaseId: from.id, fromPublicationRevision: publicationRevision };
+        latest = time;
+      }
+      if (target) updates.set(installation.operatorId, { id, revision: installation.revision, update: target });
+    }
+    return updates;
+  }
+
+  /** Return only a count and the current inventory page’s matching, revision-bound offers. */
+  async installationUpdates(human: VerifiedHumanAccessClaims, ids: string[]) {
+    const ownerKey = await operatorOwnerKey(human);
+    const updates = this.catalogUpdates(human, ownerKey, this.managementControls());
+    return { total: updates.size, items: [...updates.values()].filter(item => ids.includes(item.id)) };
+  }
+
   /** The current identity is the only search principal. Never project grants, stored settings or acquisition secrets. */
-  async listPublishedReleases(input: { human: VerifiedHumanAccessClaims; search: string; cursor: string | null; release: string | null })
-    : Promise<{ items: CatalogCard[]; cursor: string | null; total: number } | null> {
+  async listPublishedReleases(input: { human: VerifiedHumanAccessClaims; search: string; cursor: string | null; release: string | null; updates?: boolean })
+    : Promise<{ items: CatalogCard[]; cursor: string | null; total: number; updateCount?: number } | null> {
     const ownerKey = await operatorOwnerKey(input.human);
     const mode = operatorDeployment(this.env as Env);
     const controls = this.managementControls();
@@ -1766,7 +2324,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const limits = controls.capabilityLimits.curated;
     const sql = this.ctx.storage.sql;
     const items: CatalogCard[] = [];
-    // Only immutable publication facts are indexed. Evaluate the live audience on every query;
+    const updates = this.catalogUpdates(input.human, ownerKey, controls);
+    // Index package facts and the revision-bound display name. Evaluate the live audience on every query;
     // never index a principal, grant, installation or per-user decision.
     const candidates = `FROM operator_publications p JOIN operator_catalog c ON c.id=p.operator_id
       JOIN operator_releases r ON r.id=p.release_id AND r.operator_id=p.operator_id
@@ -1775,8 +2334,9 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         AND x.controls_revision=?
       WHERE json_type(c.data, '$.privateOwnerKey') IS NULL AND ${publicationAudience}
         AND (?='enterprise' OR json_array_length(p.data,'$.audience.groups')=0)
-        AND (? IS NULL OR p.release_id=?)`;
+        AND (? IS NULL OR p.release_id=?)${input.updates ? ' AND p.release_id IN (SELECT value FROM json_each(?))' : ''}`;
     const params = [controls.revision, ...publicationPrincipals(input.human), mode, input.release, input.release];
+    if (input.updates) params.push(JSON.stringify([...updates.values()].map(item => item.update.releaseId)));
     const fields = 'c.data definition, r.data, r.manifest, p.data publication';
     type Row = { definition: string; data: string; manifest: string; publication: string };
     const read = (row: Row) => {
@@ -1799,7 +2359,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         AND x.release_id IS NULL AND p.release_id>? ORDER BY p.release_id LIMIT 8`, ...params, after).toArray();
       for (const row of stale) {
         const { state, publication, manifest, description, version } = read(row);
-        const terms = manifest && JSON.stringify([manifest.name, description, version, state.repositoryUrl].map(value => value.toLowerCase()));
+        const terms = manifest && JSON.stringify([manifest.name, state.displayName ?? '', description, version, state.repositoryUrl]
+          .map(value => value.toLowerCase()));
         sql.exec('INSERT OR REPLACE INTO operator_publication_search VALUES(?,?,?,?,?)',
           row.id, state.revision, publication.revision, controls.revision, terms);
         after = row.id;
@@ -1831,14 +2392,20 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
           installed = { id: pin.id, revision: pin.revision, releaseId: '', version: 'Unavailable version', permissions: [] };
         }
       }
+      const offer = updates.get(state.id);
+      const update = offer && installed && offer.id === installed.id && offer.revision === installed.revision
+        && offer.update.fromReleaseId === installed.releaseId && offer.update.releaseId === release.id ? offer.update : undefined;
+      if (input.updates && !update) return null;
       items.push({ operatorId: state.id, releaseId: release.id, revision: state.revision, controlsRevision: controls.revision,
-        publicationRevision: publication.revision, name: manifest.name, description, version,
+        ...(update && { update }), publicationRevision: publication.revision, name: state.displayName ?? manifest.name,
+        ...(state.displayName && { packageName: manifest.name }), description, version,
         bundleDigest: release.bundleDigest, repositoryUrl: state.repositoryUrl, ...packageAccess(manifest, limits),
         limits: { automatic: !!manifest.application?.schedule && rights.schedule && limits.automatic,
           operationLimit: effectiveOperationLimit(state.policy), sourceResponseBytes: effectiveSourceResponseBytes(state.policy),
           ...(manifest.requiredCapabilities.includes('inference') && { inferenceRequestBytes: effectiveInferenceRequestBytes(state.policy) }) }, installed });
     }
-    return { items, total, cursor: more ? items[items.length - 1].releaseId : null };
+    return { items, total, cursor: more ? items[items.length - 1].releaseId : null,
+      ...(!input.release && !input.updates && updates.size > 0 && { updateCount: updates.size }) };
   }
 
   private agentRequest(ref: { bucket: string; sessionId: string }): AgentRequest | null {
@@ -1861,6 +2428,39 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       RETURNING submitted`, ref.bucket, ref.sessionId, ref.generation, submitted).toArray().length === 1;
   }
 
+  private readonly proposals = new AgentProposalStore();
+
+  /** A proposal turn consumes the same submission order as a private grant, never the grant itself. */
+  async openAgentProposals(ref: ProposalRef, ownerKey: string, authExpiresAt: number) {
+    const deployment = operatorDeployment(this.env as Env);
+    const expiresAt = Math.min(authExpiresAt, Date.now() + 15 * 60_000);
+    if (!deployment || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() || !this.proposals.canReplace(ref, ownerKey, true)) return null;
+    const opened = this.ctx.storage.transactionSync(() => {
+      const existing = this.agentRequest(ref);
+      if (existing && (existing.ownerKey !== ownerKey || existing.generation > ref.generation) || !this.advanceAgentOrder(ref)) return false;
+      if (existing) this.ctx.storage.sql.exec('DELETE FROM operator_agent_requests WHERE bucket=? AND session_id=?', ref.bucket, ref.sessionId);
+      return true;
+    });
+    if (!opened) return null;
+    this.proposals.open(ref, ownerKey, deployment, expiresAt);
+    return { expiresAt };
+  }
+
+  async waitAgentProposal(ref: ProposalRef, message: ProposalPoll) {
+    return this.proposals.wait(ref, message, operatorDeployment(this.env as Env));
+  }
+
+  async exchangeAgentProposal(ref: ProposalRef, message: ProposalMessage) {
+    const deployment = operatorDeployment(this.env as Env);
+    const reply = this.proposals.exchange(ref, message, deployment);
+    if (!deployment || reply || message.kind !== 'close') return reply;
+    // An authenticated close can overtake its open. Fence late issuance, never remove a different turn or grant.
+    if (!this.proposals.canReplace(ref, message.ownerKey)) return null;
+    const existing = this.agentRequest(ref);
+    if (existing && existing.ownerKey !== message.ownerKey) return null;
+    return this.advanceAgentOrder(ref) ? { closed: true as const } : null;
+  }
+
   /** Parent-only. A later browser request supersedes the previous grant, never its installation. */
   async bindAgentRequest(value: AgentRequest, human: VerifiedHumanAccessClaims) {
     const owner = await operatorOwnerKey(human);
@@ -1873,8 +2473,9 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         || controls.revision !== value.controlsRevision || owner !== value.ownerKey || value.revision !== 0
         || value.installationId || value.activityId || value.build || value.expiresAt !== human.expiresAt * 1000 || value.expiresAt <= Date.now()
         || existing && (existing.generation > value.generation || existing.ownerKey !== owner)
-        || !this.advanceAgentOrder(value)) return false;
+        || !this.proposals.canReplace(value, owner) || !this.advanceAgentOrder(value)) return false;
       this.saveAgentRequest(value);
+      this.proposals.supersede(value);
       return true;
     });
   }
@@ -1885,14 +2486,38 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       && current.controlsRevision === this.managementControls().revision ? current : null;
   }
 
+  /** Claim before returning the prompt. Concurrent writers and a reloaded extension share this fence. */
+  async advanceAgentDelivery(expected: AgentRequest, entryId?: string) {
+    return this.ctx.storage.transactionSync(() => {
+      const current = this.agentRequest(expected);
+      if (!current?.delivery || current.revision !== 0 || current.expiresAt <= Date.now()
+        || current.controlsRevision !== this.managementControls().revision || !sameApplicationValue(current, expected)
+        || current.delivery.entryId || !!current.delivery.claimed !== !!entryId) return false;
+      this.saveAgentRequest({ ...current, delivery: { ...current.delivery, claimed: true, ...(entryId && { entryId }) } });
+      return true;
+    });
+  }
+
+  async agentDelivery(ref: AgentBinding, ownerKey: string) {
+    const current = this.agentRequest(ref);
+    if (!current?.delivery || current.id !== ref.id || current.generation !== ref.generation || current.ownerKey !== ownerKey
+      || current.expiresAt <= Date.now() || current.controlsRevision !== this.managementControls().revision) return null;
+    const { destination, entryId } = current.delivery;
+    return { id: current.id, generation: current.generation, destination,
+      ...(entryId ? { state: 'saved', entryId } : { state: 'pending' }) };
+  }
+
   /** A verified ordinary session may stop its exact input even before the first status response. */
   async abortAgentSubmission(ref: Pick<AgentRequest, 'bucket' | 'sessionId' | 'generation' | 'requestHash' | 'submission'> & { issuedOnly?: boolean }) {
     return this.ctx.storage.transactionSync(() => {
       const current = this.agentRequest(ref);
       if (current?.submission === ref.submission && current.generation === ref.generation && current.requestHash === ref.requestHash) {
+        // A second writer failing a lookup must not cancel the first writer's claimed turn.
+        if (ref.issuedOnly && current.delivery?.claimed) return null;
         this.ctx.storage.sql.exec('DELETE FROM operator_agent_requests WHERE bucket=? AND session_id=?', ref.bucket, ref.sessionId);
         return { activityId: current.activityId };
       }
+      this.proposals.abort(ref);
       // Only direct input can precede issuance. An unverified panel token cannot advance the session's order.
       if (!ref.issuedOnly) this.advanceAgentOrder(ref);
       return null;
@@ -1912,7 +2537,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   private agentFence(expected: AgentRequest, ownerKey: string, step: AgentStep) {
     const current = this.agentRequest(expected);
     if (!current || !sameApplicationValue(current, expected) || current.ownerKey !== ownerKey || current.expiresAt <= Date.now()
-      || !allowsStep(current.scope, step) || current.controlsRevision !== this.managementControls().revision) return false;
+      || (current.delivery && !current.delivery.entryId) || !allowsStep(current.scope, step) || current.controlsRevision !== this.managementControls().revision) return false;
     if (!current.installationId) return step === 'install' && current.revision === 0;
     const selected = this.managementSelection(current.installationId, ownerKey);
     if (!selected.ok) return false;
@@ -1944,6 +2569,74 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     return current.scope;
   }
 
+  private personalNameTaken(ownerKey: string, name: string, exceptId?: string): boolean {
+    // SQLite lower() is ASCII-only; compare the same Unicode labels the owner searches.
+    const labels = this.ctx.storage.sql.exec<{ name: string }>(`SELECT json_extract(data, '$.name') AS name
+      FROM operator_installations WHERE json_extract(data, '$.personalOwnerKey')=? AND id<>?`, ownerKey, exceptId ?? '');
+    const folded = name.toLowerCase();
+    for (const label of labels) if (label.name.toLowerCase() === folded) return true;
+    return false;
+  }
+
+  /** The admission ledger outlives the short owner browsing index. Missing outcomes are unresolved. */
+  private workOutstanding(installation: ManagementInstallation): boolean {
+    const { sql, kv } = this.ctx.storage;
+    const admissions = sql.exec<{ activity_id: string }>(`SELECT activity_id FROM operator_admissions
+      WHERE json_extract(data, '$.installationId')=?`, installation.id);
+    for (const { activity_id } of admissions) {
+      const summary = kv.get<OperatorBrowserSummary>(`owner-activity:${installation.personalOwnerKey}:${activity_id}`);
+      if (!summary || summary.activityId !== activity_id || summary.operatorId !== installation.operatorId
+        || (summary.executionStatus !== 'completed' && summary.executionStatus !== 'failed')) return true;
+    }
+    return false;
+  }
+
+  /** Owner-only non-expanding actions. A withdrawn compiler pin must not prevent stopping a copy. */
+  async changePersonalInstallation(id: string, human: VerifiedHumanAccessClaims, controlsRevision: number,
+    command: { revision: number } & ({ enabled: false } | { expectedName: string; confirmed: true }
+      | { expectedName: string; installationName: string })): Promise<OperatorRegistryResult<ManagementInstallation>> {
+    const ownerKey = await operatorOwnerKey(human);
+    this.managementSchema();
+    const result = this.ctx.storage.transactionSync((): OperatorRegistryResult<ManagementInstallation> => {
+      const controls = this.managementControls();
+      const mode = operatorDeployment(this.env as Env);
+      if (!mode || !operatorRights(human, controls, mode === 'onboarding').use || !(human.expiresAt * 1000 > Date.now())) {
+        return { ok: false, reason: 'not-found' };
+      }
+      const copy = this.managementInstallation(id, ownerKey);
+      if (!copy || copy.personalOwnerKey !== ownerKey || !copy.releaseId) return { ok: false, reason: 'not-found' };
+      const operator = this.managementState(copy.operatorId, ownerKey, copy.releaseId);
+      const publication = copy.catalog && this.catalogPublication(copy.operatorId, copy.releaseId);
+      if (!operator || operator.profile !== 'dispatcher' || (copy.catalog
+        ? !publication || !inOperatorAudience(human, publication.audience) : !canInvokeOperator(human, operator))
+        || 'installationName' in command && (copy.catalog || operator.privateOwnerKey !== ownerKey)) {
+        return { ok: false, reason: 'not-found' };
+      }
+      if (controls.revision !== controlsRevision || copy.revision !== command.revision
+        || 'expectedName' in command && copy.name !== command.expectedName) return { ok: false, reason: 'revision-conflict' };
+      if ('installationName' in command) {
+        if (this.personalNameTaken(ownerKey, command.installationName, id)) return { ok: false, reason: 'already-exists' };
+        // A label is not a new configuration revision. Keep immutable admission and audit snapshots intact.
+        this.ctx.storage.sql.exec(`UPDATE operator_installations SET data=json_set(data,'$.name',?) WHERE id=?`, command.installationName, id);
+        return { ok: true, value: { ...copy, name: command.installationName } };
+      }
+      if ('confirmed' in command && command.confirmed === true) {
+        if (this.workOutstanding(copy)) return { ok: false, reason: 'activity-conflict' };
+        this.ctx.storage.sql.exec('DELETE FROM operator_installations WHERE id=?', id);
+        return { ok: true, value: copy };
+      }
+      if (!('enabled' in command) || command.enabled !== false) return { ok: false, reason: 'revision-conflict' };
+      const disabled = { ...copy, revision: copy.revision + 1, enabled: false };
+      this.saveInstallation(disabled);
+      return { ok: true, value: disabled };
+    });
+    // Fence admission first. A racing reactivation on a newer revision owns its own consent.
+    if (result.ok && !('installationName' in command)) {
+      await retirePersonalSchedule(this.applicationScheduleContext(), id, ownerKey, command.revision);
+    }
+    return result;
+  }
+
   private savePersonalPin(state: ManagementOperatorState, release: ManagementRelease, personalOwnerKey: string,
     name: string, policy: ManagementPolicy, catalog = false): ManagementInstallation {
     const value: ManagementInstallation = { id: crypto.randomUUID(), operatorId: state.id, personalOwnerKey, name, ...(catalog && { catalog: true }),
@@ -1965,7 +2658,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
 
   /** Only the authenticated parent can submit a compiler-reproduced package. Supplied repository claims are not authority. */
   async installPrivatePackage(input: { human: VerifiedHumanAccessClaims; revision: number;
-    candidate: PrivatePackage | PrivateGithubPackage; routes: string[]; agent?: AgentRequest }): Promise<OperatorRegistryResult<ManagementInstallation>> {
+    candidate: PrivatePackage | PrivateGithubPackage; routes: string[]; installationName?: string; agent?: AgentRequest }): Promise<OperatorRegistryResult<ManagementInstallation>> {
     const { human, candidate } = input;
     const { manifestJson } = candidate;
     const github = candidate.origin === 'github-release' ? candidate : null;
@@ -2002,7 +2695,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         return { ok: false, reason: 'revision-conflict' };
       }
       const prior = agent?.installationId ? this.creatorPackage(agent.installationId, human, privateOwnerKey) : undefined;
-      if (agent?.installationId && (!prior || prior.installation.operatorId !== id || prior.installation.name !== manifest.name
+      if (agent?.installationId && (!prior || prior.installation.operatorId !== id || prior.manifestName !== manifest.name
         || prior.installation.releaseId === releaseId || prior.release.bundleDigest === manifest.artifact.sha256
         || github && (prior.source.repositoryId !== repositoryId || prior.source.repositoryUrl !== repositoryUrl
           || !sameApplicationValue(prior.source.approvedWorkflow, github.approvedWorkflow)
@@ -2011,9 +2704,11 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         || this.ctx.storage.sql.exec('SELECT 1 FROM operator_releases WHERE id=?', releaseId).toArray().length)) {
         return { ok: false, reason: 'revision-conflict' };
       }
-      if (!prior && (this.managementState(`local-${identity}`, privateOwnerKey) || this.managementState(`github-${identity}`, privateOwnerKey)
-        || this.ctx.storage.sql.exec(`SELECT id FROM operator_installations WHERE json_extract(data, '$.personalOwnerKey')=?
-          AND lower(json_extract(data, '$.name'))=lower(?) LIMIT 1`, privateOwnerKey, manifest.name).toArray().length)) {
+      const name = input.installationName ?? manifest.name;
+      const sql = this.ctx.storage.sql;
+      if (!prior && (this.personalNameTaken(privateOwnerKey, name) || sql.exec(`SELECT id FROM operator_installations
+        WHERE operator_id IN (?,?) AND json_extract(data, '$.personalOwnerKey')=? LIMIT 1`,
+        `local-${identity}`, `github-${identity}`, privateOwnerKey).toArray().length)) {
         return { ok: false, reason: 'already-exists' };
       }
       const state: ManagementOperatorState = { id, privateOwnerKey, revision: 1, sourceRevision: 1, repositoryId,
@@ -2031,12 +2726,33 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
           || release.provenance.workflowId !== github.approvedWorkflow.id || release.provenance.workflowRef !== github.approvedWorkflow.ref)) {
         return { ok: false, reason: 'artifact-unapproved' };
       }
-      this.ctx.storage.sql.exec('INSERT INTO operator_releases VALUES(?,?,?,?)', release.id, id, JSON.stringify(release), manifestJson);
-      this.storeBundle(release.bundleDigest, candidate.bundleBytes);
-      this.ctx.storage.sql.exec('INSERT INTO operator_package_checks VALUES(?,?)', release.id, packageFingerprint(state, release, manifestJson));
-      if (!prior) this.saveManagement(state, true);
+      // Removing a pin never deletes immutable package evidence. Reuse an exact verified build, including
+      // a follow-up release originally stored for review, without resetting its submission identity.
+      const retained = this.managementState(id, privateOwnerKey);
+      if (retained && (retained.privateOwnerKey !== privateOwnerKey || !sameApplicationValue(packageSource(retained), packageSource(state)))) {
+        return { ok: false, reason: 'revision-conflict' };
+      }
+      const proposalId = github ? `proposal-${packageHash(JSON.stringify([id, repositoryId, github.release.assets]))}` : releaseId;
+      const existing = sql.exec<{ id: string; data: string; manifest: string }>(
+        'SELECT id,data,manifest FROM operator_releases WHERE operator_id=? AND id IN (?,?)', id, releaseId, proposalId).toArray();
+      if (existing.length) {
+        const stored = existing[0];
+        if (prior || existing.length !== 1 || stored.manifest !== manifestJson
+          || !sameApplicationValue(JSON.parse(stored.data), { ...release, id: stored.id }) || !this.bundleMatches(release.bundleDigest)) {
+          return { ok: false, reason: 'revision-conflict' };
+        }
+        release.id = stored.id;
+      } else {
+        sql.exec('INSERT INTO operator_releases VALUES(?,?,?,?)', release.id, id, JSON.stringify(release), manifestJson);
+        this.storeBundle(release.bundleDigest, candidate.bundleBytes);
+      }
+      const fingerprint = packageFingerprint(state, release, manifestJson);
+      const checked = sql.exec<{ fingerprint: string }>('SELECT fingerprint FROM operator_package_checks WHERE release_id=?', release.id).toArray()[0];
+      if (checked && checked.fingerprint !== fingerprint) throw new ValidationError('Stored package mismatch');
+      if (!checked) sql.exec('INSERT INTO operator_package_checks VALUES(?,?)', release.id, fingerprint);
+      if (!prior && !sameApplicationValue(retained, state)) this.saveManagement(state, !retained);
       const value = prior ? { ...prior.installation, releaseId, enabled: false, revision: prior.installation.revision + 1 }
-        : this.savePersonalPin(state, release, privateOwnerKey, manifest.name, policy);
+        : this.savePersonalPin(state, release, privateOwnerKey, name, policy);
       if (prior) this.saveInstallation(value);
       if (agent) this.saveAgentRequest({ ...agent, installationId: value.id, revision: value.revision, activityId: undefined,
         build: `${release.manifestDigest}.${release.bundleDigest}` });
@@ -2047,7 +2763,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   /** Parent-only creation from an already approved Dispatcher release. No ACL, policy or owner input from a package. */
   async createPersonalInstallation(input: { human: VerifiedHumanAccessClaims; operatorId: string; releaseId: string;
     revision: number; controlsRevision: number; name?: string; publicationRevision?: number;
-    replace?: { id: string; revision: number; reviewed: true } }): Promise<OperatorRegistryResult<ManagementInstallation>> {
+    replace?: { id: string; revision: number; reviewed: true; updateFrom?: { releaseId: string; publicationRevision: number } } }): Promise<OperatorRegistryResult<ManagementInstallation>> {
     const personalOwnerKey = await operatorOwnerKey(input.human);
     this.managementSchema();
     return this.ctx.storage.transactionSync(() => {
@@ -2087,8 +2803,15 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         if (input.replace) {
           if (!current || current.id !== input.replace.id || input.replace.reviewed !== true) return { ok: false, reason: 'not-found' };
           if (current.revision !== input.replace.revision || current.releaseId === release.id) return { ok: false, reason: 'revision-conflict' };
+          const from = input.replace.updateFrom;
+          if (from) {
+            // Recompute within the same transaction. A withdrawn source, a new winner or a stale review cannot switch the pin.
+            const offer = this.catalogUpdates(input.human, personalOwnerKey, controls, state.id).get(state.id);
+            if (!offer || offer.id !== current.id || offer.update.releaseId !== release.id || offer.update.fromReleaseId !== from.releaseId
+              || offer.update.fromPublicationRevision !== from.publicationRevision) return { ok: false, reason: 'revision-conflict' };
+          }
           // Preserve only this owner's existing installation. Changed releases must pass setup and enablement again.
-          const value = { ...current, policy, name, releaseId: release.id, approvedSourceRevision: state.sourceRevision,
+          const value = { ...current, policy, releaseId: release.id, approvedSourceRevision: state.sourceRevision,
             enabled: false, revision: current.revision + 1 };
           this.saveInstallation(value);
           return { ok: true, value };
@@ -2212,7 +2935,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
           return { ok: false, reason: 'revision-conflict' };
         }
         const { release, sourceLimits, manifestJson } = selected.value;
-        if (sourceLimits && sourceRestriction(sourceLimits, release.requestedCapabilities,
+        if ((sourceLimits || state!.profile === 'dispatcher') && sourceRestriction(sourceLimits, release.requestedCapabilities,
           !!JSON.parse(manifestJson).application?.githubWriteRepositoriesPath)) throw new ValidationError('Release exceeds source limits');
         if (!release.requestedCapabilities.every(capability => installation.policy.capabilities.includes(capability))
           || !release.requestedCapabilities.every(capability => this.managementControls().ceiling.capabilities.includes(capability))) {
@@ -2372,7 +3095,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     if (installation.catalog && (!installation.personalOwnerKey || !publication)) return { ok: false, reason: 'disabled' };
     const sourceLimits = installation.personalOwnerKey && !publication ? controls.capabilityLimits?.private : controls.capabilityLimits?.curated;
     if (installation.personalOwnerKey && (!sourceLimits || !controls.permissions)) return { ok: false, reason: 'not-found' };
-    if (requireEnabled && sourceLimits && sourceRestriction(sourceLimits, release.requestedCapabilities,
+    if (requireEnabled && (sourceLimits || state.profile === 'dispatcher') && sourceRestriction(sourceLimits, release.requestedCapabilities,
       !!JSON.parse(row.manifest).application?.githubWriteRepositoriesPath)) return { ok: false, reason: 'disabled' };
     const operator = managementProjection(state, true);
     if (publication) {
@@ -2387,6 +3110,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       operator.useAudience = { mode: 'nobody', users: [], groups: [] };
     }
     return { ok: true, value: { installation, operator, release, manifestJson: row.manifest,
+      ...(publication && !state.catalogOnly && controls.permissions && release.requestedCapabilities.includes('catalog-review')
+        && { reviewManagers: controls.permissions.manageShared }),
       ...(sourceLimits && { sourceLimits }), controlsRevision: controls.revision } };
   }
 
@@ -2983,6 +3708,26 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       const wasWorking = prior ? workingActivity(prior.executionStatus) : false;
       const isWorking = workingActivity(summary.executionStatus);
       if (wasWorking !== isWorking) count += isWorking ? 1 : -1;
+      const reason = attentionReason(summary);
+      if (wasWorking !== isWorking || (prior && attentionReason(prior)) !== reason) {
+        // A new problem invalidates the observed receipt even when the working
+        // total is unchanged or this run no longer appears in browsing history.
+        const readKey = `owner-run-read:${ownerKey}`;
+        const notices: RunNotices = await tx.get<RunNotices>(readKey) ?? { pending: [], outstanding: 0, revision: 0 };
+        let outstanding = notices.outstanding;
+        if (notices.receipt) {
+          const key = `owner-run-notice:${ownerKey}:${summary.activityId}`;
+          const counted = await tx.get<string>(key) === notices.receipt;
+          if (!isWorking && !reason) {
+            if (counted) outstanding--;
+            await tx.delete(key);
+          } else if (!counted && (reason || !wasWorking)) {
+            await tx.put(key, notices.receipt);
+            outstanding++;
+          }
+        }
+        await tx.put(readKey, { ...notices, outstanding, revision: notices.revision + 1 });
+      }
       // Status updates do not change admission order, even after a row leaves the index.
       if (prior) {
         await tx.put(summaryKey, structuredClone(summary));
@@ -3006,6 +3751,13 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (!prior) {
         const sequence = (await tx.get<number>(`owner-admissions:${ownerKey}`) ?? 0) + 1;
         await tx.put(`owner-admissions:${ownerKey}`, sequence);
+        // Per-Operator eviction leaves gaps. Preserve the observed sequence of each retained ID,
+        // not an offset from the newest run, without changing the public activity projection.
+        const key = `owner-admission-index:${ownerKey}`;
+        const priorSequences = new Map(await tx.get<[string, number][]>(key) ?? []);
+        const retained = ids.map((id): [string, number] => [id, id === summary.activityId ? sequence
+          : priorSequences.get(id) ?? sequence - 1 - current.indexOf(id)]);
+        await tx.put(key, retained);
       }
       await tx.put(indexKey, ids);
       await tx.put(summaryKey, structuredClone(summary));
@@ -3019,13 +3771,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const values = await Promise.all(ids.slice(0, 100).map(id =>
       this.ctx.storage.get<OperatorBrowserSummary>(`owner-activity:${ownerKey}:${id}`)));
     const existing = values.filter((value): value is OperatorBrowserSummary => value !== undefined);
-    this.managementSchema();
-    const pending = this.ctx.storage.sql.exec<{ data: string }>(
-      `SELECT data FROM operator_boundary_preparations
-       WHERE json_extract(data,'$.ownerKey')=? ORDER BY repository_id DESC,pull_request DESC LIMIT 100`,
-      ownerKey).toArray().map(row => JSON.parse(row.data) as BoundaryPreparation);
-    const known = new Set(existing.map(item => item.activityId));
-    const uncertain = pending.filter(item => item.phase === 'pending' && !known.has(item.activityId))
+    const pending = await this.pendingOwnedPreparations(ownerKey, ids);
+    const uncertain = pending
       .map(item => ({ activityId: item.activityId, operatorId: item.operatorId,
         executionStatus: 'unknown' as const, cleanupStatus: 'pending' as const,
         collectionStatus: 'unavailable' as const, attention: true, sessionId: null,
@@ -3037,6 +3784,104 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       counts.set(item.operatorId, count + 1);
       return true;
     }).slice(0, 100);
+  }
+
+  /** Match the bounded owner list. A reservation can outlive even an evicted summary. */
+  private async pendingOwnedPreparations(ownerKey: string, retained: string[],
+    storage: Pick<DurableObjectStorage, 'get'> = this.ctx.storage) {
+    this.managementSchema();
+    const rows = this.ctx.storage.sql.exec<{ activityId: string; operatorId: string }>(
+      `SELECT json_extract(data,'$.activityId') AS activityId, json_extract(data,'$.operatorId') AS operatorId
+       FROM operator_boundary_preparations
+       WHERE json_extract(data,'$.ownerKey')=? AND json_extract(data,'$.phase')='pending'
+       ORDER BY repository_id DESC,pull_request DESC LIMIT 100`, ownerKey).toArray();
+    const known = new Set(retained);
+    const pending = rows.filter(row => {
+      if (known.has(row.activityId)) return false;
+      known.add(row.activityId);
+      return true;
+    });
+    if (!pending.length) return [];
+    const key = (id: string) => `owner-activity:${ownerKey}:${id}`;
+    const recorded = await storage.get<OperatorBrowserSummary>(pending.map(row => key(row.activityId)));
+    return pending.filter(row => !recorded.has(key(row.activityId)));
+  }
+
+  /** Persisted working totals include evicted runs; unrecorded preparations need attention
+   * independently. No Activity RPC, credential read or result collection. */
+  private async runNotifications(ownerKey: string, storage: Pick<DurableObjectStorage, 'get'> = this.ctx.storage) {
+    const [ids, index, admitted, seen, working, read] = await Promise.all([
+      storage.get<string[]>(`owner-activities:${ownerKey}`), storage.get<[string, number][]>(`owner-admission-index:${ownerKey}`),
+      storage.get<number>(`owner-admissions:${ownerKey}`), storage.get<number>(`owner-admissions-read:${ownerKey}`),
+      storage.get<number>(`owner-working-count:${ownerKey}`), storage.get<RunNotices>(`owner-run-read:${ownerKey}`),
+    ]);
+    const pending = (await this.pendingOwnedPreparations(ownerKey, ids ?? [], storage)).map(row => row.activityId);
+    const sequences = new Map(index);
+    const keys = (ids ?? []).slice(0, 100).map(id => `owner-activity:${ownerKey}:${id}`);
+    const summaries = keys.length ? await storage.get<OperatorBrowserSummary>(keys) : new Map<string, OperatorBrowserSummary>();
+    let active = 0;
+    let terminal = 0;
+    for (const [position, key] of keys.entries()) {
+      const item = summaries.get(key);
+      if (!item) continue;
+      if (workingActivity(item.executionStatus)) { active++; continue; }
+      const sequence = sequences.get(item.activityId) ?? (admitted ?? 0) - position;
+      // After an explicit mark, outstanding already counts all new attention,
+      // including unread admissions. Only ordinary unread results remain here.
+      if (attentionReason(item) ? !read?.receipt : sequence > (seen ?? 0)) terminal++;
+    }
+    const count = (read?.receipt ? read.outstanding : Math.max(active, working ?? 0)) + terminal
+      + pending.filter(id => !read?.pending.includes(id)).length;
+    const revision = read?.revision ?? 0;
+    const receipt = packageHash(JSON.stringify([ownerKey, admitted, seen, working, revision, pending, read?.receipt]));
+    return { count, through: admitted ?? 0, snapshot: { receipt, pending, revision, outstanding: 0 } };
+  }
+
+  async markRunNotificationsRead(human: VerifiedHumanAccessClaims, receipt: string) {
+    const mode = operatorDeployment(this.env as Env);
+    if (!mode || human.expiresAt * 1000 <= Date.now()) return false;
+    const ownerKey = await operatorOwnerKey(human);
+    const allowed = () => human.expiresAt * 1000 > Date.now()
+      && operatorRights(human, this.managementControls(), mode === 'onboarding').sharedUse;
+    if (!allowed()) return false;
+    return this.ctx.storage.transaction(async tx => {
+      const { count, through, snapshot } = await this.runNotifications(ownerKey, tx);
+      if (!count || receipt !== snapshot.receipt || !allowed()) return false;
+      await tx.put(`owner-admissions-read:${ownerKey}`, through);
+      await tx.put(`owner-run-read:${ownerKey}`, snapshot);
+      return true;
+    });
+  }
+
+  async operatorNotifications({ human, platformAdmin }: SubmissionActor, withReceipt = false) {
+    const mode = operatorDeployment(this.env as Env);
+    if (!mode || !(human.expiresAt * 1000 > Date.now())) return null;
+    const ownerKey = await operatorOwnerKey(human);
+    const eligible = operatorRights(human, this.managementControls(), mode === 'onboarding').sharedUse;
+    const runs = eligible ? await this.runNotifications(ownerKey) : undefined;
+    const controls = this.managementControls();
+    const rights = operatorRights(human, controls, mode === 'onboarding');
+    if (!(human.expiresAt * 1000 > Date.now()) || (!rights.sharedUse && !platformAdmin)) return null;
+    const sql = this.ctx.storage.sql;
+    const updates = rights.use ? this.catalogUpdates(human, ownerKey, controls).size : 0;
+    const returned = new Set<string>();
+    if (rights.use && rights.createPrivate && controls.capabilityLimits) {
+      // Narrow to this owner's private pins with feedback, then apply the same newest-proposal
+      // and capability checks as the creator view. Never count a superseded review.
+      const candidates = sql.exec<{ id: string }>(`SELECT DISTINCT i.id FROM operator_installations i
+        JOIN operator_submissions s ON json_extract(s.data,'$.originalId')=i.operator_id
+        WHERE json_extract(i.data,'$.personalOwnerKey')=? AND json_type(i.data,'$.catalog') IS NULL
+          AND json_extract(s.data,'$.status')='changes'`, ownerKey);
+      for (const { id } of candidates) {
+        const submission = this.creatorSubmission(id, human, ownerKey);
+        if (submission?.previous?.status === 'changes') returned.add(submission.previous.id);
+      }
+    }
+    const submissions = platformAdmin ? sql.exec<{ total: number }>(`SELECT count(*) total FROM operator_submissions
+      WHERE json_extract(data,'$.status')='pending'`).one().total : undefined;
+    return { runs: rights.sharedUse ? runs?.count ?? 0 : 0, updates, changes: returned.size,
+      ...(withReceipt && rights.sharedUse && runs?.count ? { runReceipt: runs.snapshot.receipt } : {}),
+      ...(submissions !== undefined && { submissions }) };
   }
 
   /** Reading the dropdown acknowledges only the admissions observed by that browser. */

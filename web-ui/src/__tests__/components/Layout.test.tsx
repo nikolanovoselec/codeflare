@@ -2254,12 +2254,16 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       expect(screen.queryByRole('button', { name: /^(retry switch|retry conversation|open chat)$/i })).not.toBeInTheDocument();
       completed = true;
       document.dispatchEvent(new Event('visibilitychange'));
-      const notice = await screen.findByText('Chat was stopped. Code opened the last saved branch.');
-      expect(notice).toHaveAttribute('role', 'status');
+      await waitFor(() => expect(screen.queryByText('Code did not open.')).not.toBeInTheDocument());
+      expect(screen.queryByText(/Code opened the last saved branch/)).not.toBeInTheDocument();
+      expect(screen.getByTestId('workspace-content')).toBeVisible();
       statusUnavailable = true;
       document.dispatchEvent(new Event('visibilitychange'));
       expect(await screen.findByText('Could not read the current Pi surface.')).toBeVisible();
-      expect(screen.queryByText('Chat was stopped. Code opened the last saved branch.')).not.toBeInTheDocument();
+      const workspace = screen.getByTestId('workspace-content');
+      const error = screen.getByText('Could not read the current Pi surface.');
+      expect(workspace.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(workspace.contains(error)).toBe(false);
       expect(requests).toEqual([]);
     } finally { cleanup(); vi.unstubAllGlobals(); }
   });

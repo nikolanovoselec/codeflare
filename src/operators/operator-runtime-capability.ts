@@ -16,11 +16,13 @@ import { sourceResponseBytes } from './dispatcher-source-limits';
 import { dispatcherCapacities, type DispatcherCapacityPolicy } from './dispatcher-capacity-limits';
 import { z } from 'zod';
 import { DispatcherRefusal } from './dispatcher-refusal';
+import type { SourceFailure } from './dispatcher-diagnostics-wire';
 import { openOperatorExecutionAccess, operatorDelegationSchema, type OperatorDelegation } from './execution-context';
 import { createConductorProductionCapability } from './conductor-production';
 import type { OperatorRuntimePlan } from './activity';
 import type { OperatorAdmissionReceipt, ManagementAdmissionReceipt } from './registry';
 import { hasApplicationWorkflow } from './application-workflow';
+import { canDelegateCatalogReview } from './catalog-review';
 import { operatorOwnerKey } from './browser-activity';
 import { applicationWriteRepositories } from './application-configuration';
 import { assertAgentSession, type AgentScope } from './agent-request';
@@ -30,6 +32,13 @@ import { parsePinnedOperatorManifest } from './distribution';
 
 const DEFAULT_DISPATCHER_BODY_BYTES = dispatcherCapacities().dispatcherRequestBytes;
 const dispatcherOperationId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+const storageKey = z.string().min(1).max(1024).refine(key => !/[\\%?#:\x00-\x1f\x7f\p{Cs}]/u.test(key)
+  && key.split('/').every(part => part && part !== '.' && part !== '..'));
+export const dispatcherStorage = z.discriminatedUnion('operation', [
+  z.strictObject({ operationId: dispatcherOperationId, operation: z.literal('read'), key: storageKey }),
+  z.strictObject({ operationId: dispatcherOperationId, operation: z.literal('write'), key: storageKey,
+    body: z.string().refine(value => !/\p{Cs}/u.test(value)) }),
+]);
 const dispatcherSourceSchema = (limits = dispatcherCapacities()) => z.strictObject({ operationId: dispatcherOperationId,
   method: z.enum(['GET', 'POST', 'PUT']).optional(), body: z.string().refine(value => value.length <= limits.sourceRequestChars).optional(),
   url: z.string().refine(value => value.length <= limits.sourceUrlChars).refine(value => {
@@ -100,7 +109,12 @@ export async function parseDispatcherOperation(request: Request, capacityPolicy?
   if (url.origin !== 'https://operator.internal' || url.search || url.hash || request.method !== 'POST'
     || request.headers.has('authorization') || request.headers.has('x-codeflare-operator-installation')
     || request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') throw new Error('Dispatcher request denied');
+  if (url.pathname === '/v1/dispatcher/storage' && (url.username || url.password
+    || ['cookie', 'cf-access-jwt-assertion', 'x-api-key'].some(name => request.headers.has(name)))) {
+    throw new DispatcherRefusal('request-invalid');
+  }
   const schema = url.pathname === '/v1/dispatcher/source' ? dispatcherSourceSchema(limits)
+    : url.pathname === '/v1/dispatcher/storage' ? dispatcherStorage
     : url.pathname === '/v1/dispatcher/mcp' ? dispatcherPortal
     : url.pathname === '/v1/dispatcher/publisher' ? dispatcherPublisher
     : url.pathname === '/v1/dispatcher/receipt' ? dispatcherReceiptSchema(limits)
@@ -155,7 +169,7 @@ export class DispatcherAuthorityUnavailable extends Error {
 }
 
 /** Current management authority is re-opened for each effect; receipt pins are never refreshed. */
-export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: Env, capability?: 'fetch' | 'inference' | `mcp:${string}:${string}`) {
+export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: Env, capability?: 'fetch' | 'inference' | 'storage' | 'catalog-review' | `mcp:${string}:${string}`) {
   if (!isManagementReceipt(plan.receipt) || plan.receipt.selection.operator.profile !== 'dispatcher'
     || plan.deadline <= Date.now() || !env.OPERATOR_REGISTRY) throw new Error('Dispatcher authority denied');
   const mode = operatorDeployment(env);
@@ -183,6 +197,20 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
     || selected.value.operator.repositoryId !== pinned.operator.repositoryId
     || selected.value.operator.profile !== 'dispatcher') throw new Error('Dispatcher installation changed');
   const sourceLimits = selected.value.sourceLimits;
+  if (capability === 'storage') {
+    const { installation, operator, release } = selected.value;
+    // Workspace creation/test grants have no storage permission. A legacy shared
+    // installation without source limits cannot acquire it from a package update.
+    if (authority.agentRequest || sourceLimits?.r2 !== true || pinned.sourceLimits?.r2 !== true
+      || !installation.enabled || !pinned.installation.enabled || installation.id !== pinned.installation.id
+      || installation.id !== plan.receipt.installationId || installation.catalog !== pinned.installation.catalog
+      || installation.operatorId !== operator.id || pinned.installation.operatorId !== operator.id
+      || installation.releaseId !== release.id || pinned.installation.releaseId !== release.id
+      || release.operatorId !== operator.id || pinned.release.operatorId !== operator.id
+      || release.manifestDigest !== pinned.release.manifestDigest || installation.policy.resourceProfileId !== null) {
+      throw new DispatcherRefusal('policy-denied', 'Dispatcher storage denied');
+    }
+  }
   if ((ownerKey !== undefined && !sourceLimits) || JSON.stringify(sourceLimits) !== JSON.stringify(pinned.sourceLimits)
     || sourceLimits && (authority.delegation && !sourceLimits.automatic || capability === 'inference' && !sourceLimits.inference
       || capability?.startsWith('mcp:') && !sourceLimits.portalTools.includes(capability))) {
@@ -205,7 +233,7 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
   const parent: unknown = JSON.parse(plan.invocationJson);
   if (pinned.installation.policy.resourceProfileId !== null) throw new DispatcherRefusal('policy-denied', 'Dispatcher resource profile unavailable');
   let delegation: OperatorDelegation | undefined;
-  const configured = capability === 'inference' && mode === 'enterprise'
+  const configured = (capability === 'inference' || capability === 'catalog-review') && mode === 'enterprise'
     ? parseAccessGroups(await env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP)) : undefined;
   let routingGroups: string[];
   if (ownerKey !== undefined && authority.agentRequest) {
@@ -221,7 +249,7 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
     if (observed.status !== 'current') throw new Error('Personal delegation revoked');
     human = observed.human;
     routingGroups = configured?.filter(group => observed.routingGroups.includes(group)) ?? [];
-    delegation = { version: 1, routingGroups: observed.routingGroups };
+    delegation = { ...authority.delegation, routingGroups: observed.routingGroups };
   } else if (authority.sessionJwt !== undefined) {
     const role = await recheckOperatorSession(authority, env);
     if (authority.delegation && (role !== 'admin' || authority.delegation.routingGroups.length)) {
@@ -245,6 +273,12 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
     if (configured?.length && !observed.routingGroups) throw new DispatcherAuthorityUnavailable();
     routingGroups = observed.routingGroups ?? [];
     human = { ...human, groups: observed.groups };
+  }
+  if (capability === 'catalog-review' || delegation?.catalogReview) {
+    if (!delegation?.catalogReview || !/^timer-[a-f0-9]{64}$/.test(plan.activityId)
+      || !canDelegateCatalogReview(human, pinned) || !canDelegateCatalogReview(human, selected.value)) {
+      throw new DispatcherRefusal('policy-denied', 'Catalog review delegation unavailable');
+    }
   }
   const schedule = selected.value.operator.scheduleAudience;
   if (human.expiresAt * 1000 <= Date.now() || plan.deadline <= Date.now()
@@ -408,6 +442,7 @@ export async function createDispatcherOperation(input: {
   operation: DispatcherOperation; current: () => Promise<boolean>;
   generation?: number;
   diagnosticContext?: InferenceDiagnosticContext;
+  sourceFailure?: (failure: Omit<SourceFailure, 'operationId'>) => void;
 }): Promise<() => Promise<Response>> {
   const { plan, env, operation } = input;
   const limits = dispatcherCapacities(isManagementReceipt(plan.receipt) ? plan.receipt.selection.operator.policy : undefined);
@@ -477,6 +512,14 @@ export async function createDispatcherOperation(input: {
       const timeout = AbortSignal.timeout(Math.max(1, Math.min(limits.sourceTimeoutMs, plan.deadline - Date.now())));
       const signal = operation.signal ? AbortSignal.any([timeout, operation.signal]) : timeout;
       const fetchBegan = performance.now();
+      // Classify only refusals generated here, never a service body or child wrapper.
+      const refused = (publicCode: SourceFailure['publicCode']) => {
+        const code = { 'source-transport': 'OPERATOR_SOURCE_UNAVAILABLE', 'source-incomplete': 'OPERATOR_SOURCE_INCOMPLETE',
+          'source-secret': 'OPERATOR_SOURCE_CREDENTIAL_REFLECTION' }[publicCode];
+        input.sourceFailure?.({ service: github ? 'github' : 'http', publicCode, transportStatus: 422,
+          timestamp: Date.now(), durationMs: Math.max(0, Math.round(performance.now() - fetchBegan)) });
+        return Response.json({ code }, { status: 422 });
+      };
       inferenceDiagnostic(diagnosticContext, { stage: 'source-fetch', outcome: 'started', resource: 'source' }, () => ({ url: url.href, method, body: source.body }));
       let response: Response;
       try {
@@ -487,7 +530,7 @@ export async function createDispatcherOperation(input: {
         inferenceDiagnostic(diagnosticContext, { stage: 'source-fetch', outcome: 'failed', failureClass: 'source-fetch', elapsedMs: performance.now() - fetchBegan }, () => error);
         await sourceCurrent();
         if (method !== 'GET') throw new Error('Mutation response unknown');
-        return Response.json({ code: 'OPERATOR_SOURCE_UNAVAILABLE' }, { status: 422 });
+        return refused('source-transport');
       }
       inferenceDiagnostic(input.diagnosticContext, { stage: 'source-fetch', outcome: 'completed', sourceStatus: response.status, elapsedMs: performance.now() - fetchBegan });
       let body: string;
@@ -496,7 +539,7 @@ export async function createDispatcherOperation(input: {
         inferenceDiagnostic(diagnosticContext, { stage: 'source-read', outcome: signal.aborted ? 'canceled' : 'failed', failureClass: 'source-read', sourceStatus: response.status }, () => error);
         await sourceCurrent();
         if (method !== 'GET') throw new Error('Mutation body unknown');
-        return Response.json({ code: 'OPERATOR_SOURCE_INCOMPLETE' }, { status: 422 });
+        return refused('source-incomplete');
       }
       await sourceCurrent();
       if (publisher) {
@@ -514,7 +557,7 @@ export async function createDispatcherOperation(input: {
         || response.status === 408 || (response.status >= 300 && response.status < 400))) {
         throw new Error('Mutation outcome unknown');
       }
-      if (signal.aborted) return Response.json({ code: 'OPERATOR_SOURCE_UNAVAILABLE' }, { status: 422 });
+      if (signal.aborted) return refused('source-transport');
       // Only response metadata needed for provenance, paging and explicit redirects crosses the boundary.
       const headers: Record<string, string> = {};
       for (const name of ['content-type', 'etag', 'last-modified', 'date', 'link', 'location']) {
@@ -526,12 +569,12 @@ export async function createDispatcherOperation(input: {
       if (envelope.includes(credential)) {
         inferenceDiagnostic(input.diagnosticContext, { stage: 'source-read', outcome: 'failed', failureClass: 'source-reflection' });
         if (method !== 'GET') throw new Error('Mutation receipt unavailable');
-        return Response.json({ code: 'OPERATOR_SOURCE_CREDENTIAL_REFLECTION' }, { status: 422 });
+        return refused('source-secret');
       }
       if (new TextEncoder().encode(envelope).byteLength > responseBytes) {
         inferenceDiagnostic(input.diagnosticContext, { stage: 'source-read', outcome: 'failed', failureClass: 'source-envelope' });
         if (method !== 'GET') throw new Error('Mutation receipt incomplete');
-        return Response.json({ code: 'OPERATOR_SOURCE_INCOMPLETE' }, { status: 422 });
+        return refused('source-incomplete');
       }
       return new Response(envelope, { headers: { 'content-type': 'application/json' } });
     };

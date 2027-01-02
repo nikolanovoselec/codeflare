@@ -73,6 +73,9 @@ const OperatorApplicationFields: Component<{
       const path = [...fields.path, key];
       const id = createUniqueId();
       const title = () => typeof schema.title === 'string' ? schema.title : key;
+      const description = typeof schema.description === 'string' ? schema.description : '';
+      const helpId = description ? `${id}-help` : undefined;
+      const help = () => description && <small id={helpId} class="admin-help-text">{description}</small>;
       const value = () => object(fields.value) && Object.prototype.hasOwnProperty.call(fields.value, key) ? fields.value[key] : schema.default;
       const required = () => Array.isArray(fields.schema.required) && fields.schema.required.includes(key);
       const options = () => Array.isArray(schema.enum) ? schema.enum.filter((item): item is string => typeof item === 'string') : [];
@@ -93,12 +96,12 @@ const OperatorApplicationFields: Component<{
       createEffect(() => validationMessage(value()), message => {
         input?.setCustomValidity(message);
       });
-      return <Show when={schema.type !== 'object'} fallback={<fieldset class="admin-form-grid">
-        <legend>{title()}</legend><Fields schema={schema} value={value()} path={path} />
+      return <Show when={schema.type !== 'object'} fallback={<fieldset class="operator-field-group" aria-describedby={helpId}>
+        <legend>{title()}</legend>{help()}<Fields schema={schema} value={value()} path={path} />
       </fieldset>}>
         <Show when={numeric() && schema.format === 'duration-seconds'} fallback={<Show when={schema.type === 'boolean'} fallback={<label class="admin-form-field" for={id}>
           <span>{title()}</span>
-          <Show when={options().length > 0} fallback={<input ref={input} id={id} aria-label={title()}
+          <Show when={options().length > 0} fallback={<input ref={input} id={id} aria-label={title()} aria-describedby={helpId}
             type={numeric() ? 'number' : 'text'} required={required()} disabled={props.disabled}
             step={schema.type === 'integer' ? 1 : 'any'}
             min={typeof schema.minimum === 'number' ? schema.minimum : undefined}
@@ -109,15 +112,21 @@ const OperatorApplicationFields: Component<{
               input.setCustomValidity(validationMessage(input.value));
               change(path, numeric() ? input.valueAsNumber : input.value);
             }} />}>
-            <select id={id} aria-label={title()} value={typeof value() === 'string' ? String(value()) : ''}
+            <select id={id} aria-label={title()} aria-describedby={helpId} value={typeof value() === 'string' ? String(value()) : ''}
               required={required()} disabled={props.disabled} onChange={event => change(path, event.currentTarget.value)}>
               <option value="">Choose</option><For each={options()}>{option => <option value={option}>{option}</option>}</For>
             </select>
           </Show>
-          <Show when={typeof schema.description === 'string'}><small class="admin-help-text">{String(schema.description)}</small></Show>
+          {help()}
         </label>}>
-          <label class="operator-automatic-field"><input id={id} type="checkbox" checked={value() === true}
-            disabled={props.disabled} onChange={event => change(path, event.currentTarget.checked)} />{title()}</label>
+          <div class="operator-toggle-field">
+            <label class="operator-automatic-field" for={id}>{title()}
+              <input id={id} type="checkbox" data-tour={pointer(path) === props.schedule?.enabledPath ? 'operator-automatic' : undefined}
+                aria-describedby={helpId} checked={value() === true}
+                disabled={props.disabled} onChange={event => change(path, event.currentTarget.checked)} />
+            </label>
+            {help()}
+          </div>
         </Show>}>
           <DurationField value={value()} schema={schema} disabled={props.disabled} onChange={value => change(path, value)} />
         </Show>

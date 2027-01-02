@@ -10,7 +10,7 @@ Before creating a branch or PR, check the current delivery and its open PR. Keep
 
 For an Advanced Pi managed push without a PR, including a new repository in Ship, skip PR drafting and follow [session handover preparation](#session-handover-before-a-push-advanced-pi-only) before the push. Do not create a PR just to run the preflight.
 
-Run each managed push as a dedicated foreground shell call, for example `cd /path/to/checkout && git push origin HEAD:refs/heads/<branch>` with the literal checkout and branch. No pipes, redirects, variables, or additional commands. Check for a qualifying open PR before pushing; after a qualifying push, report the result and end the turn before any tool call, including remote verification.
+Run each managed push as a dedicated foreground shell call, for example `cd /path/to/checkout && git push origin HEAD:refs/heads/<branch>` with the literal checkout and branch. If changing directory, start the path with `/` or `./`, never `..` or a bare checkout name. A rejected command is not permission to change targets or force a push. No pipes, redirects, variables, or additional commands. Check for a qualifying open PR before pushing; after a qualifying push, report the result and end the turn before any tool call, including remote verification.
 
 Before drafting or materially rewriting any pull request, on any source or base branch, read [`references/pull-request-authoring.md`](references/pull-request-authoring.md) and follow its canonical shape.
 

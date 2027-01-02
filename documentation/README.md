@@ -100,6 +100,7 @@ Each specification domain has an explicit documentation owner. Shared lanes cove
 | [Browser IDE agents](../openvscode/README.md) | Extension inventories, package composition, local verification | [Sessions & Runtime](lanes/container.md), [Terminal & IDE](lanes/terminal-and-ide.md), [Security](lanes/security.md) |
 | [Claude IDE configuration](../openvscode/claude/README.md) | Claude projection files and managed settings | [Browser IDE agents](../openvscode/README.md) and [Container](lanes/container.md) |
 | [Landing](../landing/README.md) | Landing source map, browser behavior, build order, package verification | [Architecture](lanes/architecture.md), [API Reference](lanes/api-reference.md), [Security](lanes/security.md) |
+| [Operator administration via chat](references/operator-admin-commands.md) | Browser-reviewed commands, required fields and audience choices | [Operators](lanes/operators.md#manage-operators-from-chat) |
 | [Pi packages](references/pi-packages.md) | Locked package inventory, entrypoints, compatibility transforms and prewarm gates | [Agent Environment](lanes/preseed.md), [Sessions & Runtime](lanes/container.md) |
 
 ## Change Routing

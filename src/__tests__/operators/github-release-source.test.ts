@@ -118,6 +118,45 @@ describe('private GitHub imports', () => {
     bindings, { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext);
     return { registry, allowed, nobody, controls, actor, request, bindings };
   }
+  it.each(['enterprise', 'onboarding'])('REQ-OPERATOR-233/236: reimporting a named GitHub follow-up keeps its existing review (%s)', async deployment => {
+    const namespace = (env as unknown as { OPERATOR_REGISTRY: DurableObjectNamespace }).OPERATOR_REGISTRY;
+    await runInDurableObject(namespace.get(namespace.newUniqueId()), async (_, state) => {
+      const { registry, request } = await privateApi(state, deployment);
+      const admin = { platformAdmin: true, human };
+      const input = { repositoryUrl: 'https://github.com/acme/release-brief', installationName: '  My releases  ' };
+      await source();
+      const install = async () => {
+        const response = await request('/packages/github', input);
+        expect(response.status).toBe(201);
+        const saved = await response.json() as { id: string; name: string };
+        expect(saved.name).toBe('My releases');
+        return `/installations/${saved.id}`;
+      };
+      const copy = await install();
+      const path = `${copy}/submission`;
+      const { releaseId, bundleDigest, manifestDigest } = await (await request(path)).json() as {
+        releaseId: string; bundleDigest: string; manifestDigest: string };
+      const pin = { revision: 1, controlsRevision: 1, releaseId };
+      expect((await request(path, { ...pin, submissionRevision: 0, bundleDigest, manifestDigest, description: 'Report releases' })).status).toBe(201);
+      const original = (await registry.listSubmissions(null, admin))!.items[0];
+      expect((await registry.reviewSubmission({ id: original.id, revision: 1, controlsRevision: 1,
+        bundleDigest, manifestDigest, decision: 'approve' }, admin)).ok).toBe(true);
+      await source('', 1);
+      const check = { ...pin, submissionRevision: 2, action: 'check' };
+      const { candidate } = await (await request(`${path}/github`, check)).json() as { candidate: { fingerprint: string } };
+      expect((await request(`${path}/github`, { ...check, action: 'submit', fingerprint: candidate.fingerprint,
+        description: 'Report recent releases' })).status).toBe(201);
+      const pending = await (await request(path)).json();
+      expect(pending).toMatchObject({ name: 'Release brief', version: 'v2', status: 'pending' });
+      expect((await request(`${copy}/remove`, { revision: 1, expectedName: 'My releases', confirmed: true })).status).toBe(200);
+      const fresh = await install();
+      expect(fresh).not.toBe(copy);
+      expect(await (await request(`${fresh}/submission`)).json()).toEqual(pending);
+      expect(await (await request('/installations')).json()).toMatchObject({ items: [{ origin: 'private', enabled: false,
+        version: 'v2', name: 'Release brief', installationName: 'My releases', submissionStatus: 'pending' }] });
+      expect((await registry.listSubmissions(null, admin))!.items).toHaveLength(2);
+    });
+  });
   it.each(['enterprise', 'onboarding'])('REQ-OPERATOR-236: preserves restricted proposal feedback and accepts a compliant replacement after changes (%s)', async deployment => {
     const namespace = (env as unknown as { OPERATOR_REGISTRY: DurableObjectNamespace }).OPERATOR_REGISTRY;
     await runInDurableObject(namespace.get(namespace.newUniqueId()), async (_, state) => {

@@ -172,7 +172,7 @@ const REVIEWED_0584 = {
   ...REVIEWED_0583,
   'src/accounting.ts': ['8804e7f1713e0323043ec279ea253a93cf17aba50c774d1ceef962cdae08c457'],
   'src/command-registration.ts': ['30c77b8279e4e1bead975039794591569a96d9382afdc101a3ca72771b3c2a09'],
-  'src/commands.ts': ['8693ae86f67c644b58efe8dbf33027f6d608ac758d4181fe0c424ff6ac764c30', 'd86842a0b20720fccddc592a61a046e1079b1f1050715da0f81335e9cf798cb5'],
+  'src/commands.ts': ['8693ae86f67c644b58efe8dbf33027f6d608ac758d4181fe0c424ff6ac764c30', 'd86842a0b20720fccddc592a61a046e1079b1f1050715da0f81335e9cf798cb5', '9fcda332e6b8c220f5b78385349c49be1dd60e67d6d41eaccbc5c4b729d30dd6'],
   'src/goal.ts': ['951aa713511114d5004b45a12884b1de1adddd660aa681fe7788464f128bbf81', 'fc7d9dda472083a040297290f7d0328cd9111bed025bc0a0f018d04e3d8288a6'],
   'src/lifecycle.ts': ['daa07f2ca06e78f3d974277a8d60f61a5d45709d0dc2bb32d222aaf93d1f8ea3', '698665196bf9a216e9328a905819d7cf93467c04d91cc53c864ecac8bc8bc0d1'],
   'src/menu.ts': ['ec877831cefca3d7d318f7e6519d31f6dc07d4ed8c2e40296e69c5af7d6f8b14'],
@@ -535,6 +535,73 @@ export function patchPiGoalCommandsSource(source) {
     'resume continuation prompt',
   );
   return patched;
+}
+
+// The 0.58.4 menu and slash command share startGoal. Keep its ownership,
+// activation and rollback paths; replace only the choice of incumbent.
+const replacementQuestion = String.raw`    let automaticReplacement = false;
+    if (existingGoal) {
+      const context = ctx as import("@earendil-works/pi-coding-agent").ExtensionContext;
+      const ownsDialog = captureMenuOwnership(this.runtime, context);
+      const signal = this.runtime.menuController.signal;
+      const previousStatus = existingGoal.status;
+      const previousText = existingGoal.text;
+      const title = "Replace the current goal?";
+      // Leave space in Pi Web's 1,000 UTF-16 unit limit for the RPC custom-answer
+      // step, which repeats the options. Only abbreviate the display, never the submitted objective.
+      const preview = (value: string) => {
+        const text = safeGoalMenuText(value, 4_000);
+        return context.mode === "rpc" && text.length > 320 ? text.slice(0, 319).replace(/[\uD800-\uDBFF]$/, "") + "…" : text;
+      };
+      const question = title + "\n\nCurrent goal:\n" + preview(previousText)
+        + "\n\nNew goal:\n" + preview(objective);
+      const replace = "Replace goal", keep = "Keep current goal";
+      let result;
+      try {
+        const { askCommandQuestion } = await import("@juicesharp/rpiv-ask-user-question");
+        if (!isCurrent() || !ownsDialog()) return;
+        result = await askCommandQuestion(this.runtime.pi, context, {
+          header: "Goal", question, options: [
+            { label: replace, description: "Start working on the new objective." },
+            { label: keep, description: "Leave the existing objective unchanged." },
+          ],
+        }, request ? AbortSignal.any([signal, request.signal]) : signal);
+      } catch {
+        if (isCurrent() && ownsDialog()) notifyTerminal(ctx.ui, "Goal questionnaire unavailable. No change made.", "warning");
+        return;
+      }
+      if (!isCurrent() || !ownsDialog()) return;
+      if (this.runtime.activeGoal?.id !== previousId || this.runtime.activeGoal?.status !== previousStatus
+        || this.runtime.activeGoal.text !== previousText) {
+        notifyTerminal(ctx.ui, "The active goal changed while confirmation was open. Try again.", "warning");
+        return;
+      }
+      const details = result?.details;
+      const answer = details?.answers?.length === 1 && details.answers[0];
+      if (!answer || details.cancelled !== false || details.error || answer.questionIndex !== 0
+        || answer.question !== question || answer.kind !== "option" || (answer.answer !== replace && answer.answer !== keep)) return;
+      automaticReplacement = answer.automatic === true;
+      if (context.mode === "rpc") {
+        // A command has no tool result. Persist the choice, not private objectives or free-form notes.
+        try {
+          this.runtime.pi.appendEntry("codeflare-questionnaire-result", { cancelled: false,
+            answers: [{ question: title, kind: "option", answer: answer.answer, automatic: automaticReplacement }],
+            codeflareDialogIds: details.codeflareDialogIds });
+        } catch { /* Display history is not execution authority. */ }
+      }
+      if (answer.answer !== replace) {`;
+
+function patchGoalReplacement(source) {
+  if (!source.includes('const ownsActivation =') || source.includes('let automaticReplacement = false;')) return source;
+  const start = source.indexOf('\t\tif (existingGoal) {\n\t\t\tconst shouldReplace = await ctx.ui.confirm(');
+  const end = '\t\t\tif (!shouldReplace) {';
+  const stop = source.indexOf(end, start);
+  if (start < 0 || stop < start) throw new Error('Goal replacement confirmation layout changed');
+  const prompt = replacementQuestion.replace(/^(?:  )+/gm, indent => '\t'.repeat(indent.length / 2));
+  let patched = replaceOnce(source, source.slice(start, stop + end.length), prompt, 'Goal replacement confirmation');
+  patched = replaceOnce(patched, '\tblocksStaleGoalToolCalls,', '\tcaptureMenuOwnership,\n\tblocksStaleGoalToolCalls,', 'Goal dialog ownership');
+  return replaceOnce(patched, 'existingGoal ? "Goal replaced" : "Goal started"',
+    'automaticReplacement ? "Goal replaced automatically" : existingGoal ? "Goal replaced" : "Goal started"', 'Goal choice provenance');
 }
 
 function patchProgressActivationCommands(source) {
@@ -1839,7 +1906,7 @@ export function preparePiGoalSources(originals, workflowObservation = false) {
   // The reviewed 0.55 lifecycle exposes the typed custom-run boundary.
   const supportsHiddenGoalMessages = lifecycle.includes('new ContinuationGuard(runtime)') || lifecycle.includes('const continuationGoalId = continuation?.goalId;');
   const prepared = {
-    commands: patchProgressActivationCommands(patchPiGoalCommandsSource(originals.commands)),
+    commands: patchGoalReplacement(patchProgressActivationCommands(patchPiGoalCommandsSource(originals.commands))),
     goal: patchPiGoalEntrypointSource(originals.goal),
     lifecycle: clearProgressActivationAtTurnBoundary(supportsHiddenGoalMessages
       ? patchHiddenOwnedPromptLifecycle(patchHiddenReminderLifecycle(lifecycle)) : lifecycle),

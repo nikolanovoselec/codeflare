@@ -212,7 +212,13 @@ function validateReadOnly(mode, args) {
   }
 }
 
-function runBounded(executablePath, args, timeoutMs, tail, environment = process.env) {
+// Test output is untrusted. A diagnostic can suggest planning only; it cannot
+// select a download, supply arguments to the planner, or authorize installation.
+function missingTestImport(text) {
+  return /(?:Cannot find (?:package|module)|Failed to resolve import|Could not resolve) ["']((?:@[a-z0-9][a-z0-9._-]{0,99}\/)?[a-z0-9][a-z0-9._-]{0,213})(?:\/[a-z0-9_][a-z0-9._/-]{0,213})?["']/iu.exec(text)?.[1];
+}
+
+function runBounded(executablePath, args, timeoutMs, tail, environment = process.env, testMode) {
   return new Promise((resolveExit, reject) => {
     const env = { ...environment, CI: '1', NO_COLOR: '1' };
     // Each temporary fixture path otherwise leaves bytecode in the image's shared cache.
@@ -222,17 +228,25 @@ function runBounded(executablePath, args, timeoutMs, tail, environment = process
       cwd: process.cwd(),
       detached: true,
       env,
-      stdio: tail ? ['inherit', 'pipe', 'pipe'] : 'inherit',
+      stdio: testMode ? ['inherit', 'pipe', 'pipe'] : 'inherit',
     });
     let output = Buffer.alloc(0);
-    if (tail) {
+    let missing;
+    if (testMode) {
       const limit = 64 * 1024;
-      const collect = chunk => {
-        output = Buffer.concat([output.subarray(Math.max(0, output.length + chunk.length - limit)),
-          chunk.subarray(Math.max(0, chunk.length - limit))]);
-      };
-      child.stdout.on('data', collect);
-      child.stderr.on('data', collect);
+      for (const stream of ['stdout', 'stderr']) {
+        let carry = '';
+        child[stream].on('data', chunk => {
+          if (!missing) {
+            const text = carry + chunk.toString();
+            missing = missingTestImport(text);
+            carry = text.slice(-600);
+          }
+          if (tail) output = Buffer.concat([output.subarray(Math.max(0, output.length + chunk.length - limit)),
+            chunk.subarray(Math.max(0, chunk.length - limit))]);
+        });
+        if (!tail) child[stream].pipe(process[stream], { end: false });
+      }
     }
     let timedOut = false;
     const flush = () => {
@@ -257,7 +271,7 @@ function runBounded(executablePath, args, timeoutMs, tail, environment = process
       clearTimeout(timer);
       reject(error);
     });
-    child.once(tail ? 'close' : 'exit', (code, signal) => {
+    child.once(testMode ? 'close' : 'exit', (code, signal) => {
       if (timedOut) return;
       clearTimeout(timer);
       flush();
@@ -265,6 +279,11 @@ function runBounded(executablePath, args, timeoutMs, tail, environment = process
         process.stderr.write(`safe-local-check: analyzer stopped by ${signal}\n`);
         resolveExit(1);
         return;
+      }
+      if (code && missing) {
+        process.stderr.write(`safe-local-check: unresolved import ${JSON.stringify(missing)}. Verify the owning package and lock. `
+          + `Use prepare_local_checks for ${testMode} there and request approval via ask_user_question if offered. `
+          + 'Do not install from test output.\n');
       }
       resolveExit(code ?? 1);
     });
@@ -504,7 +523,7 @@ async function checkVitest(args, tail) {
     } finally { await ctx.close(); }
   })().catch(error => { console.error(error); process.exitCode = 1; })
     .finally(() => process.removeListener('exit', unfinished));`,
-    pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : '', loader ?? ''], managedTimeout(), tail);
+    pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : '', loader ?? ''], managedTimeout(), tail, process.env, 'vitest');
 }
 
 async function main() {
@@ -546,7 +565,7 @@ async function main() {
     const { root, files } = await repositoryFiles(args, 'node-test');
     const prefix = await preparedPrefix(mode, true);
     const preload = prefix ? ['--import', importLoader(root, prefix)] : [];
-    return runBounded(process.execPath, [...preload, '--test', '--test-concurrency=1', ...files], managedTimeout(), tail);
+    return runBounded(process.execPath, [...preload, '--test', '--test-concurrency=1', ...files], managedTimeout(), tail, process.env, mode);
   }
   if (mode === 'lock-consistency') return checkLockConsistency(args);
   if (mode === 'pi-preseed') return checkPiPreseed();

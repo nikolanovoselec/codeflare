@@ -695,6 +695,50 @@ describe('useTerminal hook', () => {
   });
 
   describe('xterm constructor contract', () => {
+    it('REQ-MOB-021 AC3: fits all complete columns in the normal and alternate buffers without sacrificing scrollback', async () => {
+      const { Terminal } = await vi.importActual<typeof import('@xterm/xterm')>('@xterm/xterm');
+      const { FitAddon } = await vi.importActual<typeof import('@xterm/addon-fit')>('@xterm/addon-fit');
+      const dispose = mountTerminalRoot(dispose => {
+        useTerminal(defaultProps, true).containerRef(containerEl);
+        return dispose;
+      });
+      // Drive the real emulator and fitter with the hook's options. Only pixel measurements
+      // are supplied by the test: jsdom has no font renderer or physical screen.
+      const terminal = new Terminal(vi.mocked(XTerm).mock.calls[0][0]);
+      const element = document.createElement('div');
+      element.style.padding = '0px';
+      containerEl.appendChild(element);
+      containerEl.style.height = '400px';
+      vi.mocked(window.getComputedStyle).mockRestore();
+      Object.defineProperties(terminal, {
+        element: { value: element },
+        dimensions: { value: { css: { cell: { width: 8, height: 20 } } } },
+      });
+      const fit = new FitAddon();
+      terminal.loadAddon(fit);
+      const write = (value: string) => new Promise<void>(resolve => terminal.write(value, resolve));
+      try {
+        containerEl.style.width = '392px';
+        fit.fit();
+        expect(terminal.cols).toBe(49);
+        await write('line\r\n'.repeat(40));
+        expect(terminal.buffer.normal.baseY).toBeGreaterThan(0);
+        await write('\x1b[?1049h');
+        expect(terminal.buffer.active.type).toBe('alternate');
+        containerEl.style.width = '1027px';
+        fit.fit();
+        expect(terminal.cols).toBe(128);
+        await write('\x1b[1;128H┃');
+        expect(terminal.buffer.active.getLine(0)?.getCell(127)?.getChars()).toBe('┃');
+        await write('\x1b[?1049l');
+        containerEl.style.width = '375px';
+        fit.fit();
+        expect(terminal.cols).toBe(46);
+        expect(terminal.buffer.active.type).toBe('normal');
+        expect(terminal.buffer.active.baseY).toBeGreaterThan(0);
+      } finally { terminal.dispose(); dispose(); }
+    });
+
     it('should disable xterm color-scheme reporting so no CSI ?997 report can reach the PTY', () => {
       // xterm >=6.1 answers CSI ?996n / DECSET 2031 with CSI ?997;x n by
       // default (vtExtensions.colorSchemeQuery defaults to true). Claude Code

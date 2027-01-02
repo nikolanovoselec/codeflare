@@ -2,6 +2,7 @@ import { preloadPiClient } from './preloadPiClient';
 import { type Component, createSignal, createMemo, createEffect, createTrackedEffect, createRoot, flush, mapArray, onSettled, onCleanup, For, Show, runWithOwner, untrack, type Signal } from 'solid-js';
 import Header from './Header';
 import GuidedTourHost from './tours/GuidedTourHost';
+import { OperatorTourContext } from './tours/OperatorTours';
 import { createGuidedTours } from '../lib/guided-tours/controller';
 import type { TourId } from '../lib/guided-tours/catalogue';
 import { githubStore } from '../stores/github';
@@ -1821,11 +1822,12 @@ const Layout: Component<LayoutProps> = (props) => {
     demo: props.onboardingActive === true && !props.enterpriseMode && !sessionStore.saasMode
       && (!showTerminal() || isPiWebSession(sessionStore.getActiveSession())),
     pi: piSurfaceAllowed(), github: githubStore.enabled,
-    vscode: sessionStore.preferences.sessionMode === 'advanced',
+    vscode: sessionStore.preferences.sessionMode === 'advanced', operators: sessionStore.operatorsAvailable,
   }));
   const tourSurface = createMemo<TourId | undefined>(() => {
     if (!tourRouteReady() || props.usageOpen || sessionStore.authExpired) return;
     if (isSettingsOpen()) return cloudflareReturn() ? undefined : 'settings';
+    if (tours.operatorOpen()) return 'operator-runs';
     if (storageAnchor()) return 'storage';
     if (viewState() === 'dashboard') return 'dashboard';
     const session = sessionStore.getActiveSession();
@@ -1886,6 +1888,7 @@ const Layout: Component<LayoutProps> = (props) => {
         </div>
       </Show>
 
+      <OperatorTourContext value={tours}>
       <SessionPresence value={presenceSource}>
       <div class={['layout-workspace', {
         'layout-workspace--framed': framedWorkspace(),
@@ -1977,7 +1980,7 @@ const Layout: Component<LayoutProps> = (props) => {
             piWebTerminalStatus={
               <PiWebSwitchControls progressInMenu={modeAvailable()} phase={piWebStatus()?.phase} surface={piWebStatus()?.surface} target={piWebSwitchingTarget() ?? piWebStatus()?.target}
                 switching={!!piWebSwitchingTarget()}
-                problem={piWebProblem() ?? (piWebStatus()?.resumedFromSavedBranch ? 'Chat was stopped. Code opened the last saved branch.' : undefined)}
+                problem={piWebProblem()}
                 onRetry={retryPiConversation()} />
             }
             piWebPanel={
@@ -2085,6 +2088,7 @@ const Layout: Component<LayoutProps> = (props) => {
         </div>
       </div>
       </SessionPresence>
+      </OperatorTourContext>
 
       {/* Settings Panel - slides in from right */}
       <SettingsPanel tours={tours} onFullScreenChange={setFullScreenSessions} onVibeEnterChange={setVibeEnterSends} isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} splashCursorPreference={splashCursorPreference} />

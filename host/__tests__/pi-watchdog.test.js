@@ -8,8 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { patchPiSubagentsNotifications } from '../../scripts/patch-pi-subagents-notifications.mjs';
 import { importPiExtension } from './fixtures/pi-extension-module.mjs';
 
-// Exercise the actual prepared lifecycle with only inference and tool timing simulated.
-async function lifecycle(t) {
+function preparedModule(t, path) {
   const pinned = fileURLToPath(new URL('../../preseed/agents/pi/node_modules', import.meta.url));
   const deps = existsSync(pinned) ? pinned : '/opt/codeflare/pi-agent/npm/node_modules';
   const root = mkdtempSync(join(tmpdir(), 'pi-watchdog-'));
@@ -21,7 +20,54 @@ async function lifecycle(t) {
   for (const [path, content] of Object.entries(capture.sources)) writeFileSync(join(agents, path), content);
   patchPiSubagentsNotifications(agents);
   const { createJiti } = createRequire(join(deps, '@earendil-works/pi-coding-agent/package.json'))('jiti');
-  const { Subagent } = await createJiti(import.meta.url, { fsCache: false }).import(join(agents, 'src/lifecycle/subagent.ts'));
+  return createJiti(import.meta.url, { fsCache: false }).import(join(agents, path));
+}
+
+test('REQ-AGENT-367: widget animation stays within one projection per visible unchanged session and follows context changes', async t => {
+  const { AgentWidget } = await preparedModule(t, 'src/ui/agent-widget.ts');
+  let leaf = 'first', percent = 41, budget = 1;
+  const session = {
+    sessionManager: { getSessionId: () => 'child', getLeafId: () => leaf },
+    model: { api: 'test', contextWindow: 10000 },
+    getContextUsage() {
+      if (--budget < 0) throw new Error('history read budget exhausted');
+      return { percent };
+    },
+  };
+  const running = { id: 'one', type: 'worker', isBackground: true, description: 'Visible job', startedAt: Date.now(),
+    status: 'running', toolUses: 1, activeTools: new Map(), responseText: '', lifetimeUsage: { input: 20, output: 10, cacheWrite: 0 },
+    subagentSession: { session }, getContextPercent: () => session.getContextUsage().percent };
+  const dormant = { ...running, id: 'two', description: 'Old job', status: 'completed', completedAt: Date.now(),
+    getContextPercent() { throw new Error('finished jobs must not read history'); },
+    get subagentSession() { throw new Error('finished jobs must not read history'); } };
+  const widget = new AgentWidget({ listAgents: () => [dormant, running] }, { resolveAgentConfig: name => ({ name }) });
+  t.after(() => widget.dispose());
+  let component;
+  widget.setUICtx({ setStatus() {}, setWidget(_, factory) {
+    component = factory?.({ terminal: { columns: 160, rows: 60 }, requestRender() {} }, { fg: (_, s) => s, bold: s => s });
+  } });
+  widget.update();
+  const frame = () => component.render().join('\n');
+  assert.match(frame(), /Old job/);
+  widget.onTurnStart();
+  assert.doesNotMatch(frame(), /Old job/);
+  for (let i = 0; i < 10; i++) assert.match(frame(), /Visible job.*41%/);
+  leaf = 'compaction'; percent = null; budget = 1;
+  assert.doesNotMatch(frame(), /41%/);
+  leaf = 'reply'; percent = 23; budget = 1;
+  assert.match(frame(), /23%/);
+  session.model.contextWindow *= 2; percent = 12; budget = 1;
+  assert.match(frame(), /12%/);
+  session.model = { ...session.model, api: 'pi-virtual' }; budget = 2;
+  percent = 19; assert.match(frame(), /19%/);
+  percent = 28; assert.match(frame(), /28%/);
+  running.subagentSession = undefined;
+  assert.doesNotMatch(frame(), /28%/);
+});
+
+// Exercise the actual prepared lifecycle with only inference and tool timing simulated.
+async function lifecycle(t) {
+  const { Subagent } = await preparedModule(t, 'src/lifecycle/subagent.ts');
   return async (type, isBackground = true, setup) => {
     const listeners = new Set();
     const started = Promise.withResolvers();

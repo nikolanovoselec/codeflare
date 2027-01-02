@@ -335,6 +335,43 @@ describe('REQ-OPERATOR-043: personal installation boundaries', () => {
     expect(f.unsafe).toEqual([]);
   }));
 
+  it('shared removal persists for one viewer before pagination and never mutates the installation', () => headFixture(async f => {
+    const { installation, state, a, b } = f;
+    const env = { ...f.environment, ENTERPRISE_MODE: 'active' as const };
+    const registry = new OperatorRegistry(state, env);
+    const command = { revision: installation.revision, expectedName: installation.name, controlsRevision: 1, confirmed: true as const };
+    const viewer = { human: a.human, platformAdmin: false };
+    const list = (owner: typeof a, db = registry) => db.listManagementInstallationPage({ ...owner.human, groups: [],
+      cursor: null, viewerKey: owner.ownerKey, platformAdmin: true });
+    const copy = await registry.createPersonalInstallation({ human: a.human, operatorId: f.operator.id,
+      releaseId: 'release', revision: 1, controlsRevision: 1, name: 'Private' });
+    if (!copy.ok) throw new Error('Missing personal copy');
+    expect(await registry.dismissSharedInstallation(copy.value.id, viewer, { ...command, expectedName: 'Private' }))
+      .toEqual({ ok: false, reason: 'not-found' });
+    for (const change of [{ expectedName: 'different' }, { revision: 2 }, { controlsRevision: 2 }]) {
+      expect(await registry.dismissSharedInstallation(installation.id, viewer, { ...command, ...change }))
+        .toEqual({ ok: false, reason: 'revision-conflict' });
+    }
+    for (const human of [{ ...a.human, expiresAt: 1 }, { ...a.human, email: 'outsider@example.test' }]) {
+      expect(await registry.dismissSharedInstallation(installation.id, { human, platformAdmin: false }, command))
+        .toEqual({ ok: false, reason: 'not-found' });
+    }
+    for (let i = 0; i < 5; i++) {
+      const id = `other-${i}`;
+      state.storage.sql.exec('INSERT INTO operator_installations VALUES(?,?,?,?,?)', id, installation.operatorId, id, 0,
+        JSON.stringify({ ...installation, id, name: id, enabled: false }));
+    }
+    expect((await list(a)).items[0].id).toBe(installation.id);
+    expect(await registry.dismissSharedInstallation(installation.id, viewer, command)).toMatchObject({ ok: true });
+    const reopened = new OperatorRegistry(state, f.environment);
+    const page = await list(a, reopened);
+    expect(page.items.map(row => row.id)).toEqual(['other-0', 'other-1', 'other-2', 'other-3', 'other-4']);
+    expect(page.cursor).toBeNull();
+    expect((await list(b, reopened)).items[0]).toEqual(installation);
+    expect(await reopened.getManagementInstallations(installation.operatorId)).toContainEqual(installation);
+    expect(await reopened.resolveManagementExecution(installation.id)).toMatchObject({ ok: true, value: { installation } });
+  }));
+
   it('excludes personal and malformed bindings before central page limits and catalog facts', () => fixture(async f => {
     const { registry, state } = f;
     await registry.setManagementGrants(f.operator.id, f.operator.managers, f.operator.invokers, f.base.authority);

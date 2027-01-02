@@ -38,7 +38,7 @@ function question(plan: Plan, path: string) {
   return { questions: [{ header: 'Local checks', multiSelect: false,
     question: `Prepare ${mode} in ${JSON.stringify(path)} (request ${randomBytes(6).toString('hex')})?`,
     options: [
-      { label: 'Yes', description: `${downloads} ${changes} Peak ${peakMiB} MiB; ${freeMiB} MiB free. Automatic Yes after 5 minutes.` },
+      { label: 'Yes', description: `${downloads} ${changes} Peak ${peakMiB} MiB; ${freeMiB} MiB free.` },
       { label: 'No', description: 'Skip setup and leave files unchanged.' },
     ],
   }] };
@@ -86,7 +86,14 @@ export function registerSafeCheckApproval(pi: ExtensionAPI, provider: Provider) 
       const plan = await provider.planChecks(directory, args.mode);
       signal?.throwIfAborted();
       if (plan.directory !== directory || plan.mode !== args.mode) throw Error('Unexpected local check target.');
-      if (plan.ready) return result(`${args.mode} is ready. No setup needed.`);
+      if (plan.ready) {
+        if (args.mode === 'vitest' || args.mode === 'node-test') {
+          return result(`No missing supported ${args.mode} packages detected. Run the bounded check to verify collection. `
+            + 'If an import already failed, check the owning package, lock, configuration and image support. '
+            + 'Do not repeat unchanged setup or use an unapproved installer; report unresolved imports for CI.');
+        }
+        return result(`${args.mode} is ready. No setup needed.`);
+      }
       if (!interactive(ctx)) throw Error('Setup requires an interactive foreground session.');
       // Free space fluctuates; the provider checks available capacity again at preparation.
       if (offer?.origin && offer.session === session && isDeepStrictEqual(offer.args, args)
