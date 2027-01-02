@@ -652,6 +652,27 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
     expect(writes).toEqual([{ path: `${path}/rename`, body: { revision: 4, expectedName: 'Primary', installationName: label } }]);
   });
 
+  it('REQ-OPERATOR-233: keeps the selected package and name for review when Cloudflare challenges an import', async () => {
+    await personal('private', () => new Response('<html>Private challenge page</html>', {
+      status: 403, headers: { 'content-type': 'text/html', 'cf-mitigated': 'challenge' },
+    }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Import build or ZIP' }));
+    const files = ['manifest', 'bundle', 'provenance'].map(part => new File(['{}'], `operator-${part}.json`));
+    await fireEvent.change(screen.getByLabelText('Operator package'), { target: { files } });
+    await fireEvent.input(screen.getByRole('textbox', { name: /copy name/i }), { target: { value: label } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Install private copy' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/Cloudflare.*administrator/i);
+    expect(alert).not.toHaveTextContent(/sign in|private challenge page/i);
+    expect(screen.getByRole('textbox', { name: /copy name/i })).toHaveValue(label);
+    const selected = screen.getByLabelText<HTMLInputElement>('Operator package').files;
+    expect(Array.from(selected ?? [], file => file.name)).toEqual(files.map(file => file.name));
+    expect(screen.getByRole('button', { name: 'Install private copy' })).toBeEnabled();
+    expect(writes.map(write => write.path)).toEqual([`${base}/packages`]);
+  });
+
   it.each(['github', 'zip'])('REQ-OPERATOR-233: names a private %s import in the installation request without a follow-up mutation', async source => {
     const repositoryUrl = 'https://github.com/acme/brief';
     const file = new File(['fixture'], 'release.zip', { type: 'application/zip' });

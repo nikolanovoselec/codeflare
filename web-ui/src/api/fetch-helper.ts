@@ -84,6 +84,13 @@ export async function baseFetch<T>(
     throw expiredSessionError('Authentication redirect detected. Your session may have expired.');
   }
 
+  // A Cloudflare Challenge Page is not an Access login. Keep pending forms in place.
+  if (response.status === 403 && response.headers?.get('cf-mitigated') === 'challenge') {
+    const error = new ApiError('Cloudflare blocked the request with a security check.', 403, response.statusText);
+    error.code = 'CLOUDFLARE_CHALLENGE';
+    throw error;
+  }
+
   if (!response.ok) {
     const body = await response.text().catch(() => undefined);
     let errorMessage = body || `HTTP ${response.status}`;

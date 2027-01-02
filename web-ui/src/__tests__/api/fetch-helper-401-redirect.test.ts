@@ -118,6 +118,22 @@ describe('REQ-AUTH-022 AC1: 401 on an authed page redirects + throws (never hang
     expect(outcome).toBe('rejected');
   });
 
+  it('REQ-AUTH-022 AC5: a Cloudflare challenge keeps the protected page and rejects without the challenge body', async () => {
+    stubLocation('/app/sessions');
+    const response = accessHtml(403);
+    response.headers.set('cf-mitigated', 'challenge');
+    mockFetch.mockResolvedValueOnce(response);
+
+    const outcome = await baseFetch('/api/operator-activities/packages', { method: 'POST' }).catch((reason: unknown) => reason);
+    expect(outcome).toBeInstanceOf(ApiError);
+    const error = outcome as ApiError;
+    expect(error.status).toBe(403);
+    expect(error.authRedirect).toBeUndefined();
+    expect(error.body).toBeUndefined();
+    expect(error.message).not.toContain('Access login');
+    expect(window.location.pathname).toBe('/app/sessions');
+  });
+
   it.each([
     { label: 'explicit 401', response: json401 },
     { label: 'basic redirect', response: () => accessRedirect('basic', 302) },

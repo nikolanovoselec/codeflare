@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2027-01-02
 
+- [REQ-AUTH-022](authentication.md#req-auth-022-session-expiry-on-resume-produces-a-clean-sign-in-redirect-never-a-blank-page), [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction): Distinguish a Cloudflare security challenge from an expired login so a challenged import keeps its files and copy name without replaying the upload.
+
 - [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface), [224](operators.md#req-operator-224-installation-permission-choices-and-explanation), REQ-OPERATOR-068/223: Align the four Administration sections, searchable identity selections and labeled switches. Show missing prerequisites for independent private and curated limits before saving.
 - [REQ-OPERATOR-013](operators.md#req-operator-013-enterprise-operator-administration-authorization), REQ-OPERATOR-044/233: Replace administrator compiler entry with a managed local-build opt-in. Preserve earlier approvals on unrelated edits and warn before revocation blocks existing copies.
 

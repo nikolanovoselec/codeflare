@@ -307,6 +307,8 @@ Saving other settings preserves an existing compiler approval. Turning the switc
 
 In Enterprise or onboarding, open **My Operators → Import → Import build or ZIP**. Select the three output files together or one ZIP. Review the requested actions and the local-build label. Your copy starts disabled with empty settings. Configure it, enable it explicitly and use **Run once** to test. Importing never runs the application, starts a schedule or publishes it. A duplicate application ID for the same owner is rejected rather than replacing an installed copy.
 
+If Cloudflare challenges the request, the import form keeps your selected files and copy name. Ask the administrator to check Security Events for the upload time and `POST /api/operator-activities/packages`. Check **My Operators** before trying again. Codeflare does not retry automatically. <!-- @impl: web-ui/src/lib/operator-presentation.ts::failure -->
+
 - Use the standard Dispatcher v3 compiler with `provenance: { origin: 'local', sourceCommit, compilerCommit }`. The managed packager supplies `compilerCommit`; administrators do not enter a commit.
 - For a local build from Git, `sourceCommit` must match the application’s full commit ID.
 - Without Git, `sourceCommit` is the first 40 hex digits of SHA-256 over the UTF-8 JSON pair `[TypeScript entry, descriptor text]`. This identifies the local content, not a Git commit.

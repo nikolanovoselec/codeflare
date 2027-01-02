@@ -3,6 +3,9 @@ import { ApiError, apiErrorMessage } from '../api/fetch-helper';
 export const capabilityTitle: Record<string, string> = { session: 'Session access', pi: 'Coding agent', storage: 'Scoped storage', inference: 'Inference', fetch: 'Mediated requests' };
 export const denied = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status);
 export function failure(error: unknown, mutation = false): string {
+  if (error instanceof ApiError && error.code === 'CLOUDFLARE_CHALLENGE') {
+    return 'Cloudflare blocked this request. Ask your administrator to review the security event before trying again.';
+  }
   if (denied(error)) return 'Access denied. Sign in with an authorized account or ask your administrator for access.';
   if (mutation && error instanceof ApiError) {
     switch (error.code) {

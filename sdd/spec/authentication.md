@@ -869,7 +869,8 @@ None.
 **Constraints:**
 
 - Redirect uses `location.replace`, not `href`, and leaves no dead page in history.
-- API responses declared `text/html` or beginning with an HTML document root are treated as login responses, except HTTP 5xx server errors: HTML server errors retain their original status and surface a safe non-HTML error without an auth-redirect flag or navigation. <!-- @impl: web-ui/src/api/fetch-helper.ts::baseFetch --> <!-- @test: web-ui/src/__tests__/api/fetch-helper-401-redirect.test.ts (REQ-AUTH-022 AC5 / REQ-AUTH-014 AC1: server failures on %s) -->
+- API responses declared `text/html` or beginning with an HTML document root are treated as login responses, except HTTP 5xx server errors and Cloudflare challenges. A 403 marked `cf-mitigated: challenge` is not a sign-in page: reject with the original status without exposing the challenge body, navigating or replaying the request. <!-- @impl: web-ui/src/api/fetch-helper.ts::baseFetch --> <!-- @test: web-ui/src/__tests__/api/fetch-helper-401-redirect.test.ts (a Cloudflare challenge keeps the protected page and rejects without the challenge body) -->
+- HTML server errors retain their original status and surface a safe non-HTML error without an auth-redirect flag or navigation. <!-- @impl: web-ui/src/api/fetch-helper.ts::baseFetch --> <!-- @test: web-ui/src/__tests__/api/fetch-helper-401-redirect.test.ts (REQ-AUTH-022 AC5 / REQ-AUTH-014 AC1: server failures on %s) -->
 - Behavior is deployment-mode agnostic (CF Access, SaaS, onboarding); resume revalidation runs only inside the authenticated app shell.
 - Resume checks are deduplicated and event listeners are removed with the app lifecycle.
 - The redirecting/fallback states are asserted by structure (testids/branch), not by UI copy (mandate #2).
