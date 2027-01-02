@@ -604,7 +604,7 @@ app.get('/installations/:installationId/preview', async c => {
     if (!targets.length) throw new AppError('CONFLICT', 409, 'Review the saved repository settings');
     return c.json({ ...preview, revision: installation.revision, ...(targets.length === 1 && { configuredRepository: targets[0] }) });
   }
-  return c.json({ ...preview, ...(personal && { revision: installation.revision }) });
+  return c.json({ ...preview, revision: installation.revision });
 });
 app.post('/', async c => {
   const body = await parseJsonBody(c, preparationBody);

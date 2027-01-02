@@ -337,7 +337,7 @@ async function runProject(root, file, edits = []) {
   unchanged();
 }
 
-for (const bare of [false, true]) it(`runs one Workers Vitest file using the root lock or a bare Wrangler project (bare=${bare})`, imageOnly, async t => {
+for (const bare of [false, true]) it(`REQ-AGENT-370: runs one Workers Vitest file using the root lock or a bare Wrangler project (bare=${bare})`, imageOnly, async t => {
   const root = bare ? repository(t) : project(t, '/codeflare');
   if (!bare) {
     // Use the committed application graph and test config, never the CI checkout's
@@ -390,7 +390,7 @@ MESSAGE = "from wrangler"
   await runProject(root, selected, bare ? ['package-lock.json', 'package.json', 'vitest.config.mjs'] : []);
 });
 
-it('runs one Solid TSX Vitest file in jsdom using the web-ui lock and restores missing configuration offline', imageOnly, async t => {
+it('REQ-AGENT-370: runs one Solid TSX Vitest file in jsdom using the web-ui lock and restores missing configuration offline', imageOnly, async t => {
   const root = project(t, '/codeflare/web-ui');
   const tests = 'src/__tests__';
   mkdirSync(join(root, tests), { recursive: true });

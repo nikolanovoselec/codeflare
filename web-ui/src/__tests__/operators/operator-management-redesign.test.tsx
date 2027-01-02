@@ -172,7 +172,7 @@ describe('REQ-OPERATOR-049: operator task hierarchy', () => {
     let preparations = 0;
     serve = (url, init) => {
       if (url.pathname === '/api/operator-activities' && init?.method === 'POST') preparations++;
-      if (url.pathname.endsWith('/preview')) return json({ name: 'Renovate Dispatcher', version: 'v0.1.2', application, inputSchema, guidedAssessment: false, guidedMode: null, requiresSourceHost: false });
+      if (url.pathname.endsWith('/preview')) return json({ name: 'Renovate Dispatcher', version: 'v0.1.2', application, inputSchema, revision: installed.revision, guidedAssessment: false, guidedMode: null, requiresSourceHost: false });
       if (url.pathname.endsWith('/operator-1')) return json({ operator: dispatcher, releases: [{ ...release, application, name: 'Renovate Dispatcher' }], installations: [installed], grants: { managers: grant, invokers: { users: [], groups: [] } } });
       return json({ items: [dispatcher], cursor: null });
     };
@@ -197,7 +197,7 @@ describe('REQ-OPERATOR-049: operator task hierarchy', () => {
       repositoryUrl: 'https://github.com/nikolanovoselec/codeflare-operator-dispatcher', repositoryId: 1380652724 };
     serve = url => url.pathname.endsWith('/operator-1')
       ? json({ operator: dispatcher, releases: [{ ...release, application, name: 'Renovate Dispatcher' }], installations: [installed], grants: { managers: grant, invokers: { users: [], groups: [] } } })
-      : url.pathname.endsWith('/preview') ? json({ name: 'Renovate Dispatcher', version: 'v0.1.2', application, inputSchema, guidedAssessment: false, guidedMode: null, requiresSourceHost: false })
+      : url.pathname.endsWith('/preview') ? json({ name: 'Renovate Dispatcher', version: 'v0.1.2', application, inputSchema, revision: installed.revision, guidedAssessment: false, guidedMode: null, requiresSourceHost: false })
       : json({ items: [dispatcher], cursor: null });
     render(() => <OperatorManagement />);
     fireEvent.click(await screen.findByRole('button', { name: 'Manage Renovate Dispatcher' }));

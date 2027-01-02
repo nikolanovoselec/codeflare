@@ -172,13 +172,13 @@ export async function personalProposal(command: unknown, review: ReviewOperator,
   };
   if (input.action === 'inspect') {
     const preview = item.enabled && item.canInvoke ? await api.getInstallationActivityPreview(item.id) : undefined;
-    if (preview) check(preview.revision === item.revision || item.origin === 'shared' && preview.revision === undefined);
+    if (preview) check(preview.revision === item.revision);
     return { ...copySummary(item), application: item.application, invocation: preview?.inputSchema, configuredRepository: preview?.configuredRepository };
   }
   if (input.action === 'run') {
     check(item.enabled && item.approved && item.canInvoke && !item.restriction);
     const preview = await api.getInstallationActivityPreview(item.id);
-    check(preview.revision === item.revision || item.origin === 'shared' && preview.revision === undefined);
+    check(preview.revision === item.revision);
     check(!preview.application?.githubWriteRepositoriesPath || preview.configuredRepository);
     if (preview.configuredRepository) facts.push(`Work repository: ${preview.configuredRepository}`);
     facts.push(preview.description ?? preview.name, `Input: ${JSON.stringify(input.invocation)}`, 'One real run. External actions may include writes. Scheduling is unchanged.');

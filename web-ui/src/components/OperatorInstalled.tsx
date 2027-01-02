@@ -176,7 +176,7 @@ const PersonalSettings: Component<SettingsProps & { configure?: boolean; error?:
   };
   const mutate = async (action: 'save' | 'enable' | 'disable' | 'rename' | 'remove') => {
     if (writing || props.blocked || props.error || confirming() !== (action === 'remove')
-      || action === 'save' && !current() || action === 'rename' && !canRename()) return;
+      || action === 'save' && (!current() || changedName()) || action === 'rename' && !canRename()) return;
     const item = props.item;
     writing = true;
     props.onPending(true);
@@ -250,7 +250,8 @@ const PersonalSettings: Component<SettingsProps & { configure?: boolean; error?:
                   <OperatorApplicationFields schema={props.item.application!.configurationSchema!} value={configuration()}
                     schedule={props.item.application?.schedule} onChange={setConfiguration} />
                   <small class="operator-catalog-note">Saving disables this copy. It won’t start a run or schedule.</small>
-                  <button type="submit" class="operator-primary-action">Save settings</button>
+                  <Show when={changedName()}><small class="operator-catalog-note" role="status">Save or revert the copy name before saving settings.</small></Show>
+                  <button type="submit" class="operator-primary-action" disabled={changedName()}>Save settings</button>
                 </fieldset>
               </form>
             </Show>
@@ -302,9 +303,7 @@ const ManualRun: Component<Props & { item: InstalledOperator; back: () => void }
   const [preparedId, setPreparedId] = createSignal<string>();
   const [observed, setObserved] = createSignal<string>();
   const review = createMemo(() => invocationReview(preview()));
-  const valid = () => !!review()
-    && (preview()?.revision === props.item.revision || preview()?.revision === undefined
-      && props.item.origin !== 'private' && props.item.origin !== 'catalog');
+  const valid = () => !!review() && preview()?.revision === props.item.revision;
   const inspect = async () => {
     const id = preparedId();
     if (!id || pending()) return;
@@ -325,7 +324,7 @@ const ManualRun: Component<Props & { item: InstalledOperator; back: () => void }
     if (attempted() || pending() || !valid() || !inputForm?.reportValidity()) return;
     setAttempted(true); setPending(true); props.locked(true); setMessage('');
     try {
-      const prepared = await prepareInstallationActivity(props.item.id, invocation(), preview()?.revision);
+      const prepared = await prepareInstallationActivity(props.item.id, invocation(), props.item.revision);
       setPreparedId(prepared.activityId);
       try {
         await startInstallationActivity(prepared.activityId, prepared.startCapability);

@@ -39,7 +39,7 @@ const availability = () => within(screen.getByRole('region', { name: 'Catalog av
 const displayName = /catalog display name/i;
 const saveName = /save (?:catalog )?(?:display )?name/i;
 
-describe('REQ-OPERATOR-008/049/067/234/237: administrator Catalog', () => {
+describe('REQ-OPERATOR-242: administrator Catalog', () => {
   it('finds an approved submission in the paged catalog and inspects its release without offering shared management', async () => {
     serve = url => {
       if (url.pathname === `${base}/${submitted.id}`) return json(submittedDetail);

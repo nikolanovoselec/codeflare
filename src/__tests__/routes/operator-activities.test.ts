@@ -149,12 +149,12 @@ describe('REQ-OPERATOR-027: authenticated owned activity browser surfaces', () =
     const selected = { operator: { id: 'operator-1', profile: 'dispatcher', repositoryUrl,
       invokers: { users: [claims.email], groups: [] } },
       release: { tagName: 'v0.1.47' }, manifestJson: JSON.stringify(manifest({ inputSchema, application: metadata })),
-      installation: { id: 'installation-1', configurationJson: JSON.stringify({ private: 'DO_NOT_PROJECT' }) } };
+      installation: { id: 'installation-1', revision: 5, configurationJson: JSON.stringify({ private: 'DO_NOT_PROJECT' }) } };
     f.registry.resolveManagementExecution.mockResolvedValue({ ok: true, value: selected });
     const response = await f.request('/installations/installation-1/preview?repository=foreign/repo&guidedMode=repository');
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ name: 'Test application', description: 'Package-owned workflow',
-      version: 'v0.1.47', guidedAssessment: false, guidedMode: null, inputSchema, application: metadata ?? null });
+      version: 'v0.1.47', revision: 5, guidedAssessment: false, guidedMode: null, inputSchema, application: metadata ?? null });
     f.registry.resolveManagementExecution.mockResolvedValue({ ok: false, reason: 'disabled' });
     expect((await f.request('/installations/installation-1/preview')).status).toBe(404);
     f.registry.resolveManagementExecution.mockResolvedValue({ ok: true, value: { ...selected,
@@ -172,7 +172,7 @@ describe('REQ-OPERATOR-027: authenticated owned activity browser surfaces', () =
     f.registry.resolveManagementExecution.mockResolvedValue({ ok: true, value: {
       operator: { id: 'operator-1', profile: 'dispatcher', repositoryUrl: 'https://github.com/nikolanovoselec/codeflare-operator-dispatcher',
         invokers: { users: [claims.email], groups: [] }, policy: { capabilities: policy.operatorInference ? ['fetch', 'inference'] : ['fetch'] } },
-      installation: { id: 'installation-1', releaseId: 'release-1', configurationJson: '{}',
+      installation: { id: 'installation-1', revision: 5, releaseId: 'release-1', configurationJson: '{}',
         policy: { capabilities: policy.installationInference ? ['fetch', 'inference'] : ['fetch'], resourceProfileId: null } },
       release: { tagName: 'v0.1.2' }, manifestJson: JSON.stringify(manifest({ name: 'Renovate Dispatcher', inputSchema: {
         type: 'object', additionalProperties: false, required: ['repository', 'pullRequest'],
@@ -183,7 +183,7 @@ describe('REQ-OPERATOR-027: authenticated owned activity browser surfaces', () =
     // Public preview contract: inference eligibility does not require a Host picker,
     // and URL-supplied source hints never choose the execution principal.
     const preview = await response.json();
-    expect(preview).toMatchObject({ name: 'Renovate Dispatcher', version: 'v0.1.2',
+    expect(preview).toMatchObject({ name: 'Renovate Dispatcher', version: 'v0.1.2', revision: 5,
       guidedAssessment: false, guidedMode: null, application: null });
     expect(preview).not.toHaveProperty('requiresSourceHost');
   });

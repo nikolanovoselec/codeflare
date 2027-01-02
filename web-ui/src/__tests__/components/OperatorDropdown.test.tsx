@@ -225,7 +225,7 @@ beforeEach(() => {
   server.detail = { ...row('run-1'), sdkCleanupReleased: true, checkpoint: null,
     result: { repository: 'acme/updates', results: [{ pullRequest: 42, decision: 'DO_NOT_MERGE', outcome: 'NOT_MERGED',
       comment: 'Compatibility evidence is unavailable.\n\n' + 'Readable assessment. '.repeat(90) }] } };
-  server.preview = { name: 'Renovate Dispatcher', version: 'v0.1.27', guidedAssessment: true,
+  server.preview = { name: 'Renovate Dispatcher', version: 'v0.1.27', revision: 7, guidedAssessment: true,
     application, inputSchema: { type: 'object', properties: { note: { type: 'string', title: 'Run note', default: 'Draft retained' } } },
     description: 'Synthetic package effect disclosure.', guidedMode: null, requiresSourceHost: false };
   server.configuration = { renovate: { repository: 'acme/updates', automaticRuns: false, repetitionIntervalSeconds: 3600 }, retained: 'unchanged' };
@@ -1167,6 +1167,15 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(server.mutations).toEqual([]);
   });
 
+  it('REQ-OPERATOR-099: a shared preview without a revision cannot authorize a manual run', async () => {
+    server.installations = [installation({ origin: 'shared' })];
+    delete server.preview.revision;
+    await review();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/installation changed/i);
+    expect(screen.queryByRole('button', { name: 'Start one run' })).toBeNull();
+    expect(server.prepared).toEqual({});
+  });
+
   it('REQ-OPERATOR-058: stale shared repository reviews cannot prepare a run', async () => {
     server.installations = [installation({ origin: 'shared' })];
     Object.assign(server.preview, { revision: 8, configuredRepository: 'acme/updated' });
@@ -1187,7 +1196,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
 
   it('AC8: renders repository and numeric inputs only when the package declares them and sends them unchanged', async () => {
     server.installations = [installation({ guidedMode: null, automaticRuns: null })];
-    server.preview = { name: 'Synthetic Application', version: 'v2', application, configuredRepository: 'acme/current',
+    server.preview = { name: 'Synthetic Application', version: 'v2', revision: 7, application, configuredRepository: 'acme/current',
       description: 'Package-defined invocation.', guidedAssessment: false, guidedMode: null, requiresSourceHost: false,
       inputSchema: { type: 'object', required: ['repository', 'pullRequest'], properties: {
         repository: { type: 'string', title: 'Repository' },

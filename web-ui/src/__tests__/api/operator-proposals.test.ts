@@ -31,7 +31,7 @@ const routes = (respond: (path: string, data?: Record<string, unknown>) => unkno
 };
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-describe('REQ-OPERATOR-238: existing Operators', () => {
+describe('REQ-OPERATOR-245: existing Operators', () => {
   it.each([prompt, 'Install Operator ABC from the Catalog', 'Please add these Operators from GitHub to the Catalog',
     'Add https://github.com/acme/alerts to the Operator catalog', 'Deactivate my Weekly Operator', 'List my Operators',
     'Rename the Dispatcher to Weekly', 'Stop automatic runs for my operator', 'Show diagnostics for operator run abc'])('matches %s as a proposal only in both writers', text => {
@@ -55,7 +55,7 @@ describe('REQ-OPERATOR-238: existing Operators', () => {
   });
 });
 
-describe('REQ-OPERATOR-238: personal actions', () => {
+describe('REQ-OPERATOR-245: personal actions', () => {
   it('requires an exact release and reports the verified disabled Catalog copy, never a run or schedule', async () => {
     const effects: unknown[] = [];
     const saved = { ...copy, id: 'new', revision: 1, enabled: false, origin: 'catalog', operatorId: release.operatorId };
@@ -138,6 +138,37 @@ describe('REQ-OPERATOR-238: personal actions', () => {
     expect(result).toEqual({ activityId: 'one', unconfirmed: true });
     expect(effects).toEqual(['', '/one/start']);
   });
+  it.each([undefined, 6])('rejects a shared run before approval when the preview revision is %s', async revision => {
+    const shared = { ...copy, origin: 'shared', repository: null };
+    const effects: string[] = [];
+    routes((path, body) => {
+      if (path === '/installations') return { items: [shared], cursor: null };
+      if (path.endsWith('/preview')) return { name: shared.name, version: shared.version, revision, guidedAssessment: false, guidedMode: null };
+      if (body) effects.push(path);
+    });
+    const review = async () => { effects.push('approval'); return {}; };
+    await expect(act({ ...target, action: 'run', invocation: {} }, review)).rejects.toThrow();
+    expect(effects).toEqual([]);
+  });
+  it('binds a shared run without a repository selector to the revision approved before a concurrent change', async () => {
+    const shared = { ...copy, origin: 'shared', repository: null };
+    const effects: unknown[] = [];
+    routes((path, body) => {
+      if (path === '/installations') return { items: [shared], cursor: null };
+      if (path.endsWith('/preview')) return { name: shared.name, version: shared.version, revision: shared.revision,
+        guidedAssessment: false, guidedMode: null, application: shared.application };
+      effects.push([path, body]);
+      if (path === '') {
+        if (body?.revision !== undefined && body.revision !== shared.revision) throw Error('Review current installation');
+        return { activityId: 'one', startCapability: 'x'.repeat(43), startExpiresAt: Date.now() + 30000 };
+      }
+    });
+    await expect(act({ ...target, action: 'run', invocation: {} }, async () => {
+      shared.revision++;
+      return {};
+    })).rejects.toThrow();
+    expect(effects).toEqual([['', { installationId: shared.id, invocation: {}, revision: target.revision }]]);
+  });
   it('blocks unowned, shared, revoked, injected, stale, and unconfirmed schedule actions', async () => {
     const effects: string[] = [];
     const abort = new AbortController();
@@ -151,7 +182,7 @@ describe('REQ-OPERATOR-238: personal actions', () => {
   });
 });
 
-describe('REQ-OPERATOR-238: browser review', () => {
+describe('REQ-OPERATOR-245: browser review', () => {
   it('shows both Catalog audiences without preselecting one and never accepts a synthetic confirmation', async () => {
     // jsdom provides the element but not its native top-layer methods.
     const create = document.createElement.bind(document);

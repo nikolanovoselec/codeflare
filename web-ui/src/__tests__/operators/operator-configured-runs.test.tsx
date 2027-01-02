@@ -134,7 +134,7 @@ beforeEach(() => {
     })), cursor: null });
     if (path.endsWith('/preview')) return json({ name: 'Synthetic Application', version: 'v0.1.3',
       application, inputSchema: { type: 'object', properties: {} }, description: 'Runs with the saved application configuration.',
-      guidedAssessment: false, guidedMode: null, requiresSourceHost: false, ...manualPreview });
+      revision: state.installations[0].revision, guidedAssessment: false, guidedMode: null, requiresSourceHost: false, ...manualPreview });
     if (path === '/api/operator-activities') return json({ items: [], nextCursor: null, workingCount: 0, unreadCount: 0, latestSequence: 0 });
     return json({ error: 'Not found' }, 404);
   }));
@@ -316,7 +316,7 @@ describe('application-owned run settings', () => {
     expect(reads).not.toContain('/api/sessions');
   });
 
-  it('REQ-OPERATOR-058/099: Administration uses the invocation preview for the saved target, not a blank optional duplicate or URL override', async () => {
+  it('REQ-OPERATOR-244: Administration uses the invocation preview for the saved target, not a blank optional duplicate or URL override', async () => {
     setRunSettings('acme/previous', false, 900);
     manualPreview = { configuredRepository: 'acme/reviewed', inputSchema: { type: 'object', required: [], properties: {
       repository: { type: 'string', maxLength: 201 }, note: { type: 'string', title: 'Run note' },
@@ -601,7 +601,7 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
     expect(writes).toEqual([{ path: `${path}/remove`, body: remove }]);
   });
 
-  it('REQ-OPERATOR-233: renaming in Configure is independent of unsaved settings and schedule consent', async () => {
+  it('REQ-OPERATOR-243: renaming in Configure is independent of unsaved settings and schedule consent', async () => {
     const { card, copy } = await personal('private', () => {
       copy.installationName = label;
       return json({ id: 'copy', revision: 4, installationName: label });
@@ -613,11 +613,19 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
     await fireEvent.input(field, { target: { value: '   ' } });
     expect(card.getByRole('button', { name: 'Save name' })).toBeDisabled();
     await fireEvent.input(field, { target: { value: ` ${label} ` } });
+    const saveSettings = card.getByRole('button', { name: 'Save settings' });
+    expect(saveSettings).toBeDisabled();
+    expect(card.getByText(/save or revert the copy name/i)).toBeVisible();
+    await fireEvent.submit(saveSettings.closest('form')!);
+    expect(writes).toEqual([]);
+    expect(field).toHaveValue(` ${label} `);
     await fireEvent.click(card.getByRole('button', { name: 'Save name' }));
     const renamed = within(await screen.findByRole('article', { name: label }));
     expect(renamed.getByRole('button', { name: 'Run once' })).toBeEnabled();
     expect(renamed.getByRole('button', { name: 'Stop schedule' })).toBeEnabled();
     expect(renamed.getByDisplayValue('acme/unsaved')).toBeVisible();
+    expect(renamed.getByRole('button', { name: 'Save settings' })).toBeEnabled();
+    expect(renamed.queryByText(/save or revert the copy name/i)).toBeNull();
     await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'nightly' } });
     expect(screen.queryByRole('article', { name: 'Secondary' })).toBeNull();
     manualPreview = { revision: 4, configuredRepository: 'acme/current' };

@@ -26,7 +26,7 @@ beforeEach(() => {
   serve = () => json({ items: [summary] });
   sessionRead = () => json({ sessions: [] });
   preview = { name: 'Synthetic Application', version: 'v0.1.2', description: 'Synthetic package invocation.',
-    application: { controlVersion: 1 }, inputSchema, guidedAssessment: false, guidedMode: null };
+    application: { controlVersion: 1 }, inputSchema, revision: 3, guidedAssessment: false, guidedMode: null };
   previewWire = () => preview;
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
     const target = new URL(url, window.location.origin);
@@ -95,7 +95,7 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
     expect(admissions).toEqual([]);
     fireEvent.click(start);
     expect(await screen.findByText(/Activity start accepted/)).toBeInTheDocument();
-    expect(admissions).toEqual([{ installationId: 'installation-1', invocation: {} }]);
+    expect(admissions).toEqual([{ installationId: 'installation-1', revision: 3, invocation: {} }]);
   });
 
   it.each([undefined, ''])('does not infer required input from legacy configuredRepository=%j', async configuredRepository => {
@@ -116,7 +116,7 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
     expect(screen.queryByRole('textbox', { name: 'Repository' })).not.toBeInTheDocument();
     fireEvent.click(start);
     expect(await screen.findByRole('alert')).toHaveTextContent(/invalid invocation/i);
-    expect(mutations).toEqual([{ installationId: 'installation-1', invocation: {} }]);
+    expect(mutations).toEqual([{ installationId: 'installation-1', revision: 3, invocation: {} }]);
   });
 
   it('uses package-declared required fields and numeric minimum before preparing input', async () => {
@@ -179,10 +179,16 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
   });
   it('REQ-OPERATOR-058: AC7 requires a compatible application release for an unsupported installed package', async () => {
     window.history.replaceState({}, '', '/operators?invoke=installation-1');
-    preview = { name: 'Another Dispatcher', version: 'v2', guidedAssessment: false, guidedMode: null };
+    preview = { name: 'Another Dispatcher', version: 'v2', revision: 3, guidedAssessment: false, guidedMode: null };
     render(() => <OperatorManagement />);
     expect(await screen.findByText(/does not expose the application control contract.*compatible release.*Another Dispatcher/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start run' })).not.toBeInTheDocument();
+  });
+  it('REQ-OPERATOR-099: a shared installation needs a versioned preview before Administration can start a run', async () => {
+    previewWire = () => ({ ...preview, revision: undefined });
+    render(() => <OperatorManagementActivity installationId="installation-1" onBackToCatalog={() => {}} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/installation is unavailable/i);
+    expect(screen.queryByRole('button', { name: 'Start run' })).toBeNull();
   });
   it('requires an upgrade for an unsupported application control version without preparing work', async () => {
     window.history.replaceState({}, '', '/operators?invoke=installation-1');
@@ -229,7 +235,7 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
     fireEvent.input(screen.getByRole('textbox', { name: 'Repository' }), { target: { value: 'nikolanovoselec/komodo' } });
     fireEvent.input(screen.getByRole('spinbutton', { name: 'Pull request number' }), { target: { value: '1253' } });
     fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
-    await waitFor(() => expect(admitted).toEqual({ installationId: 'installation-1', invocation: { repository: 'nikolanovoselec/komodo', pullRequest: 1253 } }));
+    await waitFor(() => expect(admitted).toEqual({ installationId: 'installation-1', revision: 3, invocation: { repository: 'nikolanovoselec/komodo', pullRequest: 1253 } }));
     expect(await screen.findByText(/Activity start accepted/)).toBeInTheDocument();
     expect(screen.queryByText('s'.repeat(43))).not.toBeInTheDocument();
   });
@@ -256,7 +262,7 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/state could not be confirmed/i);
     expect(writes).toEqual([
-      { path: '/api/operator-activities', body: { installationId: 'installation-1', invocation: { repository: 'nikolanovoselec/komodo', pullRequest: 1253 } } },
+      { path: '/api/operator-activities', body: { installationId: 'installation-1', revision: 3, invocation: { repository: 'nikolanovoselec/komodo', pullRequest: 1253 } } },
       { path: '/api/operator-activities/activity-2/start', body: { capability: 's'.repeat(43) } },
     ]);
     submitRun();
@@ -375,7 +381,7 @@ describe('REQ-OPERATOR-058: session-independent application preparation', () => 
       submitRun();
       expect(await screen.findByText(/Activity start accepted/)).toBeInTheDocument();
       expect(writes).toEqual([
-        { path: '/api/operator-activities', body: { installationId: 'installation-1', invocation: mode === 'empty'
+        { path: '/api/operator-activities', body: { installationId: 'installation-1', revision: 3, invocation: mode === 'empty'
           ? {} : { repository: 'owner/legacy', pullRequest: 1253 } } },
         { path: '/api/operator-activities/prepared-source-activity/start', body: { capability: 'k'.repeat(43) } },
       ]);
@@ -401,7 +407,7 @@ describe('REQ-OPERATOR-058: session-independent application preparation', () => 
       submitRun();
       expect(await screen.findByText(/Activity start accepted/)).toBeInTheDocument();
       expect(writes).toEqual([
-        { path: '/api/operator-activities', body: { installationId: 'installation-1', invocation: {} } },
+        { path: '/api/operator-activities', body: { installationId: 'installation-1', revision: 3, invocation: {} } },
         { path: '/api/operator-activities/prepared-source-activity/start', body: { capability: 'k'.repeat(43) } },
       ]);
       pending.resolve(json({ sessions: [] }));
@@ -430,7 +436,7 @@ describe('REQ-OPERATOR-058: session-independent application preparation', () => 
     // This is the browser's public mutation ledger, not an internal helper count:
     // a denied admission may submit preparation only, never start or warm a Host.
     expect(writes).toEqual([
-      { path: '/api/operator-activities', body: { installationId: 'installation-1', invocation: {} } },
+      { path: '/api/operator-activities', body: { installationId: 'installation-1', revision: 3, invocation: {} } },
     ]);
   });
 });

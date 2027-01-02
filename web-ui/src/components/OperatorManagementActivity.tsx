@@ -83,10 +83,11 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
     finally { if (active) setBusy(false); }
   }
   function invoke() {
-    if (!review() || previewLoading()) return;
+    const reviewed = preview();
+    if (!reviewed || !review() || previewLoading()) return;
     let attemptedStartId = '';
     void perform(async () => {
-      const prepared = await api.prepareInstallationActivity(props.installationId!, invocation(), preview()?.revision);
+      const prepared = await api.prepareInstallationActivity(props.installationId!, invocation(), reviewed.revision);
       if (!active) return;
       attemptedStartId = prepared.activityId;
       setPreparedId(attemptedStartId);

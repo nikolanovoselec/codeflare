@@ -288,10 +288,10 @@ export const removePersonalInstallation = (item: InstalledOperator) =>
   activityRequest(`/installations/${segment(item.id)}/remove`, z.strictObject({ id: z.literal(item.id), removed: z.literal(true) }),
     { revision: item.revision, expectedName: item.installationName, confirmed: true });
 export const getInstallationActivityPreview = (installationId: string) => activityRequest(`/installations/${segment(installationId)}/preview`,
-  z.object({ name: z.string(), description: z.string().optional(), version: z.string(), revision: revision.optional(), guidedAssessment: z.boolean(),
+  z.object({ name: z.string(), description: z.string().optional(), version: z.string(), revision, guidedAssessment: z.boolean(),
     guidedMode: z.enum(['repository', 'legacy-pull-request']).nullable(), configuredRepository: z.string().max(201).optional(),
     inputSchema: z.record(z.string(), z.json()).optional(), application: applicationDefinitionSchema.nullable().optional() }));
-export const prepareInstallationActivity = (installationId: string, invocation: unknown, revision?: number) => activityRequest('',
+export const prepareInstallationActivity = (installationId: string, invocation: unknown, revision: number) => activityRequest('',
   z.object({ activityId: id, startCapability: z.string().min(43).max(128), startExpiresAt: z.number() }),
   { installationId, invocation, revision });
 export const startInstallationActivity = (activityId: string, capability: string) =>

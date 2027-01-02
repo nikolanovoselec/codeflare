@@ -19,9 +19,13 @@ Use the cursor **sent for** a submission page when reviewing one of its rows, no
 For a private GitHub Dispatcher, use the owner's separate `github` command to import privately, then `submission` and `submit` for that exact version. Each newer version needs its own submission, approval and audience. Do not register a shared source as a substitute.
 
 - `admin.review`: `submissionId`, `revision`, `cursor?`, `decision` (`approve` or `changes`); include nonempty `feedback` **only** for `changes`. The browser checks the pending package and binds both digests. Approval creates no audience. Read `admin.detail` for the approved Operator.
-- `admin.publish`: `operatorId`, Operator `revision`, `releaseId`, `publicationRevision` (`0` if never published), `audience?`. For a new verified GitHub Operator, **omit `audience`**. The protected prompt asks the person to choose Everyone eligible or Individual. Individual returns the Operator Administration link and exact `releaseId` without adding or removing access. Select that version there to configure it later. The link does not grant access. For an explicit custom audience send `{ "mode": "selected", "users": ["user@example.test"], "groups": [] }`. This replaces the version's audience. Registered Dispatchers need that exact approved version enabled centrally; reviewed submissions do not.
+- `admin.publish`: `operatorId`, Operator `revision`, `releaseId`, `publicationRevision` (`0` if never published), `audience?`. For a new verified GitHub Operator, **omit `audience`** to open the protected audience prompt.
 - `admin.withdraw`: the same four IDs/revisions as publication, **no** audience. Removes availability for just that version, not approval or existing copies.
 - `admin.rename`: `operatorId`, Operator `revision`, `displayName`. Changes the Catalog label for all versions, not the authored identity or personal names.
+
+Choose **Everyone eligible** or **Individual** in the browser. Individual returns the Operator Administration link and exact `releaseId` without adding or removing access. The link grants nothing. Select that version there to configure it later.
+
+For a custom audience, send `"audience": { "mode": "selected", "users": ["user@example.test"], "groups": [] }`. This replaces the version’s audience. Registered Dispatchers need that exact approved version enabled centrally; reviewed submissions do not.
 
 These are administrator decisions. No command enrolls a user, invokes an Operator or starts an Activity.
 
@@ -30,7 +34,10 @@ These are administrator decisions. No command enrolls a user, invokes an Operato
 A grant is `{ "users": ["manager@example.test"], "groups": [] }`. A group is `{ "issuer": "https://access.example.test", "id": "verified-id" }`. Use exact verified choices. Empty lists mean no assignment; never assume a manager is an invoker. A policy requires `capabilities` (array) and `resourceProfileId` (`null` for Dispatcher); optional `sourceResponseBytes` and `inference` must fit the current ceilings.
 
 - `admin.register`: `repositoryUrl` (`https://github.com/owner/repository`), `profile`, `managers`, `invokers`, `policy`. Enter the read-only GitHub PAT **only in the browser**. Registering binds the source, not a version.
-- The following require `operatorId` and the **Operator revision**: `admin.refresh` discovers verified releases without approval; `admin.source` adds `repositoryUrl` and replaces trust and the credential in the browser, disabling installations; `admin.grants` adds complete `managers` and `invokers` replacements; `admin.capabilities` adds `capabilities` and optionally `inference`, `sourceResponseBytes`, `loggingEnabled`, Dispatcher `operationLimit`, `inferenceRequestBytes`, `submissionAttemptLimit` or named Dispatcher capacity fields. Changed limits disable enabled installations.
+- `admin.refresh`: `operatorId`, Operator `revision`. Discover verified releases without approving them.
+- `admin.source`: `operatorId`, Operator `revision`, `repositoryUrl`. Replace trust and the credential in the browser. This disables installations.
+- `admin.grants`: `operatorId`, Operator `revision`, complete replacements for `managers` and `invokers`.
+- `admin.capabilities`: `operatorId`, Operator `revision`, `capabilities`. Optional: `inference`, `sourceResponseBytes`, `loggingEnabled`, Dispatcher `operationLimit`, `inferenceRequestBytes`, `submissionAttemptLimit` or named Dispatcher capacity fields. Changed limits disable enabled installations.
 - `admin.createInstallation`: `operatorId`, Operator `revision`, `name`, `policy`, `piReasoningOverride?` (Conductor only). Creates an unpinned, disabled shared installation.
 
 For each command below use `operatorId`, `installationId`, and the **installation revision**. Refresh after each change. Disabling the last enabled shared pin withdraws that version's availability; enabling does not republish it.

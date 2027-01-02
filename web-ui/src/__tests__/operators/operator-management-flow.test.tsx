@@ -534,7 +534,7 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
         inputSchema: { type: 'object', required: ['repository', 'pullRequest'], properties: {
           repository: { type: 'string', title: 'Repository' },
           pullRequest: { type: 'integer', title: 'Pull request number', minimum: 1 },
-        } }, guidedAssessment: false, guidedMode: null, requiresSourceHost: false });
+        } }, revision: installation.revision, guidedAssessment: false, guidedMode: null, requiresSourceHost: false });
       return url.pathname === '/api/operator-activities' ? json({ items: [] }) : json({ items: [dispatcher], cursor: null });
     };
     render(() => <OperatorManagement />);
@@ -558,7 +558,7 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     // Exact public wire demonstrates no implicit session lifecycle/settings write,
     // no source identity in child input, and start bound to the returned Activity.
     expect(writes).toEqual([
-      { path: '/api/operator-activities', body: { installationId: 'installation-1', invocation: { repository: 'selected/repository', pullRequest: 17 } } },
+      { path: '/api/operator-activities', body: { installationId: 'installation-1', revision: installation.revision, invocation: { repository: 'selected/repository', pullRequest: 17 } } },
       { path: '/api/operator-activities/management-assessment/start', body: { capability: 'm'.repeat(43) } },
     ]);
   });
