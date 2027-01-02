@@ -44,9 +44,11 @@ window.fetch = async (input, init) => {
         tag: 'v3.4.0', source: 'https://api.github.com/repos/acme/web/releases/latest', summary: 'The new release adds passkey sign-in.', quote: 'Added passkeys.' } });
       case '/api/operator-activities/run-1/diagnostics/v2': return Response.json({ error: 'Denied' }, { status: 403 });
       case '/api/operator-activities/test-1/result': return json({ ...test, checkpoint: null, result: { summary: 'Unit tests: missing fixture.' } });
-      case '/api/operator-activities/catalog': return catalogOffline
-        ? Response.json({ error: 'Service unavailable' }, { status: 503 })
-        : json({ items: [release], total: 1, cursor: null });
+      case '/api/operator-activities/catalog': {
+        if (catalogOffline) return Response.json({ error: 'Service unavailable' }, { status: 503 });
+        const items = url.searchParams.get('search') === 'absent' ? [] : [release];
+        return json({ items, total: items.length, cursor: null });
+      }
       case '/api/operator-activities/installations': return json({ items: url.searchParams.has('focus') ? [copy] : [privateCopy],
         cursor: null, canImportLocal: true, canImportGithub: true });
       case '/api/operator-activities/installations/copy-1/settings': return json({ revision: 1, configuration: { repository: 'acme/web', automatic: false } });
@@ -73,6 +75,26 @@ const ui = within(document.body);
 const button = name => ui.findByRole('button', { name });
 const tab = name => ui.getByRole('tab', { name });
 const check = (condition, message) => { if (!condition) throw Error(message); };
+async function checkEmptySearch(name, message) {
+  const search = ui.getByRole('searchbox', { name });
+  search.focus();
+  await fireEvent.input(search, { target: { value: 'absent' } });
+  const status = await ui.findByText(message);
+  const list = status.closest('.operator-dropdown-body, .operator-activity-list');
+  const bounds = list.getBoundingClientRect();
+  let after = status.nextElementSibling;
+  while (after && !after.offsetHeight) after = after.nextElementSibling;
+  const end = after ? after.getBoundingClientRect().top - parseFloat(getComputedStyle(list).rowGap) : bounds.bottom;
+  // Measure the words, not just their container: a stretched row can still be top-aligned.
+  const range = document.createRange();
+  range.selectNodeContents(status);
+  const text = range.getBoundingClientRect();
+  check(Math.abs(text.x + text.width / 2 - (bounds.left + bounds.right) / 2) <= 2, `${name}: status not centered horizontally`);
+  check(Math.abs(text.y + text.height / 2 - (bounds.top + end) / 2) <= 2, `${name}: status not centered above list controls`);
+  check(document.activeElement === search, `${name}: missing results stole focus`);
+  await fireEvent.input(search, { target: { value: '' } });
+}
+
 let view;
 window.operators = async step => {
   switch (step) {
@@ -89,6 +111,8 @@ window.operators = async step => {
       host.style.cssText = 'display:flex;justify-content:flex-end;align-items:flex-start;padding:12px 24px';
       view = render(() => Activity({ enabled: true }), { container: host });
       (await button('Operator activity')).click();
+      await button('View run-1');
+      await checkEmptySearch('Find a run', 'No matching runs');
       await button('View run-1');
       tab('Runs').focus();
       break;
@@ -109,6 +133,8 @@ window.operators = async step => {
     case 'catalog':
       catalogOffline = false;
       (await button('Try again')).click();
+      await button('Review Release brief v1.2.0');
+      await checkEmptySearch('Search Catalog', 'No matching releases.');
       await button('Review Release brief v1.2.0');
       break;
     case 'access': {
@@ -150,6 +176,8 @@ window.operators = async step => {
       break;
     case 'installed':
       (await button('My Operators')).click();
+      await button('Review test');
+      await checkEmptySearch('Find an installed operator', 'No matching installed operators on this page.');
       await button('Review test');
       break;
     case 'create': {
