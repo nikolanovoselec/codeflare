@@ -1977,7 +1977,7 @@ const Layout: Component<LayoutProps> = (props) => {
             piWebTerminalStatus={
               <PiWebSwitchControls progressInMenu={modeAvailable()} phase={piWebStatus()?.phase} surface={piWebStatus()?.surface} target={piWebSwitchingTarget() ?? piWebStatus()?.target}
                 switching={!!piWebSwitchingTarget()}
-                problem={piWebProblem() ?? (piWebStatus()?.resumedFromSavedBranch ? 'Chat was stopped. Code opened the last saved branch.' : undefined)}
+                problem={piWebProblem()}
                 onRetry={retryPiConversation()} />
             }
             piWebPanel={

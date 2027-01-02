@@ -1,43 +1,59 @@
 import { For, Show, createEffect, createSignal, createUniqueId, type Component } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { mdiCheck, mdiClose, mdiMagnify, mdiViewGridOutline } from '@mdi/js';
-import { setCatalogPublication, type ManagementChoices, type ManagementDetail, type OperatorPermissions } from '../api/operator-management';
+import { mdiCheck, mdiViewGridOutline } from '@mdi/js';
+import { setCatalogPublication, type CatalogDetail, type ManagementChoices, type ManagementDetail, type ManagementGrant,
+  type ManagementRelease, type OperatorPermissions, type SubmissionReview } from '../api/operator-management';
 import Icon from './Icon';
 
 type Audience = OperatorPermissions['use'];
-type Group = Audience['groups'][number];
-const sameGroup = (a: Group, b: Group) => a.issuer === b.issuer && a.id === b.id;
+export type AudiencePicker = Component<{ title: string; value: ManagementGrant; choices?: ManagementChoices; onChange: (grant: ManagementGrant) => void }>;
 const empty = (): Audience => ({ mode: 'nobody', users: [], groups: [] });
 
-type PublicationRelease = Pick<ManagementDetail['releases'][number], 'id' | 'name' | 'tagName' | 'bundleDigest' | 'manifestDigest'>
-  & ({ version: string; githubReleaseId?: never } | Pick<ManagementDetail['releases'][number], 'version' | 'githubReleaseId'>);
-type PublicationDetail = { operator: Pick<ManagementDetail['operator'], 'id' | 'revision' | 'name' | 'repositoryUrl'>;
+type ApprovedRelease = Exclude<CatalogDetail, ManagementDetail>['releases'][number];
+type PublicationRelease = ManagementRelease | ApprovedRelease | SubmissionReview;
+type PublicationDetail = { operator: Pick<ManagementDetail['operator'], 'id' | 'revision' | 'name'> & { repositoryUrl?: string | null };
   catalog: ManagementDetail['catalog']; releases: PublicationRelease[] };
+const versionLabel = (item: PublicationRelease) => 'githubReleaseId' in item
+  ? item.tagName ?? item.version ?? `Release #${item.githubReleaseId}` : item.version;
+function audienceLabel(audience?: Audience) {
+  if (!audience || audience.mode === 'nobody') return 'No audience. Publishing applies only to this version.';
+  if (audience.mode === 'everyone') return 'Everyone with Operator access';
+  return `Selected audience: ${[...audience.users, ...audience.groups.map(group => `${group.id} (${group.issuer})`)].join(', ')}`;
+}
+
+export const SubmittedPackageFacts: Component<{ item: Omit<ApprovedRelease, 'approved'>; changes?: string[] }> = props => <>
+  <p>{props.item.description}</p>
+  <dl class="operator-submission-facts">
+    <dt>Origin</dt><dd>{props.item.repositoryUrl ?? 'Local build · Publisher not verified'}</dd>
+    <dt>Capabilities</dt><dd>{props.item.capabilities.join(', ') || 'None'}</dd>
+    <dt>Permissions</dt><dd>{props.item.permissions.join(' · ') || 'None'}</dd>
+    <dt>Destinations</dt><dd>{props.item.destinations.join(', ') || 'None'}</dd>
+    <dt>Setup</dt><dd>{props.item.setup.length ? `${props.item.setup.join(', ')} required` : 'None'}</dd>
+    <Show when={props.changes}>{changes => <><dt>Changes</dt><dd>{changes().join(' · ') || 'No changes'}</dd></>}</Show>
+  </dl>
+  <details><summary>SHA-256 digests</summary><p>Build: <code>{props.item.bundleDigest}</code></p><p>Manifest: <code>{props.item.manifestDigest}</code></p></details>
+</>;
 const OperatorPublication: Component<{
-  detail: PublicationDetail; choices?: ManagementChoices; locked: boolean; children?: JSX.Element;
+  detail: PublicationDetail; Picker: AudiencePicker; choices?: ManagementChoices; locked: boolean; children?: JSX.Element;
   perform: (action: () => Promise<unknown>, message: string, section: string) => Promise<void>;
 }> = props => {
   const id = createUniqueId();
   const [selected, setSelected] = createSignal('');
   const [editing, setEditing] = createSignal(false);
   const [draft, setDraft] = createSignal<Audience>(empty());
-  const [query, setQuery] = createSignal('');
   const versions = () => props.detail.releases;
   const release = () => versions().find(item => item.id === selected()) ?? versions()[0];
+  const facts = () => {
+    const item = release();
+    return item && 'source' in item && 'approved' in item ? item : undefined;
+  };
   const publication = () => props.detail.catalog?.publications.find(item => item.releaseId === release()?.id);
   const published = () => !!publication() && publication()?.audience.mode !== 'nobody';
   const groups = () => props.choices?.allowGroups !== false;
-  const valid = () => !!props.choices && (draft().mode === 'everyone' || draft().mode === 'selected'
+  const eligible = () => release()?.valid !== false;
+  const valid = () => eligible() && !!props.choices && (draft().mode === 'everyone' || draft().mode === 'selected'
     && !!(draft().users.length || (groups() && draft().groups.length)));
-  const matches = (label: string) => label.toLowerCase().includes(query().trim().toLowerCase());
-  const users = () => props.choices?.users.filter(matches) ?? [];
-  const teams = () => groups() ? props.choices?.groups.filter(group => matches(group.id)) ?? [] : [];
-  const hasGroup = (group: Group) => draft().groups.some(value => sameGroup(group, value));
-  const toggleUser = (user: string) => setDraft(value => ({ ...value, users: value.users.includes(user)
-    ? value.users.filter(entry => entry !== user) : [...value.users, user] }));
-  const toggleGroup = (group: Group) => setDraft(value => ({ ...value, groups: hasGroup(group)
-    ? value.groups.filter(entry => !sameGroup(group, entry)) : [...value.groups, group] }));
-  createEffect(() => props.detail, () => { setEditing(false); setQuery(''); setDraft(empty()); });
+  createEffect(() => props.detail, () => { setEditing(false); setDraft(empty()); });
   const save = (audience: Audience) => {
     const pin = release();
     const { operator, catalog } = props.detail;
@@ -55,27 +71,28 @@ const OperatorPublication: Component<{
     <div class="operator-section-heading"><h2>Catalog availability</h2>
       <Show when={versions().length > 1}><label class="admin-form-field">Approved version
         <select disabled={editing() || props.locked} value={release()?.id} onChange={event => setSelected(event.currentTarget.value)}>
-          <For each={versions()}>{item => <option value={item.id}>{item.tagName ?? item.version} · {item.bundleDigest.slice(0, 8)}</option>}</For>
+          <For each={versions()}>{item => <option value={item.id}>{versionLabel(item)} · {item.bundleDigest.slice(0, 8)}</option>}</For>
         </select></label></Show>
     </div>
-    <Show when={release()} fallback={<p class="admin-help-text">Enable an approved version before making it available in the Catalog.</p>}>
+    <Show when={release()} fallback={<p class="admin-help-text" role="status">Enable an approved version before making it available in the Catalog.</p>}>
       {pin => <>
         <div class="operator-publication-version">
           <Icon path={mdiViewGridOutline} size={20} aria-hidden="true" />
           <div><strong>{pin().name ?? props.detail.operator.name ?? props.detail.operator.repositoryUrl}</strong>
-            <small>{pin().tagName ?? pin().version ?? `Release #${pin().githubReleaseId}`} · <span title={pin().bundleDigest}>
+            <small>{versionLabel(pin())} · <span title={pin().bundleDigest}>
               {pin().bundleDigest.slice(0, 8)}…{pin().bundleDigest.slice(-8)}</span></small></div>
-          <span>{published() ? 'Published' : 'Approved'}</span>
+          <span>Approved · {published() ? 'Published' : publication() ? 'Withdrawn' : 'Not published'}</span>
         </div>
+        <Show when={facts()}>{item => <SubmittedPackageFacts item={item()} />}</Show>
+        <Show when={!eligible()}><p role="alert" class="admin-help-text">This version is unavailable. Check package eligibility, capability limits and any required shared pin before publishing.</p></Show>
         <Show when={editing()} fallback={<>
-          <p class="admin-help-text">{!published() ? 'Not published. Only this version will be shared.'
-            : publication()?.audience.mode === 'everyone' ? 'Everyone with Operator access can activate this version.'
-              : 'Only selected people with Operator access can activate this version.'}</p>
+          <p class="admin-help-text">{audienceLabel(publication()?.audience)}</p>
+          <Show when={published()}><p class="admin-help-text">Activation also requires Operator access and current package eligibility.</p></Show>
           <div class="operator-actions">
             <Show when={published()}><button type="button" class="admin-secondary-button" disabled={props.locked}
               onClick={() => save(empty())}>Disable availability</button></Show>
-            <button type="button" class="admin-secondary-button" disabled={props.locked || !props.choices}
-              onClick={() => { setDraft(publication()?.audience ?? empty()); setQuery(''); setEditing(true); }}>
+            <button type="button" class="admin-secondary-button" disabled={props.locked || !props.choices || !eligible()}
+              onClick={() => { setDraft(publication()?.audience ?? empty()); setEditing(true); }}>
               {published() ? 'Edit audience' : 'Choose audience'}</button>
           </div>
         </>}>
@@ -86,22 +103,8 @@ const OperatorPublication: Component<{
               <label class="admin-toggle-field"><input type="radio" name={id} checked={draft().mode === 'selected'}
                 onChange={() => setDraft({ ...empty(), mode: 'selected' })} />{groups() ? 'Selected users or groups' : 'Selected users'}</label>
               <Show when={draft().mode === 'selected'}>
-                <label class="admin-form-field operator-publication-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" />
-                  <input type="search" aria-label="Find an identity" placeholder={groups() ? 'Find a user or Enterprise group…' : 'Find a user…'}
-                    value={query()} onInput={event => setQuery(event.currentTarget.value)} /></label>
-                <div class="operator-publication-chips">
-                  <For each={draft().users}>{user => <button type="button" aria-label={`Remove ${user}`} onClick={() => toggleUser(user)}>
-                    {user}<Icon path={mdiClose} size={16} aria-hidden="true" /></button>}</For>
-                  <For each={draft().groups}>{group => <button type="button" title={group.issuer} aria-label={`Remove group ${group.id}`}
-                    onClick={() => toggleGroup(group)}>{group.id}<Icon path={mdiClose} size={16} aria-hidden="true" /></button>}</For>
-                </div>
-                <div class="admin-checkbox-list">
-                  <For each={users()}>{user => <label class="admin-toggle-field"><input type="checkbox" checked={draft().users.includes(user)}
-                    onChange={() => toggleUser(user)} />{user}</label>}</For>
-                  <For each={teams()}>{group => <label class="admin-toggle-field" title={group.issuer}><input type="checkbox" checked={hasGroup(group)}
-                    onChange={() => toggleGroup(group)} />{group.id} · Enterprise group</label>}</For>
-                  <Show when={!users().length && !teams().length}><p>No matching identities.</p></Show>
-                </div>
+                <props.Picker title="Catalog audience" value={draft()} choices={props.choices}
+                  onChange={grant => setDraft({ ...grant, mode: 'selected' })} />
               </Show>
             </fieldset>
             <p class="admin-help-text">{published() ? 'People removed from this audience can no longer start new runs of this version.'

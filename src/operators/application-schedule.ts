@@ -229,7 +229,7 @@ export async function retirePersonalSchedule(context: ApplicationScheduleContext
   const key = `${prefix}${ownerKey}:${installationId}`;
   await context.storage.transaction(async tx => {
     const record = await tx.get<ScheduleRecord>(key);
-    if (!record || record.installationRevision !== revision || keyOf(record) !== key) return;
+    if (!record || !(record.installationRevision <= revision) || keyOf(record) !== key) return;
     await tx.put(historyKey(record.scheduleId), { ...record, nextDue: undefined });
     await tx.delete(key);
     await resetAlarm(tx);

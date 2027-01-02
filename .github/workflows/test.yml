@@ -224,6 +224,9 @@ jobs:
               - 'web-ui/package-lock.json'
               - 'scripts/operator-package/**'
               - 'host/__tests__/safe-local-check-image.test.js'
+              - 'web-ui/vitest.config.ts'
+              - 'web-ui/src/__tests__/setup.ts'
+              - 'scripts/dispatcher-oauth.mjs'
               - 'preseed/agents/claude/skills/safe-local-checks/**'
               # Chat and Terminal share Host startup, routing, and lifecycle ownership.
               - 'host/package.json'
@@ -1364,6 +1367,10 @@ jobs:
           trap 'docker image rm "$fixture" >/dev/null 2>&1 || true' EXIT
           checks=$(mktemp -d "$RUNNER_TEMP/safe-checks.XXXXXXXX")
           git archive HEAD package.json package-lock.json web-ui/package.json web-ui/package-lock.json \
+            web-ui/vitest.config.ts web-ui/src/__tests__/setup.ts scripts/dispatcher-oauth.mjs \
+            src ':!src/__tests__' vitest.config.ts vitest.node-suite.mjs scripts/ci/load-worker-seed.mjs \
+            host/src/operator-raw-logging.ts host/src/transcript-binding.ts web-ui/src/lib/schemas.ts \
+            scripts/agent-seed-release-limits.mjs scripts/ci/coding-agent-selection-core.mjs \
             image/safe-checks image/oxlint/package-lock.json .github/workflow-tool-pins.json \
             scripts/ci/actionlint-input.mjs scripts/ci/workflow-tool-pins.mjs scripts/operator-package \
             preseed/agents/claude/skills/safe-local-checks preseed/agents/claude/skills/operator-authoring \

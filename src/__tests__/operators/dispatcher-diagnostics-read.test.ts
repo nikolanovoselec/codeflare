@@ -358,6 +358,16 @@ describe('REQ-OPERATOR-081/082/083: private-safe current parent operation eviden
       boundary: 'settlement', outcome: 'failed', code: 'settlement-failed', origin: 'originating', evidence: 'observed',
       source: hostSource('settlement'), correlation: {} };
     expect(eventSchema.safeParse(envelope).success).toBe(true);
+    const cause = { service: 'github', publicCode: 'source-incomplete', operationId: `o-1-${'a'.repeat(64)}`,
+      timestamp: 1, durationMs: 8, transportStatus: 422 };
+    const source = { ...envelope, boundary: 'effect', source: hostSource('effect'), code: 'tool-failed',
+      origin: 'originating', correlation: { logicalOrdinal: 0, requestDigest: 'a'.repeat(64) }, cause };
+    expect(eventSchema.safeParse(source).success).toBe(false);
+    expect(eventSchema.safeParse({ ...source, owner: 'host' }).success).toBe(true);
+    for (const invalid of [{ service: 'PRIVATE_SERVICE' }, { url: 'https://PRIVATE_URL' }, { publicCode: 'PRIVATE_CODE' },
+      { operationId: `o-2-${'a'.repeat(64)}` }, { operationId: 'PRIVATE_KEY' }, { transportStatus: 403 }]) {
+      expect(eventSchema.safeParse({ ...source, owner: 'host', cause: { ...cause, ...invalid } }).success).toBe(false);
+    }
     expect(eventSchema.safeParse({ ...envelope, code: 'journal-unaccounted' }).success).toBe(false);
     expect(eventSchema.safeParse({ ...envelope, error: { ...captureError(new Error('PRIVATE_CHILD')),
       publicCode: 'journal-unaccounted', journal: { gate: 'final-binding', unresolved: 0, inspectedUnresolved: 0,

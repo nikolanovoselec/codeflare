@@ -93,7 +93,7 @@ test('default registration works without a provisioner until the first request u
   assert.match(JSON.stringify(await f.offer()), /vitest@4\.1\.3/);
 });
 
-test('the model gets one single-select questionnaire disclosing scope, edits, space and the five-minute Yes default', async () => {
+test('the setup question discloses scope, edits and space without repeating the countdown', async () => {
   const f = await fixture();
   const result = await f.run();
   const input = result.details.questionnaire;
@@ -115,8 +115,7 @@ test('the model gets one single-select questionnaire disclosing scope, edits, sp
   assert.match(disclosure, /825\s*MiB/i);
   assert.match(disclosure, /peak/i);
   assert.match(disclosure, /free|available/i);
-  assert.match(disclosure, /(?:five|5)[ -]*min/i);
-  assert.match(disclosure, /automatic|default|time[ -]?out/i);
+  assert.doesNotMatch(disclosure, /(?:five|5)[ -]*min|automatic yes|yes (?:after|in) |time[ -]?out/i);
   // Pi sends content, not details, to the model that must issue the next call.
   assert.match(text(result), /ask_user_question/);
   assert.match(text(result), /prepare_local_checks/);

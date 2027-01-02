@@ -75,7 +75,7 @@ function matchesPrefix(path: string, prefixes: readonly string[]): boolean {
 }
 
 /** Owner-relative canonical path decision; bucket and operation identity remain parent-bound. */
-export function decideOperatorStorage(policy: OperatorPolicy, operation: OperatorStorageOperation,
+export function decideOperatorStorage(policy: Pick<OperatorPolicy, 'storage'>, operation: OperatorStorageOperation,
   path: string, ownedMultipart = false): OperatorPolicyDecision {
   if (!canonicalStoragePath(path)) return deny('invalid-path');
   if (operation === 'read' || operation === 'list') {

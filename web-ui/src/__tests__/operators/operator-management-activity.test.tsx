@@ -1105,6 +1105,7 @@ describe('REQ-OPERATOR-081: AC6 retained Dispatcher diagnostics in Activity deta
     let signal: AbortSignal | null | undefined;
     routes.set(`${diagnosticPath}/export`, (_url, init) => { signal = init?.signal; return pending.promise; });
     const view = render(() => <OperatorActivityDiagnostics activityId="activity-1" openOnMount />);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Technical details' }));
     const exportButton = await screen.findByRole('button', { name: 'Export metadata' });
     await waitFor(() => expect(exportButton).not.toBeDisabled());
     fireEvent.click(exportButton);

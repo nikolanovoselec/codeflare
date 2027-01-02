@@ -601,7 +601,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
         const view = editor?.view;
         if (!view) return;
         if (view.state.doc.length === 0) {
-          const insert = '/goal execute open tasks without scope expansion, update and close finished tasks as you progress';
+          const insert = '/goal execute open tasks without scope expansion, update tasks and delete completed / accepted ones as you progress';
           view.dispatch({ changes: { from: 0, insert }, selection: { anchor: insert.length } });
         }
         view.focus();

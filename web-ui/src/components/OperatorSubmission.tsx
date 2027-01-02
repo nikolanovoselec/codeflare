@@ -57,7 +57,7 @@ const OperatorSubmission: Component<{ item: InstalledOperator; pending: (value: 
   return <div class="operator-dropdown-body operator-submission">
     <button type="button" class="operator-back-action" disabled={pending()} onClick={() => props.close()}>
       <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />My Operators</button>
-    <h3 ref={heading} tabindex="-1">{preview() ? 'Review new release' : 'Submit to Catalog'}</h3>
+    <h3 ref={heading} tabindex="-1">{preview() ? 'Review new release' : editable() ? 'Submit to Catalog' : 'Catalog status'}</h3>
     <Show when={!loading()} fallback={<p role="status">Checking package…</p>}>
       <Show when={!failed() && draft()?.revision === props.item.revision && draft()}
         fallback={<p role="alert">Package unavailable or changed. Return to My Operators and refresh.</p>}>

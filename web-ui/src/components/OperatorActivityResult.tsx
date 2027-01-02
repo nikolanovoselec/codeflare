@@ -16,6 +16,29 @@ const repositoryPath = (value: unknown): string | null => typeof value === 'stri
   && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value)
   && value.split('/').every(part => part !== '.' && part !== '..') ? value : null;
 
+const deferrals = new Map<string, string>([
+  ['response-failed', 'The assessment response failed or was unavailable.'],
+  ['decision-failed', 'The decision could not be validated.'],
+  ['preflight-failed', 'A prerequisite check failed.'],
+  ['claim-lost', 'The claim on this change was lost.'],
+  ['already-reviewed', 'This change was already reviewed.'],
+  ['invalid-proposal', 'The assessment returned an invalid decision.'],
+  ['target-mismatch', 'The answer referred to a different change.'],
+  ['invalid-citation', 'A citation was invalid.'], ['citation-not-found', 'A cited source could not be found.'],
+  ['citation-incomplete', 'A citation was incomplete.'], ['quote-mismatch', 'A quote did not match its source.'],
+  ['invalid-span', 'The cited passage was outside the source.'], ['evidence-unavailable', 'The evidence could not be read.'],
+  ['missing-change-proof', 'Evidence for the proposed change was missing.'], ['missing-upstream', 'Required upstream evidence was missing.'],
+  ['incomplete-analysis', 'The assessment did not cover all required checks.'], ['blocking-gaps', 'Required evidence was still missing.'],
+  ['unsupported-hold', 'The proposed hold lacked supporting evidence.'], ['invalid-comment', 'The proposed comment did not pass validation.'],
+  ['comment-too-long', 'The proposed comment exceeded the length limit.'], ['result-too-large', 'The report exceeded the size limit.'],
+]);
+const exception = (value: unknown) => {
+  const outcome = record(value)?.outcome;
+  return outcome !== 'MERGED' && outcome !== 'NOT_MERGED';
+};
+const actionable = (item: Record<string, unknown>) => item.complete === false || Array.isArray(item.findings) && item.findings.length > 0
+  || Array.isArray(item.omissions) && item.omissions.length > 0;
+
 /** Present only understood, bounded report fields; never stringify an opaque result payload. */
 export default function OperatorActivityResult(props: { result: unknown }) {
   const data = record(props.result);
@@ -38,19 +61,31 @@ export default function OperatorActivityResult(props: { result: unknown }) {
     return <div class="operator-activity-reports">
       <h4>Pull request outcomes</h4><Show when={repositoryPath(data.repository)}><p>Repository: {repositoryPath(data.repository)}</p></Show>
       <Show when={data.results.length} fallback={<p>No pull request outcomes reported.</p>}>
-        <For each={data.results}>{value => {
+        <For each={data.results.slice().sort((a, b) => Number(exception(b)) - Number(exception(a)))}>{value => {
           const item = record(value);
           const number = typeof item?.pullRequest === 'number' && Number.isSafeInteger(item.pullRequest) && item.pullRequest > 0 ? item.pullRequest : null;
           const prUrl = repository && number ? `https://github.com/${repository}/pull/${number}` : null;
+          const outcome = item?.outcome;
+          const label = outcome === 'MERGED' ? 'Merged' : outcome === 'NOT_MERGED' ? 'Not merged'
+            : outcome === 'EXECUTION_FAILED' ? 'Action failed' : outcome === 'DEFERRED' ? 'Deferred' : 'Outcome unavailable';
+          const comment = assessmentText(item?.comment);
+          const decision = item?.decision;
+          const preview = comment && comment.split(/\n\s*\n/)[0].trim();
+          const reason = readable(item?.reason);
           return <article class="operator-result-item">
             <h5><Show when={prUrl} fallback={number ? `PR #${number}` : unavailableEvidence}>
-              <a href={prUrl!} target="_blank" rel="noopener noreferrer">PR #{number}</a>
+              <a href={prUrl!} target="_blank" rel="noopener noreferrer">{`PR #${number}`}</a>
             </Show></h5>
-            <p><strong>Outcome: {readable(item?.outcome) || unavailableEvidence}</strong></p>
-            <p>Decision: {item?.decision == null ? 'Not reported' : readable(item.decision) || unavailableEvidence}</p>
-            <Show when={item?.reason !== undefined}><p>Reason: {readable(item?.reason) || unavailableEvidence}</p></Show>
-            <Show when={item?.comment !== undefined}><Show when={assessmentText(item?.comment)} fallback={<p>{unavailableEvidence}</p>}>
-              {comment => <details><summary>Read full assessment</summary><p class="operator-full-assessment">{comment()}</p></details>}
+            <strong>{label}</strong>
+            <Show when={decision == null && outcome === 'DEFERRED'}><p>No decision reported.</p></Show>
+            <Show when={decision != null && decision !== 'MERGE' && decision !== 'DO_NOT_MERGE'}><p>Decision: {unavailableEvidence}</p></Show>
+            <Show when={outcome === 'NOT_MERGED' && decision === 'DO_NOT_MERGE'}><p>Recommendation: do not merge.</p></Show>
+            <Show when={item?.reason !== undefined || outcome === 'DEFERRED'}><p>Reason: {reason ? deferrals.get(reason) ?? 'Unknown reason.'
+              : item?.reason == null ? 'Not reported.' : unavailableEvidence}</p></Show>
+            <Show when={outcome === 'EXECUTION_FAILED'}><p>Check the pull request before acting. The intended change was not confirmed.</p></Show>
+            <Show when={comment && preview && !exception(value)}><p>{preview!.length > 240 ? `${preview!.slice(0, 237)}…` : preview}</p></Show>
+            <Show when={item?.comment !== undefined}><Show when={comment} fallback={<p>{unavailableEvidence}</p>}>
+              {full => <details><summary>Read full assessment</summary><p class="operator-full-assessment">{full()}</p></details>}
             </Show></Show>
             <Show when={prUrl && typeof item?.commentId === 'number' && Number.isSafeInteger(item.commentId) && item.commentId > 0}>
               <a href={`${prUrl}#issuecomment-${item?.commentId}`} target="_blank" rel="noopener noreferrer">Posted assessment</a>
@@ -73,9 +108,9 @@ export default function OperatorActivityResult(props: { result: unknown }) {
         || (reports.length === 0 && data.status !== 'complete')}><p>Review reports incomplete. Do not treat this as an all-clear.</p></Show>
       <Show when={readable(check?.summary)}>{text => <p>Review: {text()}</p>}</Show>
       <Show when={check?.conclusion === 'failure'}><p>Review check failed. Findings require attention.</p></Show>
-      <For each={reports}>{report => <section>
+      <For each={reports.sort((a, b) => Number(actionable(b)) - Number(actionable(a)))}>{report => <section>
         <h5>{typeof report.lane === 'string' ? readable(report.lane) || unavailableEvidence : 'Review lane'}</h5>
-        <p>{report.complete === true ? 'Report complete' : report.complete === false ? 'Report incomplete' : 'Original report'} · {Array.isArray(report.findings) ? report.findings.length : 0} findings</p>
+        <p>{report.complete === true ? 'Report complete' : report.complete === false ? 'Coverage gaps' : 'Original report'} · {Array.isArray(report.findings) ? report.findings.length : 0} findings</p>
         <For each={Array.isArray(report.omissions) ? report.omissions : []}>{omission =>
           <p>Missing: {readable(omission) || unavailableEvidence}</p>}</For>
         <For each={Array.isArray(report.findings) ? report.findings : []}>{finding => {
@@ -151,7 +186,8 @@ export default function OperatorActivityResult(props: { result: unknown }) {
       <Show when={evidence?.complete === true && evidence?.stale === false && evidence?.truncated === false}><p>Evidence collection complete.</p></Show>
     </div>;
   }
-  if (readable(data.code)) return <p>Reported failure: {readable(data.code)}</p>;
+  if (data.code === 'CONDUCTOR_REVIEW_FAILED') return <p>Review failed. Check diagnostics for the last confirmed step.</p>;
+  if (readable(data.code)) return <p>The Operator reported a failure. Check diagnostics for more information.</p>;
   return <p>Result format unavailable. Check the activity status before acting.</p>;
 }
 

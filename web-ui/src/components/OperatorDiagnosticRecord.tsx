@@ -3,6 +3,19 @@ import { formatOperatorTimestamp } from '../lib/operator-time';
 import { verifiedDiagnosticSourceUrl, type DiagnosticDetail, type DiagnosticErrorMetadata,
   type DiagnosticEvent, type DiagnosticRecord, type SdkServiceFailure } from '../api/operator-diagnostics-wire';
 
+type SourceFailure = NonNullable<DiagnosticRecord['cause']>;
+export function sourceReadCause(cause: SourceFailure): string {
+  const service = cause.service === 'github' ? 'GitHub' : 'HTTP source';
+  switch (cause.publicCode) {
+    case 'source-transport': return `${service} could not be reached or the read timed out.`;
+    case 'source-incomplete': return `The ${service} response was incomplete or exceeded the response limit.`;
+    case 'source-secret': return `Codeflare blocked the ${service} response because it contained sensitive data.`;
+  }
+}
+export const SourceReadEvidence: Component<{ cause: SourceFailure }> = props => <p>
+  {sourceReadCause(props.cause)} {formatOperatorTimestamp(props.cause.timestamp)} · {props.cause.durationMs} ms · Codeflare HTTP {props.cause.transportStatus}
+  </p>;
+
 export function sdkServiceCause(cause: SdkServiceFailure): string {
   const operation = cause.sdkCode === null ? 'SDK service' : ({ model_source: 'Model configuration',
     model_validation: 'Model validation', provider: 'Provider request', stream: 'Provider stream',
@@ -56,7 +69,8 @@ export const DiagnosticRecordMetadata: Component<{ record: DiagnosticRecord; sou
   when={props.record.kind === 'event' ? props.record : undefined} fallback={(() => {
     const row = () => props.record.kind === 'operation' ? props.record : undefined;
     return <Show when={row()}>{operation => <>
-      <p>{operation().terminalOutcome === 'not-sent' ? 'The model permit retired without a physical send; no vendor receipt is claimed.' : operation().status === 'completed' ? 'The operation was recorded as completed.'
+      <Show when={operation().cause}>{cause => <SourceReadEvidence cause={cause()} />}</Show>
+      <p>{operation().cause ? 'The refusal was saved. The read did not succeed.' : operation().terminalOutcome === 'not-sent' ? 'The model permit retired without a physical send; no vendor receipt is claimed.' : operation().status === 'completed' ? 'The operation was recorded as completed.'
         : operation().status === 'reserved' ? 'The operation was reserved; completion is not confirmed.'
         : 'The operation outcome is unknown.'} {operation().availability === 'unavailable' ? 'Its retained metadata is unavailable.' : ''}</p>
       <p>Operation kind: {diagnosticWords(operation().operationKind ?? 'unknown')}. This class does not prove an external effect.</p>
@@ -86,7 +100,8 @@ export const DiagnosticRecordMetadata: Component<{ record: DiagnosticRecord; sou
     <Show when={event().step}>{step => <p>{diagnosticWords(step().name)}{step().durationMs == null ? '' : ` · ${step().durationMs} ms`}
       {step().elapsedMs == null ? '' : ` · ${step().elapsedMs} ms aggregate`}{step().status ? ` · HTTP ${step().status}` : ''}</p>}</Show>
     <p><strong>{boundaryLabels[event().boundary]}</strong> · {diagnosticWords(event().outcome)}</p>
-    <Show when={event().evidence === 'unavailable' || ['failed', 'recovered', 'unknown'].includes(event().outcome)}>
+    <Show when={event().cause}>{cause => <SourceReadEvidence cause={cause()} />}</Show>
+    <Show when={!event().cause && (event().evidence === 'unavailable' || ['failed', 'recovered', 'unknown'].includes(event().outcome))}>
       <p>{event().evidence === 'unavailable' ? 'Evidence for this step is unavailable.'
         : event().outcome === 'failed' ? 'A failure was recorded at this step.'
         : event().outcome === 'recovered' ? 'This step recovered from an earlier problem.'

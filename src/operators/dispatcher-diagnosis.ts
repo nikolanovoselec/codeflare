@@ -34,7 +34,12 @@ export function recovers(failed: DiagnosticEvent, later: DiagnosticEvent) {
   if (failed.boundary === 'release' && failed.code === 'cleanup-failed') return later.outcome === 'completed';
   if (later.outcome !== 'recovered') return false;
   const a = failed.correlation, b = later.correlation;
-  return sameAssessment(a, b) && (a.logicalOrdinal !== undefined || a.taskId !== undefined || !!a.sdkAttemptDigest
+  // A journal slot can have delivery evidence but no retained SDK coordinates.
+  // Match that exact host operation, not a nearby successful read.
+  const resolvedWrite = failed.boundary === 'effect' && failed.code === 'effect-unknown'
+    && failed.owner === 'host' && later.owner === 'host' && a.logicalOrdinal !== undefined && !!a.requestDigest
+    && !!a.deliveryDigest && a.deliveryDigest === b.deliveryDigest && a.rootDigest === b.rootDigest && a.submissionDigest === b.submissionDigest;
+  return (resolvedWrite || sameAssessment(a, b)) && (a.logicalOrdinal !== undefined || a.taskId !== undefined || !!a.sdkAttemptDigest
     || failed.boundary === 'submission' || failed.boundary === 'settlement')
     && (['logicalOrdinal', 'taskId', 'toolCallDigest', 'sdkAttemptDigest', 'requestDigest', 'hostAttemptIndex'] as const).every(key => a[key] === b[key]);
 }
@@ -74,7 +79,8 @@ export function explainHandoffs(records: DiagnosticEvent[]) {
       && (['taskId', 'logicalOrdinal', 'hostAttemptIndex'] as const).every(key => first.correlation[key] === undefined
         || last.correlation[key] === undefined || last.correlation[key] === first.correlation[key]) ? 'continued' : 'unrelated';
   const firstFailure = first && { id: first.id, generation: first.generation, boundary: first.boundary, code: first.code,
-    correlation: first.correlation, disposition, ...(previous ? { previousSuccess: { id: previous.id, boundary: previous.boundary,
+    correlation: first.correlation, disposition, ...(first.cause ? { cause: first.cause } : {}),
+    ...(previous ? { previousSuccess: { id: previous.id, boundary: previous.boundary,
       correlation: previous.correlation } } : {}) };
   const stages = records.flatMap(row => row.step ? [{ id: row.id, ...row.step, durationMs: row.step.durationMs ?? null,
     outcome: row.outcome, correlation: row.correlation, causeId: null }] : []);

@@ -49,19 +49,19 @@ export const capabilityLimitsSchema = z.strictObject({ private: sourceLimits, cu
 export type OperatorCapabilityLimits = z.infer<typeof capabilityLimitsSchema>;
 
 /** A ceiling can only narrow existing capabilities. Dispatcher has no direct R2 binding. */
-export function limitsWithinEnvironment(limits: OperatorCapabilityLimits, capabilities: string[], enterprise: boolean): boolean {
-  return !limits.private.r2 && Object.values(limits).every(value =>
+export function limitsWithinEnvironment(limits: OperatorCapabilityLimits, capabilities: string[]): boolean {
+  return Object.values(limits).every(value =>
     (!value.inference || capabilities.includes('inference'))
-    && (!value.r2 || enterprise && capabilities.includes('storage'))
+    && (!value.r2 || capabilities.includes('storage'))
     && (!(value.githubRead || value.httpHosts.length || value.portalTools.length) || capabilities.includes('fetch'))
     && value.portalTools.every(tool => capabilities.includes(tool)));
 }
 
 /** Returns only public capability names. The parent chooses the applicable limits, never the application. */
 export function sourceRestriction(limits: OperatorSourceLimits | undefined, requested: string[], writes: boolean): string | undefined {
+  if (requested.includes('storage') && limits?.r2 !== true) return 'R2 storage';
   if (!limits) return;
   if (requested.includes('inference') && !limits.inference) return 'inference';
-  if (requested.includes('storage') && !limits.r2) return 'R2 storage';
   if (writes && !limits.githubWrite) return 'GitHub writes';
   if (requested.some(name => name.startsWith('mcp:') && !limits.portalTools.includes(name))) return 'MCP Portal tools';
   if (requested.includes('fetch') && !limits.githubRead && !limits.httpHosts.length && !limits.portalTools.length) return 'network requests';

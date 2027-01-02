@@ -68,6 +68,7 @@ let state: ManagementDetail;
 let writes: Array<{ path: string; body: unknown }>;
 let conflict: boolean;
 let reads: string[];
+let manualPreview: Record<string, unknown>;
 let hosts: Array<typeof sourceHost>;
 let hostError: boolean;
 let canInvoke: boolean;
@@ -87,7 +88,7 @@ const cutoff = '2026-11-11T00:00:00.000Z';
 beforeEach(() => {
   window.history.replaceState({}, '', '/operators');
   hosts = [sourceHost]; hostError = false; canInvoke = true;
-  state = fixture(); writes = []; reads = []; conflict = false;
+  state = fixture(); writes = []; reads = []; manualPreview = {}; conflict = false;
   activeSession.list(undefined); activeSession.set(undefined);
   automaticStatus = 'inactive';
   recoveryPreview = async () => json({ items: [recoveryRow(1), recoveryRow(2, 'blocked')], nextCursor: null });
@@ -133,7 +134,7 @@ beforeEach(() => {
     })), cursor: null });
     if (path.endsWith('/preview')) return json({ name: 'Synthetic Application', version: 'v0.1.3',
       application, inputSchema: { type: 'object', properties: {} }, description: 'Runs with the saved application configuration.',
-      guidedAssessment: false, guidedMode: null, requiresSourceHost: false });
+      guidedAssessment: false, guidedMode: null, requiresSourceHost: false, ...manualPreview });
     if (path === '/api/operator-activities') return json({ items: [], nextCursor: null, workingCount: 0, unreadCount: 0, latestSequence: 0 });
     return json({ error: 'Not found' }, 404);
   }));
@@ -315,6 +316,22 @@ describe('application-owned run settings', () => {
     expect(reads).not.toContain('/api/sessions');
   });
 
+  it('REQ-OPERATOR-058/099: Administration uses the invocation preview for the saved target, not a blank optional duplicate or URL override', async () => {
+    setRunSettings('acme/previous', false, 900);
+    manualPreview = { configuredRepository: 'acme/reviewed', inputSchema: { type: 'object', required: [], properties: {
+      repository: { type: 'string', maxLength: 201 }, note: { type: 'string', title: 'Run note' },
+    } } };
+    const installed = await open();
+    fireEvent.click(within(installed).getByRole('link', { name: /assess|run/i }));
+    const review = within(await screen.findByRole('region', { name: 'Prepare run' }));
+    expect(await review.findByText(/acme\/reviewed/)).toBeVisible();
+    expect(review.queryByText(/acme\/previous/)).toBeNull();
+    expect(review.queryByRole('textbox', { name: /repository/i })).toBeNull();
+    expect(review.getByRole('textbox', { name: 'Run note' })).toBeEnabled();
+    expect(review.getByRole('button', { name: 'Start run' })).toBeEnabled();
+    expect(writes).toEqual([]);
+  });
+
   it('REQ-OPERATOR-061: application-owned run settings switching automatic runs back on restores the saved interval rather than resetting it', async () => {
     setRunSettings('acme/resume', false, 7200);
     await open();
@@ -387,7 +404,7 @@ describe('application-owned run settings', () => {
     await open(); await settings();
     fireEvent.click(screen.getByText('Advanced settings', { selector: 'summary' }));
     const restrictions = screen.getByRole('group', { name: 'Installation restrictions' });
-    fireEvent.click(within(restrictions).getByRole('checkbox', { name: /Inference/ }));
+    fireEvent.click(within(restrictions).getByRole('switch', { name: /Inference/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save restrictions for Primary' }));
     await waitFor(() => expect(state.installations[0].policy.capabilities).toEqual(['fetch']));
     expect(state.installations[0].configuration).toEqual(configuration);
@@ -463,6 +480,182 @@ describe('application-owned run settings', () => {
   });
 });
 
+
+// Use the browser client and its closed response schemas for owner actions, not the management API.
+describe('REQ-OPERATOR-043/226: personal copy controls', () => {
+  const base = '/api/operator-activities';
+  const path = `${base}/installations/copy`;
+  const label = 'Nightly · QA';
+  const remove = { revision: 4, confirmed: true, expectedName: 'Primary' };
+  async function personal(origin: 'private' | 'catalog', mutate: (path: string) => Response | Promise<Response>, submissionStatus?: string) {
+    const fallback = window.fetch;
+    const copy = { id: 'copy', operatorId: 'operator-1', name: 'Synthetic Application', installationName: 'Primary',
+      origin, version: 'v1', profile: 'dispatcher', revision: 4, enabled: true, approved: true, canInvoke: true, canManage: false,
+      automaticRunStatus: 'active', automaticRuns: true, repetitionIntervalSeconds: 900, canActivateAutomaticRuns: true,
+      application, guidedMode: null, repository: null };
+    const inventory = { items: [copy, { ...copy, id: 'second', installationName: 'Secondary', origin: 'catalog' }],
+      cursor: null, canImportGithub: true, canImportLocal: true };
+    if (submissionStatus) Object.assign(copy, { trust: 'local-build', submissionStatus });
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const url = new URL(input, window.location.origin);
+      if (init?.method === 'POST') {
+        const body = url.pathname === `${base}/packages`
+          ? { name: new Headers(init.headers).get('X-Operator-Installation-Name'), file: init.body }
+          : JSON.parse(String(init.body));
+        writes.push({ path: url.pathname, body });
+        return mutate(url.pathname);
+      }
+      if (url.pathname === `${base}/installations`) return json(inventory);
+      if (url.pathname === `${path}/settings`) return json({ revision: 4, configuration: {
+        renovate: { repository: 'acme/current', automaticRuns: true, repetitionIntervalSeconds: 900 } } });
+      return fallback(input, init);
+    });
+    render(() => <OperatorActivityButton enabled />);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Operator activity' }));
+    await fireEvent.click(await screen.findByRole('tab', { name: 'My Operators' }));
+    const card = within(await screen.findByRole('article', { name: 'Primary' }));
+    return { card, copy, inventory };
+  }
+
+  it('REQ-OPERATOR-236: the installed wire carries pending status without exposing another submission action', async () => {
+    const { card } = await personal('private', () => json({}, 400), 'pending');
+    expect(card.getByRole('button', { name: /catalog status/i })).toBeEnabled();
+    expect(card.queryByRole('button', { name: /submit/i })).toBeNull();
+    expect(writes).toEqual([]);
+  });
+
+  it.each(['private', 'catalog'] as const)('disables the selected active %s copy even with Configure open; no save or reactivation', async origin => {
+    const { card, copy } = await personal(origin, () => {
+      Object.assign(copy, { enabled: false, revision: 5, automaticRunStatus: 'inactive', canActivateAutomaticRuns: false });
+      return json({ revision: 5, enabled: false });
+    });
+    await fireEvent.click(card.getByRole('button', { name: 'Configure' }));
+    await fireEvent.input(await card.findByDisplayValue('acme/current'), { target: { value: 'acme/unsaved' } });
+    await fireEvent.click(card.getByRole('button', { name: 'Disable' }));
+    await screen.findByRole('button', { name: 'Enable' });
+    const refreshed = within(screen.getByRole('article', { name: 'Primary' }));
+    expect(refreshed.getByRole('button', { name: 'Run once' })).toBeDisabled();
+    expect(refreshed.queryByRole('button', { name: 'Stop schedule' })).toBeNull();
+    expect(within(screen.getByRole('article', { name: 'Secondary' })).getByRole('button', { name: 'Run once' })).toBeEnabled();
+    expect(writes).toEqual([{ path: `${path}/enable`, body: { revision: 4, enabled: false } }]);
+  });
+
+  it.each(['lost', 'wrong-revision', 'still-enabled'])('requires readback after a %s disable acknowledgement before another action on this copy', async fault => {
+    const { card, copy } = await personal('private', () => {
+      if (fault === 'lost') throw new TypeError('Response lost');
+      return json({ enabled: fault === 'still-enabled', revision: fault === 'wrong-revision' ? 7 : 5 });
+    });
+    const disable = card.getByRole('button', { name: 'Disable' });
+    disable.click(); disable.click();
+    expect(await card.findByRole('alert')).toHaveTextContent(/refresh/i);
+    expect(disable).toBeDisabled();
+    expect(card.getByRole('button', { name: 'Run once' })).toBeDisabled();
+    expect(card.queryByRole('button', { name: 'Remove copy' })?.matches(':enabled')).not.toBe(true);
+    Object.assign(copy, { enabled: false, revision: 5, automaticRunStatus: 'inactive', canActivateAutomaticRuns: false });
+    await fireEvent.click(screen.getByRole('button', { name: 'Refresh installations' }));
+    expect(await screen.findByRole('button', { name: 'Enable' })).toBeEnabled();
+    expect(writes).toEqual([{ path: `${path}/enable`, body: { revision: 4, enabled: false } }]);
+  });
+
+  it.each(['private', 'catalog'] as const)('requires confirmation for the named %s copy, supports Cancel, and removes only that copy', async origin => {
+    let accept!: (response: Response) => void;
+    const { card, inventory } = await personal(origin, () => new Promise<Response>(resolve => { accept = resolve; }));
+    const trigger = card.getByRole('button', { name: 'Remove copy' });
+    await fireEvent.click(trigger);
+    const warning = card.getByRole('group', { name: /remove.*primary/i });
+    expect(warning).toHaveTextContent(origin === 'catalog' ? /catalog/i : /private/i);
+    expect(warning).toHaveTextContent(/v1/);
+    expect(warning).toHaveTextContent(/settings/i);
+    expect(warning).toHaveTextContent(/schedule/i);
+    expect(warning).toHaveTextContent(/history/i);
+    await fireEvent.click(card.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(card.getByRole('button', { name: 'Remove copy' })).toHaveFocus());
+    expect(writes).toEqual([]);
+    await fireEvent.click(card.getByRole('button', { name: 'Remove copy' }));
+    const confirm = card.getByRole('button', { name: 'Confirm removal' });
+    expect(writes).toEqual([]);
+    confirm.click(); confirm.click();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh installations' })).toBeDisabled());
+    inventory.items = inventory.items.filter(value => value.id !== 'copy');
+    accept(json({ id: 'copy', removed: true }));
+    await waitFor(() => expect(screen.queryByRole('article', { name: 'Primary' })).toBeNull());
+    expect(await screen.findByRole('article', { name: 'Secondary' })).toBeVisible();
+    expect(writes).toEqual([{ path: `${path}/remove`, body: remove }]);
+  });
+
+  it.each(['outstanding', 'wrong-ack', 'lost'] as const)('keeps removal fenced until refresh on %s and never automatically repeats it', async fault => {
+    const { card } = await personal('private', () => {
+      if (fault === 'lost') throw new TypeError('Connection lost');
+      return fault === 'wrong-ack' ? json({ id: 'second', removed: true })
+        : json({ code: 'OPERATOR_WORK_OUTSTANDING', error: 'PRIVATE_DETAIL' }, 409);
+    });
+    await fireEvent.click(card.getByRole('button', { name: 'Remove copy' }));
+    await fireEvent.click(card.getByRole('button', { name: 'Confirm removal' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(fault === 'outstanding' ? /work|runs/i : /refresh/i);
+    expect(document.body).not.toHaveTextContent('PRIVATE_DETAIL');
+    expect(screen.getByRole('article', { name: 'Primary' })).toBeVisible();
+    expect(card.queryByRole('button', { name: 'Confirm removal' })?.matches(':enabled')).not.toBe(true);
+    await fireEvent.click(screen.getByRole('button', { name: 'Refresh installations' }));
+    expect(await screen.findByRole('article', { name: 'Primary' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Confirm removal' })).toBeNull();
+    expect(writes).toEqual([{ path: `${path}/remove`, body: remove }]);
+  });
+
+  it('REQ-OPERATOR-233: renaming in Configure is independent of unsaved settings and schedule consent', async () => {
+    const { card, copy } = await personal('private', () => {
+      copy.installationName = label;
+      return json({ id: 'copy', revision: 4, installationName: label });
+    });
+    await fireEvent.click(card.getByRole('button', { name: 'Configure' }));
+    await fireEvent.input(await card.findByDisplayValue('acme/current'), { target: { value: 'acme/unsaved' } });
+    const field = card.getByRole('textbox', { name: /copy name/i });
+    expect(field).toHaveValue('Primary');
+    await fireEvent.input(field, { target: { value: '   ' } });
+    expect(card.getByRole('button', { name: 'Save name' })).toBeDisabled();
+    await fireEvent.input(field, { target: { value: ` ${label} ` } });
+    await fireEvent.click(card.getByRole('button', { name: 'Save name' }));
+    const renamed = within(await screen.findByRole('article', { name: label }));
+    expect(renamed.getByRole('button', { name: 'Run once' })).toBeEnabled();
+    expect(renamed.getByRole('button', { name: 'Stop schedule' })).toBeEnabled();
+    expect(renamed.getByDisplayValue('acme/unsaved')).toBeVisible();
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'nightly' } });
+    expect(screen.queryByRole('article', { name: 'Secondary' })).toBeNull();
+    manualPreview = { revision: 4, configuredRepository: 'acme/current' };
+    await fireEvent.click(screen.getByRole('button', { name: 'Run once' }));
+    expect(await screen.findByText(/v0.1.3 · Nightly · QA/)).toBeVisible();
+    expect(screen.getByText('acme/current')).toBeVisible();
+    expect(screen.queryByText('acme/unsaved')).toBeNull();
+    expect(writes).toEqual([{ path: `${path}/rename`, body: { revision: 4, expectedName: 'Primary', installationName: label } }]);
+  });
+
+  it('REQ-OPERATOR-233: a mismatched rename acknowledgement cannot relabel a card or authorize another edit', async () => {
+    const { card } = await personal('private', () => json({ id: 'second', revision: 4, installationName: label }));
+    await fireEvent.click(card.getByRole('button', { name: 'Configure' }));
+    await fireEvent.input(await card.findByRole('textbox', { name: /copy name/i }), { target: { value: label } });
+    const save = card.getByRole('button', { name: 'Save name' });
+    save.click(); save.click();
+    expect(await card.findByRole('alert')).toHaveTextContent(/refresh/i);
+    expect(save).toBeDisabled();
+    expect(screen.getByRole('article', { name: 'Primary' })).toBeVisible();
+    expect(writes).toEqual([{ path: `${path}/rename`, body: { revision: 4, expectedName: 'Primary', installationName: label } }]);
+  });
+
+  it.each(['github', 'zip'])('REQ-OPERATOR-233: names a private %s import in the installation request without a follow-up mutation', async source => {
+    const repositoryUrl = 'https://github.com/acme/brief';
+    const file = new File(['fixture'], 'release.zip', { type: 'application/zip' });
+    await personal('private', () => json({ id: 'new-copy', name: label, version: 'v2', requestedCapabilities: ['fetch'],
+      ...(source === 'github' ? { trust: 'github-release', repositoryUrl } : { trust: 'local-build' }) }, 201));
+    await fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    await fireEvent.click(screen.getByRole('button', { name: source === 'github' ? 'Import from GitHub' : 'Import build or ZIP' }));
+    if (source === 'github') await fireEvent.input(screen.getByLabelText('GitHub repository URL'), { target: { value: repositoryUrl } });
+    else await fireEvent.change(screen.getByLabelText('Operator package'), { target: { files: [file] } });
+    await fireEvent.input(screen.getByRole('textbox', { name: /copy name/i }), { target: { value: ` ${label} ` } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Install private copy' }));
+    expect(await screen.findByText(/Nightly · QA.*disabled/i)).toBeVisible();
+    expect(writes).toEqual([source === 'github' ? { path: `${base}/packages/github`, body: { repositoryUrl, installationName: label } }
+      : { path: `${base}/packages`, body: { name: encodeURIComponent(label), file } }]);
+  });
+});
 
 describe('REQ-OPERATOR-061 AC1/3/5: explicit installation Activate', () => {
   const activateButton = () => screen.getByRole('button', { name: /^Activate$/ });

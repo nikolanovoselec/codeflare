@@ -7,8 +7,8 @@ import { stripTypeScriptTypes } from 'node:module';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compileOperatorPackage } from './compiler.mjs';
+import { managedCompilerCommit as compilerCommit } from './managed-compiler.mjs';
 
-const compilerCommit = 'f22d2e131dad9ab933e256bed9ef144f8b2352b0';
 const sha = value => createHash('sha256').update(value).digest('hex');
 async function input(root, name, limit = 65536) {
   const path = join(root, name);

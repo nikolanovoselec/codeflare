@@ -121,7 +121,7 @@ describe('Dispatcher operator-owned capacities', () => {
   if (partition === 'controls') it.each(capacityCases)('REQ-OPERATOR-045/049: absent $label stays omitted on an unrelated logging save', async field => {
     await open();
     expect(screen.getByRole('spinbutton', { name: field.label })).toHaveValue(field.default);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Enable logging/ }));
+    fireEvent.click(screen.getByRole('switch', { name: /Enable logging/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save operator capabilities' }));
     await screen.findByText('Operator capabilities saved. A change disables installed runs until you explicitly re-enable them.');
     expect(saved).toEqual({ revision: 1, capabilities: ['fetch'], loggingEnabled: false, sourceResponseBytes: 131072 });
@@ -562,8 +562,11 @@ if (partition === 'controls') describe('Dispatcher source response allowance', (
     expect(screen.getByRole('button', { name: 'Activate' })).toBeInTheDocument();
     expect(screen.getByText(/v1\.0\.0/, { selector: 'strong' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Permissions' }));
-    expect(within(screen.getByRole('group', { name: 'Managers' })).getByRole('checkbox', { name: grant.users[0] })).toBeChecked();
-    expect(within(screen.getByRole('group', { name: 'Runners' })).getByRole('checkbox', { name: grant.users[0] })).toBeChecked();
+    for (const name of ['Managers', 'Runners']) {
+      const audience = within(screen.getByRole('group', { name }));
+      expect(audience.getByRole('button', { name: `Remove ${grant.users[0]}` })).toBeVisible();
+      expect(audience.getByText(/1 selected/i)).toBeVisible();
+    }
   });
 
   it('omits an initially absent operator default but explicitly saves an edited 1 MiB value', async () => {

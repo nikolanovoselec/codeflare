@@ -4,13 +4,13 @@ import type { Env } from '../types';
 import { operatorRights, canInvokeOperator } from '../lib/access';
 import { readBoundedStream } from '../lib/bounded-stream';
 import { getValidGithubToken } from '../lib/github-token';
-import { D1SessionRepository } from '../lib/session-repository';
+import { workspaceProposal } from './agent-proposals';
 import { loadDispatcherRoutes, observePersonalDelegation, operatorDeployment, type OperatorPrincipal } from '../lib/operator-identity';
-import { isPiWebEligible } from '../container/pi-web';
 import { browserDetail, operatorOwnerKey } from './browser-activity';
 import { packageHash } from './catalog-submission';
 import { openOperatorSecret, sealOperatorSecret } from './protected-secrets';
-import { allowsPackage, allowsSettings, allowsStep, assertAgentSession, matchesAgentSource, requestGrant, requestHash, submissionKey, type AgentRequest } from './agent-request';
+import { allowsPackage, allowsSettings, allowsStep, assertAgentWorkspace as sessionCurrent, matchesAgentSource,
+  requestGrant, requestHash, submissionKey, type AgentRequest, type AgentWorkspace as Workspace } from './agent-request';
 import { readPrivatePackage, type PrivatePackage } from './private-package';
 import { acquirePrivateGithubRelease, type PrivateGithubPackage } from './github-release-management';
 import { checkDispatcherSetup, inspectDispatcherDefault } from './dispatcher-setup';
@@ -18,21 +18,14 @@ import { parsePinnedOperatorManifest, validateDispatcherData } from './distribut
 import { bindOperatorRuntimeCapability, prepareOperatorActivity, runOperatorActivity } from './orchestrator';
 import type { ManagementExecutionSelection } from './registry';
 
-interface Workspace { bucket: string; sessionId: string; email: string }
 const contextFor = (id: string) => ({ purpose: 'human-access' as const, recordId: `private-request:${id}` });
 const deny = (): never => { throw new Error('Private request unavailable'); };
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 const conflict = () => json({ code: 'CHECK_PRIVATE_REQUEST_STATUS' }, 409);
-async function sessionCurrent(env: Env, ref: Workspace, generation: number) {
-  const session = await new D1SessionRepository(env.USAGE_DB).getSession(ref.bucket, ref.sessionId);
-  if (!session || session.ownerKey !== ref.bucket || session.sessionId !== ref.sessionId || session.lifecycleGeneration !== generation
-    || session.lifecycleState !== 'running' || session.terminationIntentId || session.boundaryActivityId || !isPiWebEligible(session)) deny();
-  await assertAgentSession(env, { bucket: ref.bucket, sessionId: ref.sessionId, generation }, ref.email);
-}
 
 /** Called only after same-origin browser mutation checks. The request never supplies its principal or a grant ID. */
 export async function grantOperatorRequest(env: Env, ref: Workspace, principal: OperatorPrincipal, input: z.infer<typeof requestGrant>) {
-  const { generation, submission, scope, requestHash, text } = requestGrant.parse(input);
+  const { generation, submission, scope, requestHash, text, destination } = requestGrant.parse(input);
   if (text && packageHash(text) !== requestHash) return deny();
   if (!operatorDeployment(env) || !env.OPERATOR_REGISTRY || !env.OPERATOR_ACTIVITY || !principal.routingGroups
     || ref.email.toLowerCase() !== principal.human.email.toLowerCase()) return deny();
@@ -52,7 +45,7 @@ export async function grantOperatorRequest(env: Env, ref: Workspace, principal: 
   // must still fit this intersection before the pin or any protected effect is authorized.
   const effective = { ...scope, inference: scope.inference && limits.inference };
   if (!await registry.bindAgentRequest({ id, bucket: ref.bucket, sessionId: ref.sessionId, generation, ownerKey, requestHash,
-    submission, scope: effective, controlsRevision: controls.revision, ciphertext, expiresAt, revision: 0 }, principal.human)) return deny();
+    submission, ...(destination && { delivery: { destination } }), scope: effective, controlsRevision: controls.revision, ciphertext, expiresAt, revision: 0 }, principal.human)) return deny();
   return { id, expiresAt };
 }
 
@@ -101,7 +94,7 @@ function status({ grant, selection, compiler }: Current) {
 const commandBody = { configure: z.strictObject({ configuration: z.record(z.string(), z.json()) }),
   test: z.strictObject({ invocation: z.json() }), cancelBeforePin: z.strictObject({ issuedOnly: z.literal(true).optional() }),
   empty: z.strictObject({}) };
-const actionName = z.enum(['prompt', 'status', 'inspect', 'install', 'repair', 'configure', 'enable', 'test', 'result', 'cancel']);
+const actionName = z.enum(['prompt', 'delivered', 'status', 'inspect', 'install', 'repair', 'configure', 'enable', 'test', 'result', 'cancel']);
 const githubPin = z.strictObject({ release: z.string().regex(/^[a-f0-9]{64}$/) });
 
 // Only the browser-bound source is fetched. The workspace receives no token or download URL.
@@ -125,9 +118,14 @@ export async function handleAgentLifecycle(request: Request, env: Env, ref: Work
     const url = new URL(request.url);
     if (request.method !== 'POST' || url.origin !== 'https://operator.internal' || url.search || url.hash
       || !url.pathname.startsWith('/v1/private/') || ['authorization', 'cookie', 'cf-access-jwt-assertion', 'x-service-auth'].some(key => request.headers.has(key))) return deny();
-    const action = actionName.parse(url.pathname.slice('/v1/private/'.length));
+    const name = url.pathname.slice('/v1/private/'.length);
     const hash = requestHash.parse(request.headers.get('x-codeflare-request'));
     const submission = submissionKey.parse(request.headers.get('x-codeflare-submission'));
+    if (name === 'propose' || name === 'answer') {
+      const reply = await workspaceProposal(request, env, ref, name, hash, submission);
+      return reply ? json(reply) : deny();
+    }
+    const action = actionName.parse(name);
     if (action === 'cancel' && !request.headers.has('x-codeflare-grant')) {
       // Direct input may be aborted before either the browser or the initial status call returns.
       if (!operatorDeployment(env) || !env.OPERATOR_REGISTRY || !env.OPERATOR_ACTIVITY) return deny();
@@ -152,10 +150,24 @@ export async function handleAgentLifecycle(request: Request, env: Env, ref: Work
       return latest;
     };
     const digest = request.headers.get('x-codeflare-build');
-    if (action === 'prompt') {
-      if (revision !== 0 || !original.text || packageHash(original.text) !== hash || request.body) return deny();
-      return json({ id, text: original.text });
+    if (action === 'prompt' || action === 'delivered') {
+      const target = grant.delivery?.destination;
+      if (!target || revision !== 0 || !original.text || packageHash(original.text) !== hash
+        || request.headers.get('x-codeflare-conversation') !== target.conversation
+        || request.headers.get('x-codeflare-surface') !== target.surface) return deny();
+      // A bodyless POST can arrive as an empty stream. Reject bytes, not the stream itself.
+      await readBoundedStream(request.body, 0, 'Private handoff', request.signal);
+      if (action === 'prompt') {
+        if (!await registry.advanceAgentDelivery(grant)) return conflict();
+        return json({ id, text: original.text });
+      }
+      const entryId = request.headers.get('x-codeflare-entry');
+      if (request.headers.get('x-codeflare-grant') !== id || request.headers.get('x-codeflare-revision') !== '0'
+        || !entryId || !/^[a-zA-Z0-9_-]{1,128}$/.test(entryId) || !await registry.advanceAgentDelivery(grant, entryId)) return conflict();
+      return json({ saved: true });
     }
+    // Direct chat has no panel text. A panel grant stays inert until Pi saved its exact user entry.
+    if (original.text && !grant.delivery?.entryId && action !== 'cancel') return deny();
     const upload = action === 'install' || action === 'repair';
     if (action !== 'status' && (request.headers.get('x-codeflare-grant') !== id || action !== 'cancel'
       && (request.headers.get('x-codeflare-revision') !== String(revision) || !upload && digest !== (grant.build ?? null)))) return conflict();

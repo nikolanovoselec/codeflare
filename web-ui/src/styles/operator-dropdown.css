@@ -1,13 +1,31 @@
-/* Use the same compact mono hierarchy as Codeflare's existing panels.
-   Portal coordinates and the mobile bottom-sheet anchor remain header-owned. */
-/* Only the frontmost view paints a shade. Keep the existing document click handlers. */
+dialog.operator-proposal {
+  width: min(38rem, calc(100vw - 24px)); max-height: calc(100dvh - 32px); margin: auto;
+  box-sizing: border-box; padding: var(--space-4); background: var(--color-floating-panel);
+  border: 1px solid var(--color-border-default); border-radius: var(--radius-md); box-shadow: var(--shadow-lg);
+  color: var(--color-text-secondary); font: var(--text-base)/var(--leading-normal) var(--font-mono); overflow-wrap: anywhere;
+}
+dialog.operator-proposal[open] { display: flex; flex-direction: column; gap: var(--space-3); }
+.operator-proposal::backdrop { background: var(--color-overlay-backdrop); }
+.operator-proposal .operator-dropdown-body { flex: 0 1 auto; gap: var(--space-3); overscroll-behavior: contain; }
+.operator-proposal :is(header, footer) { flex-shrink: 0; }
+.operator-proposal :is(header, section, fieldset) { display: grid; min-width: 0; gap: var(--space-2); }
+.operator-proposal :is(ul, fieldset) { margin: 0; padding: 0; list-style: none; border: 0; }
+.operator-proposal li { padding-block: var(--space-2); border-top: 1px solid var(--color-border-subtle); unicode-bidi: plaintext; }
+.operator-proposal label { display: flex; gap: var(--space-2); align-items: center; min-height: 40px; color: var(--color-text-primary); }
+.operator-proposal label:has(input:not([type=radio])) { flex-direction: column; align-items: stretch; }
+.operator-proposal input[type=radio] { margin: 0; accent-color: var(--color-accent); }
+.operator-proposal .operator-dropdown-actions { padding-top: var(--space-3); border-top: 1px solid var(--color-border-default); }
+.operator-proposal .operator-dropdown-actions button[data-destructive=true] { border-color: var(--color-error-border); color: var(--color-error); background: var(--color-bg-surface); }
+
+/* Only the frontmost view paints a shade. The portal, not the iframe, owns outside clicks. */
+.operator-activity-backdrop { pointer-events: auto; touch-action: none; }
+.operator-role:has(> .operator-role-help)::before { pointer-events: none; }
 .operator-activity-backdrop,
 .operator-role:has(> .operator-role-help)::before {
   content: '';
   position: fixed;
   inset: 0;
   z-index: 209;
-  pointer-events: none;
   background: var(--color-overlay-backdrop);
 }
 body:has(.operator-activity-backdrop) :is(.storage-panel-backdrop, .settings-backdrop),
@@ -17,17 +35,25 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
   background: transparent;
 }
 .operator-dropdown.operator-activity-panel {
-  width: min(400px, calc(100vw - 2 * var(--space-3)));
-  height: auto; min-height: 0;
-  max-height: min(60vh, calc(100dvh - 84px)); padding: var(--space-3);
-  color: var(--color-text-secondary); font-family: var(--font-mono); font-size: var(--text-xs);
-  line-height: var(--leading-normal); gap: var(--space-2); overflow-wrap: anywhere;
+  --operator-height: min(54rem, calc(100dvh - var(--operator-top, 0px) - var(--operator-bottom, 0px) - 16px));
+  width: min(30rem, calc(100vw - 24px));
+  height: auto; min-height: 0; max-height: var(--operator-height);
+  padding: var(--space-4); overflow-y: auto; overscroll-behavior: contain;
+  color: var(--color-text-secondary); font: var(--text-base)/var(--leading-normal) var(--font-mono);
+  gap: var(--space-3); overflow-wrap: anywhere;
 }
-.operator-dropdown.operator-activity-panel--active { height: min(60vh, calc(100dvh - 84px)); }
+.operator-dropdown.operator-activity-panel--active {
+  width: min(42rem, calc(100vw - 24px)); height: var(--operator-height);
+}
+.operator-dropdown .operator-activity-state {
+  justify-items: center; align-content: safe center; text-align: center; text-wrap: balance;
+  padding: var(--space-4) var(--space-2); gap: var(--space-2); min-width: 0;
+}
+.operator-dropdown :is(.operator-dropdown-body, .operator-activity-list):has(> .operator-activity-state:only-child) { align-content: safe center; }
 .operator-dropdown h2, .operator-dropdown h3, .operator-dropdown h4, .operator-dropdown h5, .operator-dropdown p { margin: 0; }
 .operator-activity-trigger.header-icon-button[aria-expanded="true"] { background: var(--color-accent-muted); color: var(--color-accent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 32%, transparent); }
-.operator-dropdown h2 { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
+.operator-dropdown h2 { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-base); }
 .operator-dropdown h2 svg, .operator-release-result svg { color: var(--color-accent); }
 .operator-dropdown h2, .operator-dropdown h3, .operator-dropdown h4 {
   font-weight: var(--font-semibold); text-transform: uppercase; letter-spacing: 0.05em;
@@ -38,15 +64,17 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-dropdown > footer button, .operator-dropdown .operator-dropdown-actions button, .operator-installed-item button:has(> svg),
 .operator-release-result a { display: inline-flex; gap: var(--space-1); align-items: center; justify-content: center; }
 .operator-dropdown svg { flex-shrink: 0; }
-.operator-dropdown h3, .operator-dropdown h4, .operator-dropdown h5, .operator-dropdown small { font-size: var(--text-xs); }
-.operator-dropdown .operator-activity-item > div > strong { font-size: var(--text-sm); font-weight: var(--font-medium); }
+.operator-dropdown h3, .operator-dropdown h4 { font-size: var(--text-base); }
+.operator-dropdown h5, .operator-dropdown small { font-size: var(--text-sm); }
+.operator-dropdown .operator-activity-item > div > strong { font-size: var(--text-base); font-weight: var(--font-medium); }
 .operator-dropdown button, .operator-dropdown input, .operator-dropdown select { font: inherit; }
 .operator-dropdown button, .operator-dropdown select, .operator-dropdown input:not([type="checkbox"]) {
-  min-height: 32px; min-width: 0; max-width: 100%; box-sizing: border-box;
+  min-height: 36px; min-width: 0; max-width: 100%; box-sizing: border-box;
   border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
   padding: var(--space-1) var(--space-3); background: var(--color-bg-surface); color: var(--color-text-primary);
 }
-.operator-dropdown button { cursor: pointer; font-weight: var(--font-medium); }
+.operator-dropdown button { cursor: pointer; font-weight: var(--font-medium); white-space: normal; overflow-wrap: anywhere; }
+.operator-dropdown :where(button:has(> svg)) { display: inline-flex; gap: var(--space-2); align-items: center; justify-content: center; }
 .operator-dropdown button, .operator-dropdown select { text-transform: uppercase; letter-spacing: 0.02em; }
 .operator-dropdown button:hover:not(:disabled) { background: var(--color-bg-muted); }
 .operator-dropdown button:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -78,7 +106,7 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-catalog-badges small { padding-inline: var(--space-1); border-radius: var(--radius-sm); border: 1px solid var(--color-border-default);
   background: var(--color-bg-tertiary); }
 .operator-dropdown .operator-catalog-title { align-items: center; }
-.operator-catalog-title h3, .operator-dropdown .operator-submission h3 { font-size: var(--text-sm); color: var(--color-text-primary); }
+.operator-catalog-title h3, .operator-dropdown .operator-submission h3 { font-size: var(--text-base); color: var(--color-text-primary); }
 .operator-catalog-title h3 + :is(p, small) { display: block; margin-top: var(--space-1); }
 .operator-catalog-access dt { display: flex; gap: var(--space-2); align-items: start; }
 .operator-dropdown .operator-catalog-access dt:not(:has(svg)) { padding-inline-start: calc(16px + var(--space-2)); }
@@ -102,7 +130,7 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-submission .operator-catalog-title { border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
   padding: var(--space-3); background: var(--color-bg-surface); }
 .operator-submission label { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
-.operator-submission textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; color: var(--color-text-primary);
+.operator-submission textarea { width: 100%; min-width: 0; box-sizing: border-box; resize: vertical; font: inherit; color: var(--color-text-primary);
   background: var(--color-bg-surface); border: 1px solid var(--color-border-default); border-radius: var(--radius-md); padding: var(--space-2); }
 .operator-submission textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .operator-submission .operator-dropdown-actions { border-top: 1px solid var(--color-border-default); padding-top: var(--space-2); }
@@ -124,7 +152,7 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-dropdown .operator-run-search:focus-within { border-color: var(--color-accent); outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .operator-dropdown .operator-run-search input { flex: 1; min-height: 0; min-width: 0; width: 100%; padding: 0; border: 0; background: transparent; }
 .operator-dropdown .operator-run-search input:focus { outline: none; box-shadow: none; }
-.operator-dropdown .operator-dropdown-heading select { min-width: 0; max-width: 60%; font-size: var(--text-xs); }
+.operator-dropdown .operator-dropdown-heading select { min-width: 0; max-width: 60%; font-size: var(--text-sm); }
 .operator-dropdown-muted, .operator-dropdown small, .operator-run-metadata { color: var(--color-text-secondary); }
 .operator-dropdown .operator-activity-list { min-width: 0; grid-template-columns: minmax(0, 1fr); margin: 0; gap: var(--space-2); }
 .operator-dropdown :is(.operator-dropdown-body, .operator-activity-list) { overscroll-behavior: contain; scroll-padding-block: var(--space-2); }
@@ -170,26 +198,18 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-private-test > div[id]:not([hidden]) { display: grid; gap: var(--space-2); padding-top: var(--space-2); }
 .operator-dropdown .operator-private-test > div > button { justify-self: start; color: var(--color-accent); background: transparent; border: 0; padding-inline: var(--space-1); }
 .operator-scheduling-fields { display: grid; min-width: 0; gap: var(--space-2); }
-.operator-dropdown .operator-scheduling-fields fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: var(--space-3); }
+.operator-dropdown .operator-scheduling-fields fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .operator-dropdown .operator-scheduling-fields fieldset label { gap: var(--space-2); color: var(--color-text-primary); }
 .operator-dropdown .operator-scheduling-fields fieldset :is(input:not([type="checkbox"]), select, textarea) { width: 100%; min-width: 0; }
-.operator-dropdown .operator-scheduling-fields .operator-automatic-field { justify-content: space-between; flex-direction: row-reverse; }
-.operator-dropdown .operator-scheduling-fields .operator-automatic-field input { appearance: none; width: 36px; height: 20px; margin: 0;
-  border: 1px solid var(--color-border-default); border-radius: 20px; background: var(--color-bg-muted); cursor: pointer; flex: none; }
-.operator-dropdown .operator-automatic-field input::before { display: block; content: ''; margin: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--color-text-secondary); }
-@media (forced-colors: active) {
-  .operator-dropdown .operator-scheduling-fields .operator-automatic-field input { appearance: auto; }
-  .operator-dropdown .operator-automatic-field input::before { content: none; }
-}
-.operator-dropdown .operator-automatic-field input:checked { background: var(--color-accent); border-color: var(--color-accent); }
-.operator-dropdown .operator-automatic-field input:checked::before { margin-inline-start: 18px; background: var(--color-accent-contrast); }
-.operator-dropdown .operator-automatic-field input:disabled { opacity: .55; cursor: not-allowed; }
+.operator-dropdown .operator-scheduling-fields .admin-help-text { color: var(--color-text-secondary); font-size: var(--text-sm); }
+.operator-dropdown .operator-scheduling-fields :is(input, select):focus-visible { outline-offset: -2px; }
 .operator-dropdown .operator-scheduling-fields input[type="file"] { max-width: 100%; min-width: 0; }
 .operator-import-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 .operator-import-actions .operator-primary-action { flex: 1 1 auto; }
 .operator-create h3 { display: flex; align-items: center; gap: var(--space-2); }
 .operator-create h3 svg { color: var(--color-accent); }
-.operator-create select { min-width: 0; width: 100%; }
+.operator-dropdown-body.operator-create { grid-auto-rows: max-content; }
+.operator-create textarea { min-height: calc(5lh + 2 * var(--space-2) + 2px); line-height: var(--leading-normal); }
 .operator-create .operator-dropdown-actions { flex-wrap: wrap; }
 .operator-import-actions > button { display: inline-flex; gap: var(--space-2); align-items: center; justify-content: center; }
 .operator-dropdown .operator-import { gap: var(--space-3); }
@@ -211,12 +231,11 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-installed-manual > button { flex-shrink: 0; }
 .operator-dropdown .operator-recovery-trigger { display: inline-grid; place-items: center; width: 44px; min-width: 44px; min-height: 44px; padding: 0; }
 .operator-run-status { flex-shrink: 0; max-width: 50%; font-size: var(--text-xs); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); background: var(--color-bg-muted); }
-.operator-run-status[data-status="completed"] { color: var(--color-success); background: var(--color-success-muted); }
-.operator-run-status[data-status="failed"], .operator-run-status[data-status="unknown"] { color: var(--color-warning); background: var(--color-warning-muted); }
+.operator-run-status[data-status="Finished"] { color: var(--color-success); background: var(--color-success-muted); }
+.operator-run-status:is([data-status="Failed"], [data-status="Blocked"], [data-status="Partial success"])  { color: var(--color-warning); background: var(--color-warning-muted); }
 .operator-dropdown .operator-run-outcomes { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-3);
   font-size: var(--text-xs); color: var(--color-text-primary); }
-.operator-run-status { text-transform: capitalize; }
-.operator-run-status:is([data-status="queued"], [data-status="running"], [data-status="waiting"]) { color: var(--color-accent); background: var(--color-accent-muted); }
+.operator-run-status[data-status="In progress"] { color: var(--color-accent); background: var(--color-accent-muted); }
 .operator-activity-detail, .operator-run-metadata, .operator-scheduling { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-2); }
 .operator-dropdown .operator-activity-reports { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .operator-dropdown .operator-back-action { justify-self: start; display: inline-flex; align-items: center; gap: var(--space-1);
@@ -225,7 +244,7 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-dropdown .operator-dropdown-actions { padding-top: var(--space-2); border-top: 1px solid var(--color-border-default); }
 .operator-dropdown-actions .operator-primary-action { flex: 0 1 auto; margin-inline-start: auto; }
 .operator-dropdown .operator-actions { margin-block: var(--space-2); }
-.operator-dropdown .operator-diagnostic-panel { display: grid; gap: var(--space-3); min-width: 0; font-size: var(--text-xs); }
+.operator-dropdown .operator-diagnostic-panel { display: grid; gap: var(--space-3); min-width: 0; font-size: var(--text-base); }
 .operator-dropdown .operator-diagnostic-panel :is(p, li, dd, section) { min-width: 0; overflow-wrap: anywhere; }
 .operator-dropdown :is(.operator-diagnostic-diagnosis, .operator-diagnostic-retention, .operator-diagnostic-history,
   .operator-diagnostic-detail, .operator-diagnostic-coverage, .operator-diagnostic-export, .operator-diagnostic-capsule,
@@ -249,13 +268,16 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-dropdown .operator-diagnostic-capsule { margin: 0; padding: var(--space-3); border-radius: var(--radius-sm); background: var(--color-bg-muted); }
 .operator-dropdown .operator-diagnostic-sources { padding-inline-start: var(--space-4); margin: 0; }
 .operator-dropdown .operator-diagnostic-panel :is(h3, h4, h5) { margin: 0; }
-.operator-run-metadata { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--color-border-default); font-size: var(--text-xs); }
+.operator-run-metadata { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--color-border-default); font-size: var(--text-sm); }
+.operator-dropdown details > summary { cursor: pointer; color: var(--color-accent); padding-block: var(--space-2); }
+.operator-dropdown .operator-diagnostic-panel > button { justify-self: start; }
+.operator-dropdown .operator-result-item { line-height: var(--leading-normal); }
 .operator-full-id { user-select: all; overflow-wrap: anywhere; }
 .operator-full-assessment { white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--leading-relaxed, 1.6); }
 .operator-dropdown .operator-full-assessment { margin-top: var(--space-2); line-height: var(--leading-normal); }
 .operator-result-item summary { cursor: pointer; color: var(--color-accent); }
 .operator-dropdown a { color: var(--color-accent); overflow-wrap: anywhere; }
-.operator-dropdown label { display: grid; gap: var(--space-1); font-size: var(--text-xs); }
+.operator-dropdown label { display: grid; gap: var(--space-1); font-size: var(--text-base); }
 .operator-dropdown input[type="checkbox"] { accent-color: var(--color-accent); }
 .operator-scheduling label:has(input[type="checkbox"]) { display: flex; align-items: center; gap: var(--space-2); }
 .operator-dropdown .operator-scheduling input[type="checkbox"] { flex-shrink: 0; margin: 0; }
@@ -269,14 +291,15 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-dropdown > footer { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
   padding-top: var(--space-2); border-top: 1px solid var(--color-border-default); }
 .operator-dropdown .operator-dropdown-body > footer { padding-top: var(--space-2); border-top: 1px solid var(--color-border-default); }
-.operator-dropdown-notice { font-size: var(--text-xs); }
+.operator-dropdown-notice { font-size: var(--text-sm); }
 /* On short viewports, scroll the whole panel instead of clipping its fixed controls. */
 @media (max-height: 590px) {
   .operator-dropdown.operator-activity-panel { overflow-y: auto; }
   .operator-dropdown .operator-dropdown-view { flex: none; }
 }
 @media (max-width: 640px) {
-  .operator-dropdown.operator-activity-panel { width: auto; max-height: min(60dvh, calc(100dvh - 24px));
+  .operator-dropdown.operator-activity-panel { width: auto; bottom: var(--operator-bottom, 0px); padding: var(--space-3);
+    --operator-height: min(85dvh, calc(100dvh - var(--operator-bottom, 0px) - 16px));
     padding-bottom: max(var(--space-3), env(safe-area-inset-bottom, 0px)); }
   .operator-dropdown button, .operator-dropdown select, .operator-dropdown input:not([type="checkbox"]), .operator-dropdown .operator-run-search { min-height: 36px; }
   .operator-dropdown .operator-run-search { min-height: 43.2px; }
@@ -287,5 +310,5 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
   .operator-dropdown .operator-activity-item nav :is(button, a) { min-height: 36px; }
   .operator-dropdown .operator-import-actions button { padding-inline: var(--space-2); }
   .operator-dropdown .operator-catalog-purpose { -webkit-line-clamp: 1; }
-  .operator-dropdown.operator-activity-panel--active { height: min(60dvh, calc(100dvh - 24px)); }
+  .operator-dropdown .operator-dropdown-segments [role="tab"] { font-size: var(--text-sm); }
 }

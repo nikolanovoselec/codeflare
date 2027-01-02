@@ -26,7 +26,7 @@ export function captureCounts(storage: Storage, pin: string | undefined) {
   try {
     const [row] = storage.sql.exec('SELECT pending, verified, unacknowledged, missing FROM dispatcher_capture_health WHERE pin = ?', pin);
     if (row && counter(row.pending) && counter(row.verified) && counter(row.unacknowledged) && counter(row.missing)) {
-      return { pending: row.pending, verified: row.verified, unacknowledged: row.unacknowledged, missing: row.missing || null };
+      return { pending: row.pending, verified: row.verified, unacknowledged: row.unacknowledged, missing: row.missing };
     }
   } catch { /* No capture or unavailable storage is not a successful acknowledgement. */ }
 }

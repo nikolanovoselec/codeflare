@@ -340,16 +340,24 @@ describe('REQ-OPERATOR-049: /operators management interface', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Register operator' }));
     const form = screen.getByRole('region', { name: 'Register operator' });
     const invoker = within(form).getByRole('group', { name: /initial invoker/i });
-    expect(await within(invoker).findByRole('checkbox', { name: /invoker@example.test/i })).toBeInTheDocument();
-    expect(within(form).getAllByRole('checkbox', { name: /review-team/i })).toHaveLength(2);
-    expect(within(form).getByText(/unverified configured groups cannot be assigned: Display Team/i)).toBeInTheDocument();
-    expect(within(form).queryByRole('checkbox', { name: /Display Team/i })).not.toBeInTheDocument();
-    expect(within(form).getByRole('checkbox', { name: /inference/i })).toBeInTheDocument();
+    expect(await within(form).findByText(/unverified configured groups cannot be assigned: Display Team/i)).toBeInTheDocument();
+    const manager = within(form).getByRole('group', { name: /initial manager/i });
+    for (const audience of [manager, invoker]) {
+      const picker = within(audience).getByRole('combobox', { name: /users.*groups/i });
+      fireEvent.input(picker, { target: { value: 'team' } });
+      expect(within(audience).getByRole('option', { name: /review-team/i })).toBeVisible();
+      expect(within(audience).queryByRole('option', { name: /Display Team/i })).toBeNull();
+      fireEvent.keyDown(picker, { key: 'Escape' });
+    }
     expect(within(form).getByRole('combobox', { name: /operator resource profile/i })).toBeInTheDocument();
     expect(within(form).queryByRole('textbox', { name: /manager users|manager groups|operator capabilities/i })).not.toBeInTheDocument();
-    fireEvent.click(within(invoker).getByRole('checkbox', { name: /invoker@example.test/i }));
-    fireEvent.click(within(invoker).getByRole('checkbox', { name: /review-team/i }));
-    fireEvent.click(within(form).getByRole('checkbox', { name: /inference/i }));
+    const search = within(invoker).getByRole('combobox', { name: /users.*groups/i });
+    fireEvent.input(search, { target: { value: 'invoker' } });
+    fireEvent.click(within(invoker).getByRole('option', { name: /invoker@example.test/i }));
+    fireEvent.input(search, { target: { value: 'review' } });
+    fireEvent.click(within(invoker).getByRole('option', { name: /review-team/i }));
+    expect(within(invoker).getByText(/2 selected/i)).toBeVisible();
+    fireEvent.click(within(form).getByRole('switch', { name: /inference/i }));
     fireEvent.change(within(form).getByRole('combobox', { name: /operator resource profile/i }), { target: { value: 'review-profile' } });
     fireEvent.input(within(form).getByRole('textbox', { name: 'GitHub repository URL' }), { target: { value: 'https://github.com/acme/review' } });
     fireEvent.input(within(form).getByLabelText('Repository-read PAT'), { target: { value: 'opaque-token' } });
@@ -373,7 +381,7 @@ describe('REQ-OPERATOR-049: /operators management interface', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Register operator' }));
     const form = screen.getByRole('region', { name: 'Register operator' });
     const restrictions = await within(form).findByRole('group', { name: 'Operator actions and scope' });
-    const session = await within(restrictions).findByRole('checkbox', { name: /session access/i });
+    const session = await within(restrictions).findByRole('switch', { name: /session access/i });
     expect(within(form).getByRole('button', { name: 'Register source' })).toBeDisabled();
     expect(within(form).getByText(/initial capabilities and scope within environment limits/i)).toBeInTheDocument();
     fireEvent.click(session);
@@ -419,7 +427,7 @@ describe('REQ-OPERATOR-049: /operators management interface', () => {
     fireEvent.click(within(installed).getByText('Technical details', { selector: 'summary' }));
     expect(within(installed).queryByRole('textbox', { name: /configuration json/i })).not.toBeInTheDocument();
     const restrictions = await within(installed).findByRole('group', { name: 'Installation restrictions' });
-    fireEvent.click(within(restrictions).getByRole('checkbox', { name: /inference/i }));
+    fireEvent.click(within(restrictions).getByRole('switch', { name: /inference/i }));
     fireEvent.click(within(installed).getByRole('button', { name: /save restrictions for runner/i }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0]).toMatchObject({ policy: { capabilities: ['inference'], resourceProfileId: null },
@@ -463,13 +471,14 @@ describe('REQ-OPERATOR-049: /operators management interface', () => {
     expect(within(grants).getByText(/missing@example.test.*not listed.*retained/i)).toBeInTheDocument();
     expect(within(grants).getByText(/former-team.*not listed.*retained/i)).toBeInTheDocument();
     const invokers = within(grants).getByRole('group', { name: 'Runners' });
-    fireEvent.click(within(invokers).getByRole('checkbox', { name: 'invoker@example.test' }));
+    fireEvent.input(within(invokers).getByRole('combobox', { name: /users/i }), { target: { value: 'invoker' } });
+    fireEvent.click(within(invokers).getByRole('option', { name: /invoker@example.test/i }));
     fireEvent.click(within(grants).getByRole('button', { name: 'Save permissions' }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0]).toMatchObject({ managers: { users: ['manager@example.test', 'missing@example.test'], groups: [{ issuer: 'https://access.example.test', id: 'former-team' }] },
       invokers: { users: ['invoker@example.test'], groups: [] } });
     await waitFor(() => expect(within(grants).getByRole('button', { name: 'Save permissions' })).toBeEnabled());
-    fireEvent.click(within(grants).getByRole('checkbox', { name: /missing@example.test/i }));
+    fireEvent.click(within(grants).getByRole('button', { name: /remove.*missing@example.test/i }));
     fireEvent.click(within(grants).getByRole('button', { name: 'Save permissions' }));
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1]).toMatchObject({ managers: { users: ['manager@example.test'], groups: [{ issuer: 'https://access.example.test', id: 'former-team' }] } });

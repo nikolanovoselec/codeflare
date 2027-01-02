@@ -4,6 +4,29 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2027-01-02
+
+- [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface), [224](operators.md#req-operator-224-installation-permission-choices-and-explanation), REQ-OPERATOR-068/223: Align the four Administration sections, searchable identity selections and labeled switches. Show missing prerequisites for independent private and curated limits before saving.
+- [REQ-OPERATOR-013](operators.md#req-operator-013-enterprise-operator-administration-authorization), REQ-OPERATOR-044/233: Replace administrator compiler entry with a managed local-build opt-in. Preserve earlier approvals on unrelated edits and warn before revocation blocks existing copies.
+
+- [REQ-OPERATOR-238](operators.md#req-operator-238-owner-delegation-to-a-coding-session), [REQ-AGENT-368](agents.md#req-agent-368-delegated-private-operator-delivery): Send Create with Codeflare to the active chat or focused MultiView pane without a picker. Confirm only a newly saved user message, retain unconfirmed drafts without replay and distinguish the chat reply from installation and test results.
+
+- [REQ-OPERATOR-081](operators.md#req-operator-081-retained-dispatcher-causal-evidence), REQ-OPERATOR-063, REQ-OPERATOR-231: Keep the original protected read refusal and timing across restart, distinguish an interrupted status check from failed work, and show which write still needs verification. A normal prior-receipt miss or blocked replay is not a new failed attempt.
+- [REQ-OPERATOR-091](operators.md#req-operator-091-protected-raw-logging-transport-and-delivery): Report zero recorded capture losses separately from an unavailable counter, even when optional timeline evidence is missing.
+
+- [REQ-OPERATOR-043](operators.md#req-operator-043-catalog-and-installations), [234](operators.md#req-operator-234-administrator-catalog-publication), [237](operators.md#req-operator-237-administrator-submission-review): Administrators can find approved submissions beside registrations, inspect version history and change or withdraw each audience without accessing the creator’s installation.
+- [REQ-OPERATOR-067](operators.md#req-operator-067-verified-catalog-identity-and-search), [235](operators.md#req-operator-235-personal-catalog-activation): An administrator can set one searchable Catalog display name across versions. Verified package identity and personal installation names remain unchanged.
+
+- [REQ-OPERATOR-043](operators.md#req-operator-043-catalog-and-installations), REQ-OPERATOR-226, REQ-OPERATOR-239, REQ-OPERATOR-240: Disable or confirm removal of an owned copy without losing history or releasing outstanding claims. Reinstall with fresh settings and no schedule.
+- [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction), REQ-OPERATOR-235, REQ-OPERATOR-236: Name private copies at import or later, distinguish them from Catalog copies on links and upgrades, and show existing review status without offering duplicate submissions.
+- [REQ-OPERATOR-058](operators.md#req-operator-058-guided-dispatcher-invocation), REQ-OPERATOR-099: Show the saved repository in manual review instead of asking for a second optional target.
+
+- REQ-OPERATOR-040, REQ-OPERATOR-042, [REQ-OPERATOR-086](operators.md#req-operator-086-dropdown-runs-and-installed-workspace), REQ-OPERATOR-209: Size the Operator workspace to available space. Preserve pending actions and drafts, intercept outside clicks over embedded panes, and keep form controls, descriptions and five prompt lines readable at the selected scale.
+
+- [REQ-OPERATOR-020](operators.md#req-operator-020-operator-scoped-r2-interception), REQ-OPERATOR-014, REQ-OPERATOR-220, REQ-OPERATOR-224, REQ-OPERATOR-230: Enterprise and onboarding can authorize private and curated Dispatcher packages to read and write their own scoped R2 objects. The parent checks permissions on every operation and replay; packages receive neither bucket credentials nor access to Pi or Conductor files.
+
+- [REQ-AGENT-369](agents.md#req-agent-369-approved-local-check-setup): Use the existing countdown for setup approval. With temporary dependencies, render Solid components through the browser runtime and load the Workers Agents SDK and scoped Pi OAuth without running install scripts.
+
 ## 2027-01-01
 
 - [REQ-OPERATOR-236](operators.md#req-operator-236-private-creator-submission): Let the original creator preview and submit a newer verified GitHub release for separate Catalog review without reimporting, replacing either copy or carrying over approval. Codeflare verifies the owner’s access to the original repository before each follow-up resubmission and preserves feedback if GitHub denies access or policy blocks the proposal but allows a replacement.

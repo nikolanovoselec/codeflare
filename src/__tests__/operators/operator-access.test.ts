@@ -320,6 +320,18 @@ describe('REQ-OPERATOR-045: delegated management and invocation', () => {
     actor.role = 'user';
     expect((await request(path, 'POST', { ...controls, revision: 1 })).status).toBe(404);
   }));
+  it('REQ-OPERATOR-013/044: Enterprise administrators can opt in and revoke local builds without changing audiences or limits', async () => withApi(async request => {
+    actor.role = 'admin';
+    const path = '/api/operator-management/access';
+    const before = await (await request(path)).json() as { revision: number; allowLocalBuilds: boolean };
+    expect(before.allowLocalBuilds).toBe(false);
+    const limits = { inference: false, githubRead: false, githubWrite: false, httpHosts: [], portalTools: [], r2: false, automatic: false };
+    const enable = { ...before, capabilityLimits: { private: limits, curated: limits }, allowLocalBuilds: true };
+    expect(await (await request(path, 'POST', enable)).json()).toEqual({ ...enable, revision: before.revision + 1 });
+    const revoke = { ...enable, revision: before.revision + 1, allowLocalBuilds: false };
+    expect((await request(path, 'POST', revoke)).status).toBe(200);
+    expect(await (await request(path)).json()).toEqual({ ...revoke, revision: before.revision + 2 });
+  }));
   it('REQ-OPERATOR-013: only administrators set independent audiences; saved permissions survive older writes', async () => withApi(async (request, registry) => {
     const nobody = { mode: 'nobody', users: [], groups: [] };
     const everyone = { ...nobody, mode: 'everyone' };

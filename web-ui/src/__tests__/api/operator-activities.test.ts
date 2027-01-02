@@ -22,6 +22,23 @@ describe('REQ-OPERATOR-080/081: public SDK diagnostic browser wire', () => {
   it('accepts bounded public counters without claiming private SDK coordinates', () => {
     expect(diagnosticRecordSchema.parse(record)).toEqual(record);
   });
+  it('REQ-OPERATOR-084: validates source refusals against the original host event and read operation only', () => {
+    const operationDigest = 'b'.repeat(64), requestDigest = 'a'.repeat(64), id = `o-1-${operationDigest}`;
+    const cause = { service: 'github', publicCode: 'source-incomplete', transportStatus: 422, operationId: id,
+      timestamp: record.timestamp, durationMs: 17 };
+    const event = { ...record, owner: 'host', boundary: 'effect', origin: 'originating', outcome: 'failed', code: 'tool-failed',
+      publicSdk: undefined, source: { ...record.source, package: 'codeflare', boundary: 'effect' }, correlation: { logicalOrdinal: 0, requestDigest }, cause };
+    const read = { kind: 'operation', id, generation: 1, operationDigest, ordinal: 0, status: 'completed', operationKind: 'source-read',
+      requestDigest, responseDigest: 'c'.repeat(64), binding: null, hostInference: null, association: 'verified', availability: 'retained', cause };
+    for (const valid of [event, read]) {
+      expect(diagnosticRecordSchema.parse(valid)).toEqual(valid);
+      for (const bad of [{ ...cause, body: 'private' }, { ...cause, operationId: `o-2-${operationDigest}` }, { ...cause, transportStatus: 200 }]) {
+        expect(diagnosticRecordSchema.safeParse({ ...valid, cause: bad }).success).toBe(false);
+      }
+    }
+    for (const invalid of [{ ...event, owner: 'sdk' }, { ...event, outcome: 'completed' }, { ...read, operationKind: 'source-mutation' },
+      { ...read, cause: { ...cause, operationId: `o-1-${requestDigest}` } }]) expect(diagnosticRecordSchema.safeParse(invalid).success).toBe(false);
+  });
   it('rejects a public observation claiming an unrelated native attempt identity', () => {
     expect(diagnosticRecordSchema.safeParse({ ...record,
       correlation: { ...record.correlation, sdkAttemptDigest: 'c'.repeat(64) } }).success).toBe(false);

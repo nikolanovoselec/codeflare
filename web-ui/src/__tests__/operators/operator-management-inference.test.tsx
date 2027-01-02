@@ -130,7 +130,7 @@ describe('REQ-OPERATOR-096 AC4/5/6/7: effective inference for your next manual r
     render(() => <OperatorManagement />);
     await waitFor(() => expect(status()).toHaveTextContent('Managed selection'));
     fireEvent.click(screen.getByText('Advanced settings', { selector: 'summary' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'default allow Gateway route Draft Gateway' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'default allow Gateway route Draft Gateway' }));
     expect(status()).toHaveTextContent('saved-route');
     fireEvent.click(screen.getByRole('button', { name: 'Save restrictions for default' }));
     await waitFor(() => expect(writes).toEqual([{ revision: 2, configuration: installation.configuration,

@@ -6,7 +6,8 @@ import * as api from '../api/operator-management';
 import { capabilityTitle, denied, failure } from '../lib/operator-presentation';
 import { ApiError } from '../api/fetch-helper';
 import OperatorManagementActivity from './OperatorManagementActivity';
-import OperatorPublication from './OperatorPublication';
+import OperatorPublication, { type AudiencePicker } from './OperatorPublication';
+import OperatorGrantPicker from './OperatorGrantPicker';
 import OperatorSubmissions from './OperatorSubmissions';
 import { activateApplicationRuns } from '../api/operator-activities';
 import { runSettingsHelp, runSettingsSaved } from './OperatorRunSettings';
@@ -50,7 +51,8 @@ const SourceResponseField: Component<{ label: string; value?: number; max: numbe
 };
 const lines = (value: string) => [...new Set(value.split('\n').map(line => line.trim()).filter(Boolean))];
 const name = (operator: api.ManagementSummary) => {
-  if (operator.name === 'Conductor Review' && operator.profile === 'conductor' && operator.repositoryId === 1380652764
+  if (operator.displayName) return operator.displayName;
+  if (operator.profile === 'conductor' && operator.name === 'Conductor Review' && operator.repositoryId === 1380652764
     && operator.repositoryUrl === 'https://github.com/nikolanovoselec/codeflare-operator-conductor') return 'Pull Request Reviewer';
   return operator.name ?? operator.repositoryUrl ?? operator.id;
 };
@@ -58,7 +60,7 @@ const category = (operator: api.ManagementSummary) => operator.profile === 'cond
 const releaseLabel = (release: api.ManagementRelease) => release.tagName ?? release.version ?? `GitHub release #${release.githubReleaseId}`;
 const published = (date: string) => new Date(date).toLocaleString(undefined, { timeZone: 'UTC', timeZoneName: 'short' });
 const releaseDisplay = (release: api.ManagementRelease) => `${releaseLabel(release)}${release.publishedAt ? ` · Published ${published(release.publishedAt)}` : ''}`;
-const catalogInstallation = (operator: api.ManagementSummary) => ({
+const catalogInstallation = (operator: Exclude<api.ManagementSummary, { catalogOnly: true }>) => ({
   count: operator.installationCount && operator.installationCount > 1 ? `${operator.installationCount} configurations` : '',
   pin: operator.installedTagName ?? 'version details unavailable',
   published: operator.installedGithubReleaseId
@@ -71,6 +73,55 @@ const ReleaseChoices: Component<{ label: string; releases: api.ManagementRelease
       <span class="admin-form-field"><strong>{releaseLabel(item)}</strong><small class="admin-help-text">{!item.tagName && !item.version ? 'Version unavailable · ' : ''}{item.publishedAt ? `Published ${published(item.publishedAt)}` : 'Publication time unavailable'} · {item.approved ? 'Approved' : 'Requires approval'}</small><Show when={item.description}><small class="admin-help-text">{item.description}</small></Show></span>
     </label>
   }</For></fieldset>;
+const CatalogDisplayName: Component<{ detail: api.CatalogDetail; locked: boolean; children?: JSX.Element;
+  perform: (action: () => Promise<unknown>, message: string, section: string) => Promise<void> }> = props => {
+  const [draft, setDraft] = createSignal('');
+  const current = () => name(props.detail.operator);
+  createEffect(() => props.detail, () => { setDraft(current()); });
+  const valid = () => !props.locked && !!props.detail.catalog && !!draft().trim() && draft().trim().length <= 256 && draft().trim() !== current();
+  function save() {
+    const { operator, catalog } = props.detail;
+    if (!catalog || !valid()) return;
+    const command = { revision: operator.revision, controlsRevision: catalog.controlsRevision, displayName: draft().trim() };
+    void props.perform(async () => {
+      const saved = await api.setCatalogDisplayName(operator.id, command);
+      if (saved.revision !== command.revision + 1) throw new Error('Unconfirmed display name');
+    }, 'Catalog display name saved for all versions.', 'display-name');
+  }
+  return <form onSubmit={event => { event.preventDefault(); save(); }}>
+    <label class="admin-form-field"><span>Catalog display name</span>
+      <input type="text" required maxlength="256" value={draft()} disabled={props.locked} onInput={event => setDraft(event.currentTarget.value)} />
+    </label>
+    <p class="admin-help-text">Applies to all versions. Package and installation names stay the same.</p>
+    <Show when={props.detail.operator.displayName && props.detail.operator.name}>{original =>
+      <p class="admin-help-text">Package name: {original()}</p>}</Show>
+    <button type="submit" class="admin-secondary-button" disabled={!valid()}>Save display name</button>
+    {props.children}
+  </form>;
+};
+
+function catalogStatus(publication: api.SubmissionReview['publication']) {
+  const audience = publication?.audience;
+  if (!audience) return 'Not published';
+  if (audience.mode === 'nobody') return 'Withdrawn';
+  return audience.mode === 'everyone' ? 'Published · Everyone with Operator access'
+    : `Published · ${audience.users.length + audience.groups.length} selected`;
+}
+function catalogMetadata(operator: api.ManagementSummary) {
+  if ('catalogOnly' in operator) return <>
+    <span>Approved submission</span><span>{operator.version}</span><span>{catalogStatus(operator.publication)}</span>
+  </>;
+  const installation = catalogInstallation(operator);
+  return <>
+    <Show when={installation.count}><span>{installation.count}</span></Show>
+    <Show when={operator.installedGithubReleaseId} fallback={<span>{operator.installationCount ? 'Configuration registered' : 'No version installed'}</span>}>
+      <span class="operator-catalog-version">Installed <b>{installation.pin}</b></span>
+    </Show>
+    <Show when={installation.published}><span>{installation.published}</span></Show>
+    <span class={`admin-status ${operator.enabled ? 'admin-status-enabled' : 'admin-status-disabled'}`}>{operator.enabled ? 'Enabled' : 'Disabled'}</span>
+    <Show when={operator.publication !== undefined}><span>{operator.approved ? 'Approved' : 'Requires approval'} · {catalogStatus(operator.publication ?? null)}</span></Show>
+  </>;
+}
 /** One bounded catalog/detail flow. Authorization is exclusively enforced by the server. */
 const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   const initial = () => new URL(window.location.href);
@@ -90,7 +141,9 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   const [cursor, setCursor] = createSignal<string | null>(null);
   const [loading, setLoading] = createSignal(true);
   const [catalogError, setCatalogError] = createSignal<unknown>();
-  const [detail, setDetail] = createSignal<api.ManagementDetail>();
+  const [detail, setDetail] = createSignal<api.CatalogDetail>();
+  const registration = () => { const item = detail(); return item && 'installations' in item ? item : undefined; };
+  const submitted = () => { const item = detail(); return props.isAdmin && item && !('installations' in item) ? item : undefined; };
   const [detailLoading, setDetailLoading] = createSignal(false);
   const [detailError, setDetailError] = createSignal<unknown>();
   const [choices, setChoices] = createSignal<api.ManagementChoices>();
@@ -112,6 +165,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   let active = true;
   let listRequest = 0;
   let detailRequest = 0;
+  let choicesRequest = 0;
   let heading: HTMLHeadingElement | undefined;
   let registerButton: HTMLButtonElement | undefined;
   let sourceInput: HTMLInputElement | undefined;
@@ -159,7 +213,6 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   };
   onSettled(() => {
     window.addEventListener('popstate', popstate);
-    void loadChoices();
     return () => { active = false; cancelSearch(); setPat(''); window.removeEventListener('popstate', popstate); };
   });
   async function loadCatalog(filter: api.CatalogQuery) {
@@ -178,7 +231,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     if (clear) setDetail(undefined);
     setDetailLoading(true); setDetailError(undefined);
     try {
-      const result = await api.getManagedOperator(id);
+      const result = props.isAdmin ? await api.getCatalogOperator(id) : await api.getManagedOperator(id);
       if (active && sequence === detailRequest) setDetail(result);
       return true;
     } catch (cause) {
@@ -187,9 +240,17 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     } finally { if (active && sequence === detailRequest) setDetailLoading(false); }
   }
   async function loadChoices() {
-    try { const value = await api.getManagementChoices(); if (active) { setChoices(value); setChoicesError(false); } }
-    catch { if (active) { setChoices(undefined); setChoicesError(true); } }
+    const sequence = ++choicesRequest;
+    try {
+      const value = await api.getManagementChoices();
+      if (active && sequence === choicesRequest) { setChoices(value); setChoicesError(false); }
+    } catch { if (active && sequence === choicesRequest) { setChoices(undefined); setChoicesError(true); } }
   }
+  // Access loads its own editable ceiling. Never reuse pre-edit choices on return.
+  createEffect(accessOpen, editing => {
+    if (editing) { choicesRequest++; setChoices(undefined); setChoicesError(false); }
+    else void loadChoices();
+  });
   const catalogVisible = () => !activityView() && !submissions() && !accessOpen();
   createEffect(() => catalogVisible() ? query() : null, filters => { if (filters) void loadCatalog({ ...filters }); });
   createEffect(() => catalogVisible() ? selected() : null, id => { if (id !== null) void loadDetail(id, true); });
@@ -255,20 +316,22 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     window.history.pushState({}, '', url);
   };
 
+  const navigationLocked = (): 'true' | undefined => busy() || recoveryPending() ? 'true' : undefined;
   return <div class={['operator-management', { 'is-embedded': props.isAdmin }]} role={props.isAdmin ? undefined : 'main'}>
     <div class="admin-page">
-      <header class="admin-page-header"><div><h1 ref={heading} tabindex="-1">Operators</h1>
-        <Show when={catalogVisible()}><p class="admin-help-text">Choose a verified operator. Installing a version does not enable new runs.</p></Show></div>
+      <header class="admin-page-header"><h1 ref={heading} tabindex="-1">Operators</h1>
         <nav class="operator-sections" aria-label="Operators navigation"><Show when={!props.isAdmin}><a href="/app">Back to workspace</a></Show>
-          <Show when={props.isAdmin}><button type="button" aria-pressed={accessOpen() ? 'true' : 'false'} disabled={busy() || recoveryPending()}
-            onClick={event => showSection(event, 'permissions')}>Access &amp; Permissions</button></Show>
-          <a href="/operators" aria-current={catalogVisible() ? 'page' : undefined} onClick={event => showSection(event, 'catalog')}>Catalog</a>
-          <Show when={props.isAdmin}><button type="button" aria-pressed={submissions() ? 'true' : 'false'} disabled={busy() || recoveryPending()}
-            onClick={event => showSection(event, 'submissions')}>Submissions</button></Show>
-          <Show when={props.canUse !== false}><a href="/operators?view=activity" aria-current={activityView() ? 'page' : undefined} onClick={event => showSection(event, 'activity')}>My activity</a></Show></nav>
+          <Show when={props.isAdmin}><a href="/operators?view=permissions" aria-disabled={navigationLocked()}
+            aria-current={accessOpen() ? 'page' : undefined} onClick={event => showSection(event, 'permissions')}>Access &amp; Permissions</a></Show>
+          <a href="/operators" aria-disabled={navigationLocked()} aria-current={catalogVisible() ? 'page' : undefined} onClick={event => showSection(event, 'catalog')}>Catalog</a>
+          <Show when={props.isAdmin}><a href="/operators?view=submissions" aria-disabled={navigationLocked()}
+            aria-current={submissions() ? 'page' : undefined} onClick={event => showSection(event, 'submissions')}>Submissions</a></Show>
+          <Show when={props.canUse !== false}><a href="/operators?view=activity" aria-disabled={navigationLocked()}
+            aria-current={activityView() && !accessOpen() && !submissions() ? 'page' : undefined} onClick={event => showSection(event, 'activity')}>My activity</a></Show>
+        </nav>
       </header>
-      <Show when={!props.isAdmin || !accessOpen()} fallback={<section class="admin-panel operator-panel"><ManagementAccessPanel pending={setBusy} /></section>}>
-      <Show when={!props.isAdmin || !submissions()} fallback={<OperatorSubmissions choices={choices()} busy={busy()} setBusy={setBusy} />}>
+      <Show when={!props.isAdmin || !accessOpen()} fallback={<ManagementAccessPanel pending={setBusy} />}>
+      <Show when={!props.isAdmin || !submissions()} fallback={<OperatorSubmissions Picker={GrantFields} choices={choices()} busy={busy()} setBusy={setBusy} />}>
       <Show when={!activityView()} fallback={<OperatorManagementActivity installationId={invocationId() || undefined} onBackToCatalog={event => showSection(event, 'catalog')} />}>
       {feedback('')}
       <Show when={choicesError() && !catalogError()}><p role="alert" class="operator-message">Identity choices and limits are unavailable. <a href="/admin/environment/access">Manage identities in Environment</a> or <button type="button" class="admin-secondary-button" onClick={() => void loadChoices()}>Retry choices</button>.</p></Show>
@@ -277,7 +340,17 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
         <Show when={detailLoading()}><p class="admin-status-text" role="status">Loading operator details…</p></Show>
         <Show when={detailError()}><div role="alert" class="operator-message"><p class="admin-help-text">{failure(detailError())}</p>
           <button class="admin-secondary-button" disabled={busy()} onClick={() => void refresh()}>Retry details</button></div></Show>
-        <Show when={detail()}>{value => <OperatorDetail detail={value()} choices={choices()} isAdmin={props.isAdmin} locked={locked()} recoveryPending={setRecoveryPending} perform={perform} feedback={feedback} onInvoke={showInvocation} />}</Show>
+        <Show when={submitted()}>{value => <>
+          <section class="admin-panel operator-panel" aria-label="Operator overview">
+            <div class="operator-identity"><h2>{name(value().operator)}</h2><span class="settings-beta-badge operator-type-pill">Dispatcher</span></div>
+            <p class="admin-help-text">Approved submission. Choose an audience separately for each version.</p>
+            <CatalogDisplayName detail={value()} locked={locked()} perform={perform}>{feedback('display-name')}</CatalogDisplayName>
+          </section>
+          <OperatorPublication Picker={GrantFields} detail={value()} choices={choices()} locked={locked()} perform={perform}>
+            {feedback('publication')}
+          </OperatorPublication>
+        </>}</Show>
+        <Show when={registration()}>{value => <OperatorDetail detail={value()} choices={choices()} isAdmin={props.isAdmin} locked={locked()} recoveryPending={setRecoveryPending} perform={perform} feedback={feedback} onInvoke={showInvocation} />}</Show>
       </>}>
         <section class="admin-panel operator-panel" aria-label="Operator catalog">
           <div class="operator-section-heading"><h2>Available operators</h2><div class="operator-actions">
@@ -285,6 +358,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
               <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={mdiLayersSearch} /></svg></button>
             <Show when={!denied(catalogError()) && choices()?.canRegister !== false}><button ref={registerButton} class="admin-primary-button" disabled={busy()} onClick={register}>Register operator</button></Show>
           </div></div>
+          <p>Choose a verified operator. Installing a version does not enable new runs.</p>
           <Show when={searchOpen()}><div id="operator-search" class="admin-form-grid">
             <label class="admin-form-field"><span>Search operators</span><input ref={searchInput} type="search" maxlength="256" value={search()} onInput={event => typeSearch(event.currentTarget.value)} /></label>
             <label class="admin-form-field"><span>Category</span><select value={query().profile ?? ''} onChange={event => filter('profile', event.currentTarget.value)}>
@@ -292,22 +366,17 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
             <label class="admin-form-field"><span>Status</span><select value={query().state ?? ''} onChange={event => filter('state', event.currentTarget.value)}>
               <option value="">All statuses</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option></select></label>
           </div></Show>
-          <Show when={loading()}><p class="admin-status-text" role="status">Loading operators…</p></Show>
-          <Show when={catalogError()}><div role="alert" class="operator-message"><p class="admin-help-text">{failure(catalogError())}</p>
+          <Show when={loading()}><p class="operator-activity-state" role="status">Loading operators…</p></Show>
+          <Show when={catalogError()}><div role="alert" class="operator-activity-state operator-message"><p class="admin-help-text">{failure(catalogError())}</p>
             <button class="admin-secondary-button" onClick={() => void refresh()}>Retry catalog</button>
             <Show when={denied(catalogError())}><a href="/auth/logout" rel="external">Sign in again</a></Show></div></Show>
           <Show when={!loading() && !catalogError()}>
-            <Show when={items().length} fallback={<p class="admin-help-text">No operators match this catalog view.</p>}>
+            <Show when={items().length} fallback={<p role="status" class="operator-activity-state">No operators match this catalog view.</p>}>
               <ul class="operator-list"><For each={items()}>{operator => <li class="admin-area-row">
                 <div><div class="operator-identity"><strong>{name(operator)}</strong><span class="settings-beta-badge operator-type-pill">{category(operator)}</span></div><p class="admin-help-text">{operator.description || 'Open this operator to review its verified versions and purpose.'}</p>
-                  <div class="operator-catalog-meta"><Show when={catalogInstallation(operator).count}><span>{catalogInstallation(operator).count}</span></Show>
-                    <Show when={operator.installedGithubReleaseId} fallback={<span>{operator.installationCount ? 'Configuration registered' : 'No version installed'}</span>}>
-                      <span class="operator-catalog-version">Installed <b>{catalogInstallation(operator).pin}</b></span>
-                    </Show>
-                    <Show when={catalogInstallation(operator).published}><span>{catalogInstallation(operator).published}</span></Show>
-                    <span class={`admin-status ${operator.enabled ? 'admin-status-enabled' : 'admin-status-disabled'}`}>{operator.enabled ? 'Enabled' : 'Disabled'}</span>
-                  </div></div>
-                <button class="admin-secondary-button" disabled={busy()} aria-label={`Manage ${name(operator)}`}  onClick={() => navigate(operator.id)}>Manage</button>
+                  <div class="operator-catalog-meta">{catalogMetadata(operator)}</div></div>
+                <button class="admin-secondary-button" disabled={busy()} aria-label={`${'catalogOnly' in operator ? 'Inspect' : 'Manage'} ${name(operator)}`}
+                  onClick={() => navigate(operator.id)}>{'catalogOnly' in operator ? 'Inspect' : 'Manage'}</button>
               </li>}</For></ul>
             </Show>
             <Show when={query().cursor || cursor()}><nav class="operator-actions" aria-label="Catalog pages"><Show when={query().cursor}>
@@ -361,7 +430,6 @@ const LineField: Component<{ label: string; values: string[]; onChange: (values:
     props.onChange(entries);
   }} /><small class="admin-help-text">{props.hint}</small></label>;
 };
-const sameGroup = (a: api.ManagementGrant['groups'][number], b: api.ManagementGrant['groups'][number]) => a.issuer === b.issuer && a.id === b.id;
 function hasUnavailablePolicy(value: api.ManagementPolicy, capabilities: string[], profiles: string[]): boolean {
   return value.capabilities.some(capability => !capabilities.includes(capability))
     || (value.resourceProfileId !== null && !profiles.includes(value.resourceProfileId));
@@ -373,26 +441,38 @@ const capabilityHelp: Record<string, string> = {
   inference: 'Use the invoking person’s permitted inference route.',
   fetch: 'Make parent-mediated requests allowed by the current human and operator policies; not unrestricted network access.',
 };
-const GrantFields: Component<{ title: string; value: api.ManagementGrant; choices?: api.ManagementChoices; onChange: (value: api.ManagementGrant) => void }> = props => {
-  const unavailableUsers = () => props.value.users.filter(user => !props.choices?.users.includes(user));
-  const unavailableGroups = () => props.value.groups.filter(group => !props.choices?.groups.some(choice => sameGroup(group, choice)));
-  return <fieldset class="operator-fields"><legend>{props.title}</legend>
-    <p class="admin-help-text">{props.title === 'Managers' ? 'Can install versions and change settings. Cannot run the operator without a separate runner grant.' : props.title === 'Runners' ? 'Can start this operator with their own authorization. Cannot change its settings.' : 'Select an eligible identity; assignments not listed in this session remain saved until removed.'}</p>
-    <div class="admin-form-grid"><div class="admin-form-field"><span>Users</span><div class="admin-checkbox-list">
-      <Show when={!props.choices?.users.length && !unavailableUsers().length}><p class="admin-help-text">No eligible users available.</p></Show><For each={props.choices?.users ?? []}>{user =>
-      <label class="admin-toggle-field"><input type="checkbox" checked={props.value.users.includes(user)} onChange={event => props.onChange({ ...props.value,
-        users: event.currentTarget.checked ? [...props.value.users, user] : props.value.users.filter(value => value !== user) })} /><span>{user}</span></label>
-    }</For><For each={unavailableUsers()}>{user => <label class="admin-toggle-field"><input type="checkbox" checked onChange={() => props.onChange({ ...props.value, users: props.value.users.filter(value => value !== user) })} />
-      <span>{user} · not listed in this session, retained until removed</span></label>}</For></div></div>
-    <Show when={props.choices?.allowGroups !== false}><div class="admin-form-field"><span>Groups</span><div class="admin-checkbox-list">
-      <Show when={!props.choices?.groups.length && !unavailableGroups().length}><p class="admin-help-text">No verified groups available.</p></Show>
-      <For each={props.choices?.groups ?? []}>{group =>
-      <label class="admin-toggle-field"><input type="checkbox" checked={props.value.groups.some(value => sameGroup(value, group))} onChange={event => props.onChange({ ...props.value,
-        groups: event.currentTarget.checked ? [...props.value.groups, group] : props.value.groups.filter(value => !sameGroup(value, group)) })} /><span>{group.id}</span></label>
-    }</For><For each={unavailableGroups()}>{group => <label class="admin-toggle-field"><input type="checkbox" checked onChange={() => props.onChange({ ...props.value, groups: props.value.groups.filter(value => !sameGroup(value, group)) })} />
-      <span>{group.id} · not listed in this session, retained until removed</span></label>}</For></div></div></Show></div>
-  </fieldset>;
+const GrantFields: AudiencePicker = props => <fieldset class="operator-fields"><legend>{props.title}</legend>
+  <Show when={props.title === 'Managers'}><p class="admin-help-text">Can install versions and change settings. Cannot run the operator without a separate runner grant.</p></Show>
+  <Show when={props.title === 'Runners'}><p class="admin-help-text">Can start this operator with their own authorization. Cannot change its settings.</p></Show>
+  <OperatorGrantPicker value={props.value} choices={props.choices} onChange={props.onChange} />
+</fieldset>;
+
+const OperatorSwitch: Component<{ label: string; name?: string; help?: string; checked: boolean; disabled?: boolean;
+  onChange: (checked: boolean) => void }> = props => {
+  const helpId = createUniqueId();
+  return <div class="operator-toggle-field operator-policy-switch">
+    <label class="operator-automatic-field">
+      <span>{props.label}</span>
+      <input type="checkbox" role="switch" aria-label={props.name ?? props.label} aria-describedby={props.help ? helpId : undefined}
+        checked={props.checked} disabled={props.disabled} onChange={event => props.onChange(event.currentTarget.checked)} />
+    </label>
+    <Show when={props.help}><small id={helpId} class="admin-help-text">{props.help}</small></Show>
+  </div>;
 };
+
+const ActionChoices: Component<{ choices: string[]; value: string[]; onChange: (value: string[]) => void }> = props => {
+  const remove = (item: string) => props.onChange(props.value.filter(value => value !== item));
+  return <div class="operator-switches">
+    <For each={props.choices}>{item =>
+      <OperatorSwitch label={capabilityTitle[item] ?? item} help={capabilityHelp[item] ?? 'Restricted operator action'}
+        checked={props.value.includes(item)} onChange={checked => checked ? props.onChange([...props.value, item]) : remove(item)} />
+    }</For>
+    <For each={props.value.filter(item => !props.choices.includes(item))}>{item =>
+      <OperatorSwitch label={`${item} · unavailable`} help="Remove before saving." checked onChange={() => remove(item)} />
+    }</For>
+  </div>;
+};
+
 const InferencePolicyFields: Component<{ title: string; value: api.ManagementPolicy['inference']; ceiling?: api.ManagementPolicy; dispatcher?: boolean;
   routes?: api.ManagementChoices['managedRoutes']; onChange: (value: NonNullable<api.ManagementPolicy['inference']>) => void }> = props => {
   const current = (): NonNullable<api.ManagementPolicy['inference']> => props.value ?? {
@@ -402,52 +482,45 @@ const InferencePolicyFields: Component<{ title: string; value: api.ManagementPol
   const allowedSources = () => props.ceiling ? props.ceiling.inference?.allowedSources ?? ['managed'] : ['managed', 'pi-native'];
   return <fieldset class="operator-fields"><legend>{props.title} inference restrictions</legend>
     <p class="admin-help-text">Native Pi requires explicit approval in both the operator and installation policies, plus the execution owner's current personal-provider permission. A human default or reasoning override is not approval. Saving a change disables new runs until explicitly re-enabled.</p>
-    <div class="admin-checkbox-list"><For each={['managed', 'pi-native'] as const}>{source =>
-      <label class="admin-toggle-field"><input type="checkbox" aria-label={`${props.title} ${source === 'pi-native' ? 'approve Pi-native source' : 'allow managed source'}`}
+    <div class="operator-switches"><For each={['managed', 'pi-native'] as const}>{source =>
+      <OperatorSwitch label={source === 'pi-native' ? 'Approve Pi-native owner profile' : 'Allow managed inference'}
+        name={`${props.title} ${source === 'pi-native' ? 'approve Pi-native source' : 'allow managed source'}`}
         checked={sources().includes(source)} disabled={!allowedSources().includes(source) && !sources().includes(source)}
-        onChange={event => props.onChange({ ...current(), allowedSources: event.currentTarget.checked
+        onChange={checked => props.onChange({ ...current(), allowedSources: checked
           ? [...sources(), source] : sources().filter(value => value !== source) })} />
-        <span>{source === 'pi-native' ? 'Approve Pi-native owner profile' : 'Allow managed inference'}</span></label>
     }</For></div>
     <Show when={sources().includes('managed')}><div class="admin-form-field"><span>Allowed Gateway routes</span>
       <small class="admin-help-text">{props.dispatcher ? 'Without custom restrictions, managed inference uses the owner’s eligible default. With restrictions, an empty route list denies all Gateway routes. Approval never selects a model.' : 'Approve routes explicitly before choosing an installation default. Approval alone does not select a model or enable runs.'}</small>
-      <div class="admin-checkbox-list"><For each={props.routes ?? []}>{route => <label class="admin-toggle-field">
-        <input type="checkbox" aria-label={`${props.title} allow Gateway route ${route.label}`} checked={current().routeIds.includes(route.id)}
+      <div class="operator-switches"><For each={props.routes ?? []}>{route =>
+        <OperatorSwitch label={route.label} name={`${props.title} allow Gateway route ${route.label}`} checked={current().routeIds.includes(route.id)}
           disabled={!!props.ceiling && (!props.dispatcher || !!props.ceiling.inference) && !props.ceiling.inference?.routeIds.includes(route.id) && !current().routeIds.includes(route.id)}
-          onChange={event => props.onChange({ ...current(), routeIds: event.currentTarget.checked
+          onChange={checked => props.onChange({ ...current(), routeIds: checked
             ? [...current().routeIds, route.id] : current().routeIds.filter(id => id !== route.id),
-            defaultRouteId: !event.currentTarget.checked && current().defaultRouteId === route.id ? null : current().defaultRouteId })} />
-        <span>{route.label}</span>
-      </label>}</For><For each={current().routeIds.filter(id => !props.routes?.some(route => route.id === id))}>{id =>
-        <label class="admin-toggle-field"><input type="checkbox" checked aria-label={`${props.title} remove unavailable Gateway route ${id}`}
+            defaultRouteId: !checked && current().defaultRouteId === route.id ? null : current().defaultRouteId })} />
+      }</For><For each={current().routeIds.filter(id => !props.routes?.some(route => route.id === id))}>{id =>
+        <OperatorSwitch label={`${id} · unavailable, retained`} checked name={`${props.title} remove unavailable Gateway route ${id}`}
           onChange={() => props.onChange({ ...current(), routeIds: current().routeIds.filter(value => value !== id),
             defaultRouteId: current().defaultRouteId === id ? null : current().defaultRouteId })} />
-          <span>{id} · unavailable, retained</span></label>
       }</For></div>
     </div></Show>
     <Show when={props.value && (!props.dispatcher || sources().includes('managed'))}><div class="admin-form-field"><span>Allowed reasoning levels</span>
       <small class="admin-help-text">{props.dispatcher ? 'These restrictions apply only to explicit AI Gateway reasoning levels. Provider default is distinct from Off. Native Pi uses your synced reasoning.' : 'Choose explicitly; an empty list permits no native reasoning level. Provider/model support is checked before execution. Existing managed routes, defaults and inheritance are retained.'}</small>
-      <div class="admin-checkbox-list"><For each={api.piReasoningLevels}>{level => <label class="admin-toggle-field">
-        <input type="checkbox" aria-label={`${props.title} allow ${level} reasoning`} checked={current().reasoningLevels.includes(level)}
+      <div class="operator-switches"><For each={api.piReasoningLevels}>{level =>
+        <OperatorSwitch label={level.charAt(0).toUpperCase() + level.slice(1)} name={`${props.title} allow ${level} reasoning`}
+          checked={current().reasoningLevels.includes(level)}
           disabled={!!props.ceiling?.inference && !props.ceiling.inference.reasoningLevels.includes(level) && !current().reasoningLevels.includes(level)}
-          onChange={event => props.onChange({ ...current(), reasoningLevels: event.currentTarget.checked
+          onChange={checked => props.onChange({ ...current(), reasoningLevels: checked
             ? [...current().reasoningLevels, level] : current().reasoningLevels.filter(value => value !== level),
-            defaultReasoningLevel: !event.currentTarget.checked && current().defaultReasoningLevel === level ? null : current().defaultReasoningLevel })} />
-        <span>{level.charAt(0).toUpperCase() + level.slice(1)}</span>
-      </label>}</For></div>
+            defaultReasoningLevel: !checked && current().defaultReasoningLevel === level ? null : current().defaultReasoningLevel })} />
+      }</For></div>
     </div></Show>
   </fieldset>;
 };
 const PolicyFields: Component<{ title: string; profile: 'conductor' | 'dispatcher'; value: api.ManagementPolicy; capabilities: string[]; profiles: string[]; sourceResponseMax: number;
   inferenceCeiling?: api.ManagementPolicy; routes?: api.ManagementChoices['managedRoutes']; onChange: (value: api.ManagementPolicy) => void }> = props => <fieldset class="operator-fields"><legend>{props.title === 'Operator' ? 'Operator actions and scope' : 'Installation restrictions'}</legend>
-  <div class="admin-form-grid"><div class="admin-form-field"><span>Allowed actions</span><div class="admin-checkbox-list"><For each={props.capabilities}>{capability =>
-    <label class="admin-toggle-field"><input type="checkbox" checked={props.value.capabilities.includes(capability)} onChange={event => props.onChange({ ...props.value,
-      capabilities: event.currentTarget.checked ? [...props.value.capabilities, capability] : props.value.capabilities.filter(value => value !== capability) })} />
-      <span class="admin-form-field"><strong>{capabilityTitle[capability] ?? capability}</strong><small class="admin-help-text">{capabilityHelp[capability] ?? 'Restricted operator action'}</small></span></label>
-  }</For><For each={props.value.capabilities.filter(item => !props.capabilities.includes(item))}>{item =>
-    <label class="admin-toggle-field"><input type="checkbox" checked onChange={() => props.onChange({ ...props.value,
-      capabilities: props.value.capabilities.filter(value => value !== item) })} /><span>{item} · unavailable — deselect to remove</span></label>
-  }</For></div></div>
+  <div class="admin-form-grid"><div class="admin-form-field"><span>Allowed actions</span>
+    <ActionChoices choices={props.capabilities} value={props.value.capabilities} onChange={capabilities => props.onChange({ ...props.value, capabilities })} />
+  </div>
     <Show when={props.profile === 'dispatcher'}><SourceResponseField label={props.title === 'Operator' ? 'Operator source-response ceiling (bytes)' : 'Installation source-response allowance (bytes)'}
       value={props.value.sourceResponseBytes} max={props.sourceResponseMax} recommended={api.DEFAULT_SOURCE_RESPONSE_BYTES}
       help={props.title === 'Operator'
@@ -676,10 +749,14 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
       <div class="admin-panel-heading"><div><div class="operator-identity"><h2>{name(operator())}</h2><span class="settings-beta-badge operator-type-pill">{category(operator())}</span></div>
         <p class="operator-state">{installation()?.enabled ? 'Enabled for new runs' : installation()?.releaseId ? 'Installed — not enabled' : props.detail.installations.length > 1 && !installation() ? 'Choose an installed configuration' : 'No version installed'}</p></div></div>
       <div class="admin-routing-intro"><p class="admin-help-text">{purpose()}</p></div>
+      <Show when={props.isAdmin && props.detail.catalog}>
+        <CatalogDisplayName detail={props.detail} locked={props.locked} perform={props.perform}>{props.feedback('display-name')}</CatalogDisplayName>
+      </Show>
     </section>
     <Show when={props.isAdmin && props.detail.catalog && operator().profile === 'dispatcher'}>
-      <OperatorPublication detail={{ operator: props.detail.operator, catalog: props.detail.catalog,
-        releases: props.detail.releases.filter(release => release.approved && props.detail.installations.some(pin => pin.enabled && pin.releaseId === release.id)) }}
+      <OperatorPublication Picker={GrantFields} detail={{ operator: props.detail.operator, catalog: props.detail.catalog,
+        releases: props.detail.releases.filter(release => release.approved).map(release => ({ ...release,
+          valid: release.valid ?? props.detail.installations.some(pin => pin.enabled && pin.releaseId === release.id) })) }}
         choices={props.choices} locked={props.locked} perform={props.perform}>
         {props.feedback('publication')}
       </OperatorPublication>
@@ -782,13 +859,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
         }), 'Operator capabilities saved. A change disables installed runs until you explicitly re-enable them.', 'operator-capabilities'); }}><fieldset disabled={props.locked}>
           <legend>Operator capabilities</legend><p class="admin-help-text">Allowed actions remain bounded by Environment. Changing these settings disables enabled installations; review each installation before re-enabling.</p>
           <Show when={operator().profile === 'dispatcher'}><p class="admin-help-text">Source-response limits form a hierarchy: Environment maximum → operator ceiling → installation allowance. Inference size is separate: the same operator limit applies to requests sent to the model and responses received. Final-output and parent-projection controls are separate below; SDK persistence limits remain independent.</p></Show>
-          <div class="admin-checkbox-list"><For each={props.choices?.ceiling.capabilities ?? []}>{capability =>
-            <label class="admin-toggle-field"><input type="checkbox" checked={operatorCapabilities().includes(capability)} onChange={event => setOperatorCapabilities(values => event.currentTarget.checked ? [...values, capability] : values.filter(value => value !== capability))} />
-              <span class="admin-form-field"><strong>{capabilityTitle[capability] ?? capability}</strong><small class="admin-help-text">{capabilityHelp[capability] ?? 'Restricted operator action'}</small></span></label>
-          }</For><For each={operatorCapabilities().filter(value => !props.choices?.ceiling.capabilities.includes(value))}>{capability =>
-            <label class="admin-toggle-field"><input type="checkbox" checked onChange={() => setOperatorCapabilities(values => values.filter(value => value !== capability))} />
-              <span>{capability} · unavailable under current Environment limit; remove before saving</span></label>
-          }</For></div>
+          <ActionChoices choices={props.choices?.ceiling.capabilities ?? []} value={operatorCapabilities()} onChange={setOperatorCapabilities} />
           <Show when={operator().profile === 'dispatcher'}><div class="operator-runtime-fields"><SourceResponseField label="Operator source-response ceiling (bytes)" value={operatorSourceResponseBytes()} max={environmentSourceMax()}
             help="Maximum external response (body + headers) any installation may allow. Sets the operator-wide ceiling; installation allowances may be lower."
             recommended={api.DEFAULT_SOURCE_RESPONSE_BYTES} blockedRecommendationHelp="An administrator must first raise the Environment source-response ceiling to use 1 MiB." onChange={setOperatorSourceResponseBytes} />
@@ -827,7 +898,8 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
             }}</For></div>
           </Show>
           <InferencePolicyFields title="Operator" value={operatorInference()} routes={props.choices?.managedRoutes} dispatcher={operator().profile === 'dispatcher'} onChange={setOperatorInference} />
-          <label class="admin-toggle-field operator-logging-toggle"><input type="checkbox" checked={operatorLoggingEnabled()} onChange={event => setOperatorLoggingEnabled(event.currentTarget.checked)} /><span class="admin-form-field"><strong>Enable logging</strong><small class="admin-help-text">Operator execution diagnostics only. Privacy and security audits remain unchanged.</small></span></label>
+          <div class="operator-logging-toggle"><OperatorSwitch label="Enable logging" checked={operatorLoggingEnabled()} onChange={setOperatorLoggingEnabled}
+            help="Operator execution diagnostics only. Privacy and security audits remain unchanged." /></div>
           <button class="admin-secondary-button" type="submit" disabled={!props.choices || !validOperatorSource() || operatorCapabilities().some(value => !props.choices?.ceiling.capabilities.includes(value))}>Save operator capabilities</button>
         </fieldset>{props.feedback('operator-capabilities')}</form>
         <Show when={installation()}>{item => <form onSubmit={event => { event.preventDefault(); if (!validInstallationSource()) return; void props.perform(() => api.configureInstallation(item().id, {
@@ -928,38 +1000,45 @@ const limitActions = [
   ['inference', 'Inference'], ['githubRead', 'GitHub reads'], ['githubWrite', 'GitHub writes'],
   ['r2', 'R2 storage'], ['automatic', 'Automatic runs'],
 ] as const;
+type SourceLimits = api.OperatorCapabilityLimits['private'];
+function prerequisite(action: typeof limitActions[number][0], rule: SourceLimits, capabilities: string[]) {
+  if (action === 'inference' && !capabilities.includes('inference')) return 'Inference under Maximum allowed actions';
+  if (action === 'r2' && !capabilities.includes('storage')) return 'Scoped storage under Maximum allowed actions';
+  if ((action === 'githubRead' || action === 'githubWrite') && !capabilities.includes('fetch')) return 'Mediated requests under Maximum allowed actions';
+  if (action === 'githubWrite' && !rule.githubRead) return 'GitHub reads';
+}
 const CapabilityLimits: Component<{ value: api.OperatorCapabilityLimits; capabilities: string[];
   onChange: (limits: api.OperatorCapabilityLimits) => void }> = props => {
   const allowed = (name: string) => props.capabilities.includes(name);
-  return <For each={['private', 'curated'] as const}>{source => {
+  return <div class="operator-source-limits"><For each={['private', 'curated'] as const}>{source => {
     const rule = () => props.value[source];
-    const patch = (change: Partial<api.OperatorCapabilityLimits['private']>) =>
+    const patch = (change: Partial<SourceLimits>) =>
       props.onChange({ ...props.value, [source]: { ...rule(), ...change } });
-    const available = (action: typeof limitActions[number][0]) => {
-      if (action === 'inference') return allowed('inference');
-      if (action === 'r2') return source === 'curated' && allowed('storage');
-      if (action === 'automatic') return true;
-      return allowed('fetch') && (action !== 'githubWrite' || rule().githubRead);
-    };
     return <fieldset class="operator-fields"><legend>{source === 'private' ? 'Private operators' : 'Curated operators'}</legend>
-      <div class="admin-checkbox-list operator-choice-list"><For each={limitActions}>{([action, label]) =>
-        <label class="admin-toggle-field"><input type="checkbox" checked={rule()[action]} disabled={!available(action) && !rule()[action]}
-          onChange={event => patch({ [action]: event.currentTarget.checked,
-            ...(action === 'githubRead' && !event.currentTarget.checked && { githubWrite: false }) })} /><span>{label}</span></label>
-      }</For></div>
-      <p class="admin-help-text">GitHub writes require reads and a connected account. R2 is available only for supported Conductor storage. Automatic runs also require Schedule permission and consent.</p>
+      <div class="operator-switches"><For each={limitActions}>{([action, label]) => {
+        const missing = () => prerequisite(action, rule(), props.capabilities);
+        const help = () => {
+          if (missing()) return rule()[action] ? `Turn this off or restore ${missing()} before saving.` : `Turn on ${missing()} first.`;
+          if (action === 'r2') return 'Only within the owner’s approved storage scope. The package and installation must also allow it.';
+          if (action === 'githubWrite') return 'Requires the owner’s connected account and repository permission.';
+          if (action === 'automatic') return 'Requires Schedule permission and separate consent.';
+        };
+        return <OperatorSwitch label={label} help={help()} checked={rule()[action]} disabled={!!missing() && !rule()[action]}
+          onChange={checked => patch({ [action]: checked, ...(action === 'githubRead' && !checked && { githubWrite: false }) })} />;
+      }}</For></div>
       <fieldset disabled={!allowed('fetch') && !rule().httpHosts.length}>
         <LineField label="Allowed HTTPS hosts" values={rule().httpHosts} onChange={httpHosts => patch({ httpHosts })}
-          hint="One hostname per line. *.example.com allows subdomains only. Leave empty to block general requests." />
+          hint={allowed('fetch') ? 'One hostname per line. *.example.com allows subdomains only. Leave empty to block general requests.'
+            : 'Requires Mediated requests. Clear saved hosts before turning it off.'} />
       </fieldset>
       <For each={Array.from(new Set([...props.capabilities.filter(value => value.startsWith('mcp:')), ...rule().portalTools]))}>{tool =>
-        <label class="admin-toggle-field"><input type="checkbox" checked={rule().portalTools.includes(tool)}
+        <OperatorSwitch label={tool} checked={rule().portalTools.includes(tool)}
+          help={!allowed(tool) ? 'Unavailable. Remove before saving.' : !allowed('fetch') ? 'Requires Mediated requests.' : undefined}
           disabled={!(allowed('fetch') && allowed(tool)) && !rule().portalTools.includes(tool)}
-          onChange={event => patch({ portalTools: event.currentTarget.checked ? [...rule().portalTools, tool] : rule().portalTools.filter(item => item !== tool) })} />
-          <span>{tool}{!allowed(tool) ? ' · unavailable — deselect to remove' : ''}</span></label>
+          onChange={checked => patch({ portalTools: checked ? [...rule().portalTools, tool] : rule().portalTools.filter(item => item !== tool) })} />
       }</For>
     </fieldset>;
-  }}</For>;
+  }}</For></div>;
 };
 
 const permissionFields = [
@@ -976,8 +1055,15 @@ export const ManagementAccessPanel: Component<{ pending?: (saving: boolean) => v
   const [managers, setManagers] = createSignal(emptyGrant());
   const [capabilities, setCapabilities] = createSignal<string[]>([]);
   const [limits, setLimits] = createSignal<api.OperatorCapabilityLimits>();
-  const [localCompiler, setLocalCompiler] = createSignal('');
-  const validCompiler = () => !localCompiler() || !!limits() && /^[a-f0-9]{40}$/.test(localCompiler());
+  const [allowLocalBuilds, setAllowLocalBuilds] = createSignal(false);
+  const compilerChanged = () => allowLocalBuilds() !== (current()?.allowLocalBuilds ?? false);
+  const limitsConflict = () => {
+    const value = limits();
+    return value && Object.values(value).some(rule =>
+      limitActions.some(([action]) => rule[action] && prerequisite(action, rule, capabilities()))
+      || (!capabilities().includes('fetch') && !!(rule.httpHosts.length || rule.portalTools.length))
+      || rule.portalTools.some(tool => !capabilities().includes(tool)));
+  };
   const portals = () => capabilities().filter(name => name.startsWith('mcp:'));
   const unavailable = (name: string) => !name.startsWith('mcp:') && !choices()?.capabilities.includes(name);
   const [resources, setResources] = createSignal('');
@@ -992,7 +1078,7 @@ export const ManagementAccessPanel: Component<{ pending?: (saving: boolean) => v
   function populate(value: api.ManagementAccess) {
     setCurrent(value); setPermissions(value.permissions); setManagers(value.managers); setCapabilities(value.ceiling.capabilities); setResources(value.ceiling.resourceProfileIds.join('\n'));
     setSourceResponseBytes(value.ceiling.sourceResponseBytes); setLimits(value.capabilityLimits);
-    setLocalCompiler(value.localCompilerCommit ?? '');
+    setAllowLocalBuilds(value.allowLocalBuilds ?? false);
   }
   async function load() {
     setLoading(true); setError('');
@@ -1004,13 +1090,16 @@ export const ManagementAccessPanel: Component<{ pending?: (saving: boolean) => v
     finally { if (active) setLoading(false); }
   }
   onSettled(() => { void load(); });
+  const canSave = () => !!choices() && !!current() && !loading() && !busy() && !stale() && !limitsConflict()
+    && validSourceBytes(sourceResponseBytes(), api.MAX_SOURCE_RESPONSE_BYTES) && !capabilities().some(unavailable)
+    && portals().every(name => /^mcp:[a-z][a-z0-9_-]{0,63}:[A-Za-z0-9_.-]+$/.test(name));
   async function save() {
-    if (busy() || stale() || !current() || !validCompiler() || !validSourceBytes(sourceResponseBytes(), api.MAX_SOURCE_RESPONSE_BYTES)) return;
+    if (!canSave()) return;
     setBusy(true); props.pending?.(true); setError(''); setNotice('');
     try {
       const shared = permissions()?.manageShared;
       const value = await api.saveManagementAccess({ revision: current()!.revision, permissions: permissions(), capabilityLimits: limits(),
-        ...(localCompiler() || current()!.localCompilerCommit ? { localCompilerCommit: localCompiler() || null } : {}),
+        ...(compilerChanged() ? { allowLocalBuilds: allowLocalBuilds() } : {}),
         managers: shared ? { users: shared.users, groups: shared.groups } : managers(),
         ceiling: { ...current()!.ceiling, capabilities: capabilities(), resourceProfileIds: lines(resources()),
           ...(sourceResponseBytes() !== undefined ? { sourceResponseBytes: sourceResponseBytes() } : {}) } });
@@ -1018,30 +1107,34 @@ export const ManagementAccessPanel: Component<{ pending?: (saving: boolean) => v
     } catch (cause) { if (active) { setError(failure(cause, true)); setStale(true); } }
     finally { props.pending?.(false); if (active) setBusy(false); }
   }
-  return <section class="operator-access-content" aria-label="Operator eligibility and limits">
-    <p class="admin-help-text">Everyone means eligible signed-in users. Each permission is independent. Administrators can always manage shared operators.</p>
-    <Show when={loading()}><p class="admin-status-text" role="status">Loading management access…</p></Show>
-    <Show when={error()}><div role="alert" class="operator-message"><p class="admin-help-text">{error()}</p><button class="admin-secondary-button" disabled={busy()} onClick={() => void load()}>Refresh management access</button></div></Show>
-    <Show when={notice()}><p class="admin-status-text" role="status">{notice()}</p></Show>
+  return <section class="admin-panel operator-panel operator-access-content" aria-label="Operator eligibility and limits">
+    <div class="operator-section-heading"><h2>Access &amp; Permissions</h2></div>
+    <p>Everyone means eligible signed-in users. Each permission is independent. Administrators can always manage shared operators.</p>
+    <Show when={loading()}><p class="operator-activity-state" role="status">Loading management access…</p></Show>
     <Show when={current()}><form onSubmit={event => { event.preventDefault(); void save(); }}><fieldset disabled={busy() || loading() || stale()}>
       <Show when={permissions()} fallback={<GrantFields title="Eligible manager" value={managers()} choices={choices()} onChange={setManagers} />}>
         <For each={permissionFields}>{([key, label, help]) => {
           const rule = () => permissions()![key];
           const update = (value: api.OperatorPermissions[typeof key]) => setPermissions(previous => ({ ...previous!, [key]: value }));
-          return <fieldset class="operator-fields"><label class="admin-form-field"><span>{label}</span>
-            <select aria-label={label} value={rule().mode} onChange={event => update({ ...emptyGrant(), mode: event.currentTarget.value as 'nobody' | 'everyone' | 'selected' })}>
-              <option value="nobody">Nobody</option><option value="everyone">Everyone eligible</option>
-              <option value="selected">{choices()?.allowGroups === false ? 'Selected users' : 'Selected users or groups'}</option>
-            </select></label><p class="admin-help-text">{help}</p>
-            <Show when={rule().mode === 'selected'}><GrantFields title={label} value={rule()} choices={choices()}
+          const id = createUniqueId();
+          return <fieldset class="operator-fields operator-permission" aria-labelledby={id}>
+            <div class="admin-form-field"><label id={id} for={`${id}-mode`}>{label}</label>
+              <select id={`${id}-mode`} aria-describedby={`${id}-help`} value={rule().mode}
+                onChange={event => update({ ...emptyGrant(), mode: event.currentTarget.value as 'nobody' | 'everyone' | 'selected' })}>
+                <option value="nobody">Nobody</option><option value="everyone">Everyone eligible</option>
+                <option value="selected">{choices()?.allowGroups === false ? 'Selected users' : 'Selected users or groups'}</option>
+              </select>
+            </div>
+            <p class="admin-help-text" id={`${id}-help`}>{help}</p>
+            <Show when={rule().mode === 'selected'}><OperatorGrantPicker value={rule()} choices={choices()}
               onChange={grant => update({ ...grant, mode: 'selected' })} /></Show>
           </fieldset>;
         }}</For>
       </Show>
       <h3>Capability Limits</h3>
       <fieldset class="operator-fields"><legend>Maximum allowed actions</legend><p class="admin-help-text">These are upper limits, not permission to run an operator. Each operator and installation may narrow them; the person starting a run must also be authorized.</p>
-        <div class="admin-checkbox-list operator-choice-list"><For each={choices()?.capabilities.filter(name => !name.startsWith('mcp:')) ?? []}>{capability => <label class="admin-toggle-field"><input type="checkbox" checked={capabilities().includes(capability)} onChange={event => setCapabilities(values => event.currentTarget.checked ? [...values, capability] : values.filter(value => value !== capability))} /><span class="admin-form-field"><strong>{capabilityTitle[capability] ?? capability}</strong><small class="admin-help-text">{capabilityHelp[capability] ?? 'Restricted operator action'}</small></span></label>}</For>
-          <For each={capabilities().filter(unavailable)}>{item => <label class="admin-toggle-field"><input type="checkbox" checked onChange={() => setCapabilities(values => values.filter(value => value !== item))} /><span>{item} · unavailable — deselect to remove</span></label>}</For></div>
+        <ActionChoices choices={choices()?.capabilities.filter(name => !name.startsWith('mcp:')) ?? []}
+          value={capabilities().filter(name => !name.startsWith('mcp:'))} onChange={values => setCapabilities([...values, ...portals()])} />
       </fieldset>
       <SourceResponseField label="Largest Dispatcher source response (bytes)" value={sourceResponseBytes()} max={api.MAX_SOURCE_RESPONSE_BYTES} onChange={setSourceResponseBytes} />
       <LineField label="Allowed MCP Portal tools" values={portals()} onChange={values => setCapabilities(previous => [...previous.filter(item => !item.startsWith('mcp:')), ...values])}
@@ -1049,18 +1142,23 @@ export const ManagementAccessPanel: Component<{ pending?: (saving: boolean) => v
       <p class="admin-help-text">Private installations start blocked. Separate limits also apply to existing shared operators. Saving a reduction can stop their next run. These rules cannot grant access beyond the environment, package or installation.</p>
       <Show when={limits()} fallback={<button type="button" class="admin-secondary-button" onClick={() => setLimits({ private: emptySourceLimits(), curated: emptySourceLimits() })}>Set separate capability limits</button>}>
         <CapabilityLimits value={limits()!} capabilities={capabilities()} onChange={setLimits} />
-        <label class="admin-form-field"><span>Trusted local compiler commit</span>
-          <input type="text" aria-label="Trusted local compiler commit" value={localCompiler()} maxlength="40" pattern="[0-9a-f]{40}"
-            spellcheck={false} onInput={event => setLocalCompiler(event.currentTarget.value.trim().toLowerCase())} />
-          <small class="admin-help-text">Leave blank to block local builds and ZIPs. Enter the approved 40-character compiler commit to allow reproducible private builds. This does not verify who wrote them. Removing or changing the commit blocks existing builds that no longer match.</small>
-        </label>
+      </Show>
+      <Show when={permissions()}>
+        <OperatorSwitch label="Allow local builds and ZIP imports" checked={allowLocalBuilds()} disabled={!limits()} onChange={setAllowLocalBuilds}
+          help={(!limits() ? 'Set separate capability limits first. ' : '')
+            + 'Codeflare reproduces the build to check compiler compatibility, not authorship. Private permissions and limits still apply. Verified GitHub imports are separate.'
+            + (compilerChanged() && !allowLocalBuilds() ? ' Saving will block new runs and activation of existing local copies.' : '')} />
       </Show>
       <Show when={choices()?.allowGroups !== false}><details class="operator-scope-details"><summary>Conductor request IDs (advanced)</summary>
         <p class="admin-help-text">These are allowed names for Conductor requests, not profiles you create. At installation, an administrator selects one allowed ID. On every run, the requested session and storage must both name that same allowed ID or the run is denied. This does not create a session or configure storage; Codeflare builds those resources under its existing permissions. Dispatcher does not use these IDs.</p>
         <LineField label="Allowed request IDs" values={lines(resources())} onChange={values => setResources(values.join('\n'))} hint="One ID per line. Keep review-profile unless the package contract requires a different name; removing an ID can prevent installed runs." />
       </details></Show>
-      <div class="operator-actions"><button type="submit" class="admin-primary-button" disabled={!choices() || !validCompiler() || !validSourceBytes(sourceResponseBytes(), api.MAX_SOURCE_RESPONSE_BYTES) || capabilities().some(unavailable) || portals().some(name => !/^mcp:[a-z][a-z0-9_-]{0,63}:[A-Za-z0-9_.-]+$/.test(name))}>Save management access</button></div>
+      <Show when={limitsConflict()}><p role="alert">Review the limits above. Turn off conflicting choices or restore their required actions before saving.</p></Show>
+      <div class="operator-actions"><button type="submit" class="admin-primary-button" disabled={!canSave()}>Save management access</button></div>
     </fieldset></form></Show>
+    <Show when={error()}><div role="alert" class={['operator-message', { 'operator-activity-state': !current() }]}>
+      <p class="admin-help-text">{error()}</p><button class="admin-secondary-button" disabled={busy()} onClick={() => void load()}>Refresh management access</button></div></Show>
+    <Show when={notice()}><p class="operator-message" data-state="saved" role="status">{notice()}</p></Show>
   </section>;
 };
 export default OperatorManagement;

@@ -135,10 +135,19 @@ const step = z.strictObject({ name: z.enum(['credential-read', 'policy-check', '
   reason: z.enum(['local-timeout', 'denied', 'unavailable']).optional(), boundary: z.enum(['before-r2', 'response-body']).optional(),
   status: integer.min(100).max(599).optional(), upstreamDigest: digest.optional() });
 const handoff = z.strictObject({ boundary: diagnosticBoundarySchema, replayed: z.boolean().optional(), id: eventId.optional(), correlation: correlation.optional() });
+const sourceFailure = z.strictObject({ service: z.enum(['github', 'http']),
+  publicCode: z.enum(['source-transport', 'source-incomplete', 'source-secret']), transportStatus: z.literal(422),
+  operationId, timestamp: timestamp.nonnegative(), durationMs: integer });
+function matchesSourceFailure(value: { generation: number; boundary: string; code: string;
+  correlation: z.infer<typeof correlation>; cause?: z.infer<typeof sourceFailure> }) {
+  return !value.cause || value.boundary === 'effect' && value.code === 'tool-failed'
+    && value.correlation.logicalOrdinal != null && !!value.correlation.requestDigest
+    && value.cause.operationId.startsWith(`o-${value.generation}-`);
+}
 const firstFailure = handoff.extend({ generation: integer, code: reason, correlation, step: step.optional(), previousSuccess: handoff.optional(),
   sdkService: sdkServiceFailureSchema.optional(), transportStatus: diagnosticErrorSchema.shape.transportStatus,
-  reason: z.enum(['model_error', 'faulted']).optional(),
-  disposition: z.enum(['continued', 'recovered', 'unrelated', 'unresolved']).optional() });
+  reason: z.enum(['model_error', 'faulted']).optional(), cause: sourceFailure.optional(),
+  disposition: z.enum(['continued', 'recovered', 'unrelated', 'unresolved']).optional() }).refine(matchesSourceFailure);
 const platform = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('matched'), eventId, actor: z.enum(['Worker', 'OperatorActivity', 'FlueOperatorAgent', 'child-isolate']),
     outcome: z.enum(['exceededMemory', 'exceededCpu', 'reset']) }),
@@ -150,9 +159,10 @@ const event = z.strictObject({ kind: z.literal('event'), id: eventId, sequence: 
   outcome: z.enum(['started', 'accepted', 'applied', 'committed', 'completed', 'failed', 'recovered', 'unknown', 'released', 'suppressed']),
   code: reason, evidence: z.enum(['observed', 'unavailable']), origin: z.enum(['originating', 'catching', 'state-transition']),
   correlation, source, error: diagnosticErrorSchema.optional(), preparation: preparationSchema.optional(), capsuleId: capsuleId.optional(),
-  publicSdk: publicSdkMetadata.optional(), step: step.optional(),
+  publicSdk: publicSdkMetadata.optional(), step: step.optional(), cause: sourceFailure.optional(),
 }).refine(value => withinBytes(value, 4096) && value.id === `e-${value.sequence}` && value.source.boundary === value.boundary
   && (!value.step || value.owner === 'host')
+  && (!value.cause || value.owner === 'host' && value.origin === 'originating' && value.outcome === 'failed' && matchesSourceFailure(value))
   && (!value.publicSdk || value.owner === 'sdk' && value.source.package === '@flue/runtime'
     && value.source.patchSetDigest === null && value.source.status === 'partial' && value.source.frames.length === 0
     && value.correlation.sdkAttemptDigest === undefined && value.correlation.sdkBatchSequence === undefined
@@ -166,7 +176,7 @@ const event = z.strictObject({ kind: z.literal('event'), id: eventId, sequence: 
     && (value.preparation.step === 'parse' ? value.boundary === 'tool' && value.code === 'tool-failed'
       : value.boundary === 'admission' && (value.code === 'authority-denied' || value.code === 'platform-evidence-required'))),
   'Contradictory event identity');
-const operation = z.strictObject({ kind: z.literal('operation'), id: operationId, correlation: correlation.optional(),
+const operation = z.strictObject({ kind: z.literal('operation'), id: operationId, correlation: correlation.optional(), cause: sourceFailure.optional(),
   generation: integer, operationDigest: digest, ordinal: integer.nullable(), status: z.enum(['reserved', 'completed', 'unknown']),
   requestDigest: digest.nullable(), responseDigest: digest.nullable(),
   operationKind: z.enum(['sdk-model-http', 'host-inference', 'source-read', 'source-mutation', 'unknown']).optional(),
@@ -180,6 +190,8 @@ const operation = z.strictObject({ kind: z.literal('operation'), id: operationId
     classification: z.enum(['usable', 'final-error', 'retryable', 'permanent', 'transport', 'unknown']), responseDigest: digest.nullable() }).nullable(),
   availability: z.enum(['retained', 'unavailable']), association: z.enum(['verified', 'unassociated', 'changed-binding', 'legacy', 'unavailable']),
 }).refine(value => withinBytes(value, 4096) && value.id === `o-${value.generation}-${value.operationDigest}`
+  && (!value.cause || value.operationKind === 'source-read' && value.status === 'completed' && value.cause.operationId === value.id
+    && value.ordinal !== null && !!value.requestDigest && !!value.responseDigest)
   && (!value.sdkHttp || value.operationKind === 'sdk-model-http'
     && (value.sdkHttp.state === 'ready' || value.sdkHttp.state === 'not-sent' ? value.sdkHttp.attempts === 0 : value.sdkHttp.attempts === 1))
   && ((value.terminalOutcome === 'not-sent') === (value.sdkHttp?.state === 'not-sent')

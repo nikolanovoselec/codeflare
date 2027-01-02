@@ -101,11 +101,11 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
     <Show when={selected() && (!recovery() || failed())}><button type="button" class="operator-back-action" disabled={pending()} onClick={back}>
       <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />Catalog</button></Show>
     <div ref={list} class="operator-dropdown-body operator-catalog">
-      <Show when={!loading() && query().trim() === search()} fallback={<p role="status">Loading Catalog…</p>}>
+      <Show when={!loading() && query().trim() === search()} fallback={<p class="operator-activity-state" role="status">Loading Catalog…</p>}>
         <Show when={recovery()}>{state =>
-          <div class="operator-catalog-recovery">
+          <div class="operator-activity-state operator-catalog-recovery" role="alert">
             <Icon path={mdiTagOutline} class="operator-catalog-mark" size={21} aria-hidden="true" />
-            <div role="alert"><strong>{state().message}</strong>
+            <div><strong>{state().message}</strong>
               <Show when={state().hint}>{hint => <p>{hint()}</p>}</Show>
             </div>
             <button ref={recoveryButton} type="button" onClick={() => state().action()}>
@@ -115,9 +115,10 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
         </Show>
         <Show when={!recovery()}>
           <Show when={detail()} fallback={<>
-            <div class="operator-dropdown-heading"><span class="operator-catalog-trust"><Icon path={mdiShieldCheckOutline} size={16} aria-hidden="true" />Approved by your administrator</span>
-              <small>{page()?.total} {page()?.total === 1 ? 'release' : 'releases'}</small></div>
-            <Show when={!page()?.items.length}><p role="status">{search() ? 'No matching releases.' : 'No releases available.'}</p></Show>
+            <Show when={page()?.items.length} fallback={<p class="operator-activity-state" role="status">{search() ? 'No matching releases.' : 'No releases available.'}</p>}>
+              <div class="operator-dropdown-heading"><span class="operator-catalog-trust"><Icon path={mdiShieldCheckOutline} size={16} aria-hidden="true" />Approved by your administrator</span>
+                <small>{page()?.total} {page()?.total === 1 ? 'release' : 'releases'}</small></div>
+            </Show>
             <For each={page()?.items}>{item =>
               <button type="button" class="operator-catalog-card" aria-label={`Review ${item.name} ${item.version}`} data-release={item.releaseId}
                 onClick={() => { setSelected(item.releaseId); setReviewed(false); setConflict(false); }}>
@@ -125,7 +126,7 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
                 <span><strong>{item.name}</strong> <small>{item.version}</small>
                   <span class="operator-catalog-purpose">{item.description}</span>
                   <span class="operator-catalog-badges"><For each={item.permissions}>{permission => <small>{permission}</small>}</For>
-                    <Show when={item.installed?.releaseId === item.releaseId}><small>Your copy</small></Show></span>
+                    <Show when={item.installed?.releaseId === item.releaseId}><small>Your Catalog copy</small></Show></span>
                 </span><Icon path={mdiChevronRight} size={16} aria-hidden="true" />
               </button>}
             </For>
@@ -141,6 +142,7 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
               <p>{item().description}</p>
               <h4>Source and access</h4>
               <dl class="operator-catalog-access">
+                <Show when={item().packageName}>{original => <><dt>Package name</dt><dd>{original()}</dd></>}</Show>
                 <dt><Icon path={mdiShieldCheckOutline} size={16} aria-hidden="true" />{item().repositoryUrl === 'https://local-build.invalid/' ? 'Local build' : 'GitHub release'}</dt><dd class="operator-catalog-allowed">Admin approved</dd>
                 <dt><Icon path={mdiShieldOutline} size={16} aria-hidden="true" />Actions</dt><dd>{item().permissions.join(' · ') || 'None'}</dd>
                 <dt><Icon path={mdiArrowRight} size={16} aria-hidden="true" />Allowed destinations</dt><dd>{item().destinations.join(', ') || 'None'}</dd>
@@ -153,17 +155,17 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
               </dl>
               <p class="operator-catalog-trust operator-catalog-allowed"><Icon path={mdiCheckCircleOutline} size={16} aria-hidden="true" />Allowed by your organization</p>
               <Show when={replacing(item())} fallback={<p class="operator-catalog-note"><Icon path={mdiLockOutline} size={16} aria-hidden="true" />
-                {item().installed ? 'Your copy is installed. Configure it in My Operators.' : 'Activation creates your own disabled copy. Review the settings before enabling it.'}</p>}>
+                {item().installed ? 'Your Catalog copy is installed. Configure it in My Operators.' : 'Activation creates a disabled Catalog copy. Review its settings before enabling it.'}</p>}>
                 <div class="operator-catalog-note"><div>
                   <strong>{item().installed!.version} → {item().version}</strong>
                   <p>Added: {item().permissions.filter(value => !item().installed!.permissions.includes(value)).join(', ') || 'None'}</p>
                   <p>Removed: {item().installed!.permissions.filter(value => !item().permissions.includes(value)).join(', ') || 'None'}</p>
-                  <p>Your settings stay with your copy. Review them before enabling this version. Any schedule will need new consent.</p>
+                  <p>Only your Catalog copy changes. Review its saved settings before enabling this version. Any schedule will need new consent.</p>
                   <label><input type="checkbox" checked={reviewed()} disabled={pending() || conflict()}
                     onChange={event => setReviewed(event.currentTarget.checked)} /> I reviewed the changes</label>
                 </div></div>
               </Show>
-              <Show when={conflict()}><p role="alert">Change not confirmed. Refresh the Catalog before trying again.</p></Show>
+              <Show when={conflict()}><p class="operator-activity-state" role="alert">Change not confirmed. Refresh the Catalog before trying again.</p></Show>
             </>}
           </Show>
         </Show>

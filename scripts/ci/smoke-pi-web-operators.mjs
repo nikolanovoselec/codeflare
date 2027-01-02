@@ -21,7 +21,7 @@ const submission = { version: 'local-123456789abc', revision: 1, controlsRevisio
   permissions: release.permissions, capabilities: ['fetch', 'inference'], destinations: release.destinations, setup: release.setup,
   bundleDigest: 'b'.repeat(64), manifestDigest: 'c'.repeat(64), valid: true };
 const privateCopy = { ...copy, id: 'copy-2', operatorId: 'watch', origin: 'private', trust: 'local-build', version: submission.version,
-  enabled: true, name: submission.name, installationName: submission.name, requestedCapabilities: submission.capabilities, testActivityId: 'test-1' };
+  enabled: true, name: submission.name, installationName: submission.name, requestedCapabilities: submission.capabilities, testActivityId: 'test-1', submissionStatus: 'draft' };
 const run = { activityId: 'run-1', operatorId: 'brief', operatorName: release.name, version: release.version, executionStatus: 'completed',
   context: 'acme/web', source: null, attention: false, sessionId: null, cleanupStatus: 'unknown', collectionStatus: 'ready', updatedAt: now };
 const test = { ...run, operatorId: 'watch', operatorName: submission.name, version: submission.version, activityId: 'test-1' };
@@ -83,6 +83,7 @@ window.operators = async step => {
       applyAppearance();
       const { sessionStore } = await import('../../web-ui/src/stores/session.ts');
       await sessionStore.loadSessions();
+      sessionStore.setActiveSession(session.id);
       const { default: Activity } = await import('../../web-ui/src/components/OperatorActivityButton.tsx');
       const host = document.getElementById('root');
       host.style.cssText = 'display:flex;justify-content:flex-end;align-items:flex-start;padding:12px 24px';
@@ -116,7 +117,7 @@ window.operators = async step => {
       await ui.findByText('api.github.com');
       const heading = ui.getByRole('heading', { name: release.name });
       await waitFor(() => check(document.activeElement === heading, 'Review did not focus the selected release'));
-      const notice = ui.getByText(/creates your own disabled copy/i);
+      const notice = ui.getByText(/creates a disabled Catalog copy/i);
       if (innerWidth > 640) {
         const body = notice.closest('.operator-dropdown-body').getBoundingClientRect();
         check(heading.getBoundingClientRect().top >= body.top - 1 && notice.getBoundingClientRect().bottom <= body.bottom + 1,
@@ -133,8 +134,18 @@ window.operators = async step => {
     }
     case 'configure':
       (await button('Activate')).click();
-      await ui.findByDisplayValue('acme/web');
-      check(!ui.getByRole('checkbox', { name: 'Automatic runs' }).checked, 'Activation armed a schedule');
+      const repository = await ui.findByDisplayValue('acme/web');
+      const toggle = ui.getByRole('checkbox', { name: 'Automatic runs' });
+      check(!toggle.checked, 'Activation armed a schedule');
+      const group = repository.closest('fieldset');
+      check(repository.offsetWidth >= group.clientWidth * 0.9, 'Repository squeezed into a half-width field');
+      check(toggle.getBoundingClientRect().top >= repository.getBoundingClientRect().bottom, 'Schedule must follow the repository');
+      toggle.focus();
+      toggle.click();
+      await ui.findByRole('spinbutton', { name: 'Interval' });
+      check(toggle === document.activeElement && toggle.scrollWidth <= toggle.clientWidth + 1, 'Schedule switch overflow or lost focus');
+      toggle.click();
+      check(!ui.queryByRole('spinbutton', { name: 'Interval' }), 'Inactive schedule still editable');
       break;
     case 'installed':
       (await button('My Operators')).click();
@@ -149,7 +160,13 @@ window.operators = async step => {
       await waitFor(() => check(document.activeElement === ui.getByRole('button', { name: 'Run once' }), 'Cancel lost the originating installation'));
       (await button('Create with Codeflare')).click();
       const field = await ui.findByLabelText('Describe your Operator');
-      await fireEvent.input(field, { target: { value: 'Create a private CI watch for acme/api. Read only. Test it once.' } });
+      const prompt = 'Create a private CI watch.\nRepository: acme/api, acme/mobile, acme/long-repository-name\nHTTPS hosts: ci.example.test, logs.example.test\nRead only.\nTest it once.';
+      field.focus();
+      await fireEvent.input(field, { target: { value: prompt } });
+      const style = getComputedStyle(field);
+      check(field.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) >= 5 * parseFloat(style.lineHeight) - 1,
+        'Access summary compressed the prompt below five lines');
+      check(field === document.activeElement && field.value === prompt, 'Access summary replaced the draft');
       await waitFor(() => check(!ui.getByRole('button', { name: 'Send to Codeflare' }).disabled, 'Running Pi session not selectable'));
       break;
     }
@@ -193,7 +210,11 @@ window.operators = async step => {
       await waitFor(() => check(!ui.getByRole('button', { name: 'Choose audience' }).disabled, 'Missing choices'));
       (await button('Choose audience')).click();
       (await ui.findByRole('radio', { name: 'Selected users or groups' })).click();
-      (await ui.findByRole('checkbox', { name: /Engineering/ })).click();
+      const picker = await ui.findByRole('combobox', { name: 'Search users or groups' });
+      picker.focus();
+      await fireEvent.input(picker, { target: { value: 'Engineering' } });
+      (await ui.findByRole('option', { name: /Engineering/ })).click();
+      await button(/Remove Engineering/);
       await waitFor(() => check(!ui.getByRole('button', { name: 'Publish to Catalog' }).disabled, 'Selected audience not accepted'));
       check(writes.join('|') === 'POST /api/operator-activities/catalog/release-1/activate|POST /api/operator-management/submissions/submission-1', 'Unexpected changes: ' + writes);
       break;
@@ -208,7 +229,13 @@ window.operators = async step => {
   if (panel) {
     check(innerWidth <= 640 ? Math.abs(box.bottom - innerHeight) <= 1 : box.top >= ui.getByRole('button', { name: 'Operator activity' }).getBoundingClientRect().bottom,
       `Wrong panel anchor: ${step}`);
-    check(box.height <= innerHeight * 0.6 + 1, `${step} too tall`);
+    check(box.height <= innerHeight - 12, `${step} covers the entire workspace`);
+    if (step === 'configure' || step === 'create') {
+      check(box.height > innerHeight * 0.6 && (innerWidth <= 640 || box.width > 400), `${step} cannot use available space`);
+      check(document.elementFromPoint(4, 4)?.classList.contains('operator-activity-backdrop'), 'Workspace intercepts outside clicks');
+      check(getComputedStyle(panel).fontFamily === getComputedStyle(document.body).fontFamily &&
+        getComputedStyle(panel).fontSize === getComputedStyle(document.body).fontSize, 'Panel ignores configured body typography');
+    }
   }
   for (const node of [surface, ...surface.querySelectorAll('[role="tabpanel"], .operator-dropdown-body, .operator-activity-list, .operator-panel')]) {
     check(node.scrollWidth <= node.clientWidth + 1, `Horizontal overflow: ${step} ${node.className}`);

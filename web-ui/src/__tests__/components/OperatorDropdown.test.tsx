@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OperatorActivityButton from '../../components/OperatorActivityButton';
+import OperatorInstalled from '../../components/OperatorInstalled';
+import { expandTechnicalDetails } from './operator-run-view';
 import { ApiError } from '../../api/fetch-helper';
 
 // Reactive incumbent session facade: exercise session/generation invalidation without runtime I/O.
@@ -67,13 +69,15 @@ vi.mock('../../api/operator-activities', () => ({
   exportOperatorActivityDiagnostics: async () => { throw new Error('Diagnostics unavailable'); },
 }));
 vi.mock('../../api/operator-management', () => ({
-  getPrivateSubmission: async () => server.githubSubmission ? { releaseId: 'original-1', revision: 7, controlsRevision: 4, submissionRevision: 2,
+  getPrivateSubmission: async (id: string) => server.githubSubmission ? { releaseId: 'original-1', revision: 7, controlsRevision: 4, submissionRevision: 2,
     valid: !server.githubFeedback, published: !server.githubFeedback, source: 'github-release', repositoryUrl: 'https://github.com/acme/watch',
     bundleDigest: 'a'.repeat(64), manifestDigest: 'b'.repeat(64), version: 'v1', name: 'CI watch', description: 'Report CI runs.',
     permissions: ['GitHub read'], status: server.githubFeedback ? 'changes' : 'approved', feedback: server.githubFeedback }
-    : ({ releaseId: 'draft-1', revision: 7, controlsRevision: 4, submissionRevision: 2, valid: true, published: false,
+    : ({ releaseId: 'draft-1', revision: 7, controlsRevision: 4, valid: true, published: false,
     source: 'local-build', repositoryUrl: null, bundleDigest: 'a'.repeat(64), manifestDigest: 'b'.repeat(64), version: 'v1',
-    name: 'CI watch', description: 'Report CI runs.', permissions: ['GitHub read'], status: 'changes', feedback: 'Describe the output.' }),
+    name: 'CI watch', description: 'Report CI runs.', permissions: ['GitHub read'],
+    ...(server.installations.some(item => item.id === id && item.submissionStatus === 'pending')
+      ? { status: 'pending', submissionRevision: 3 } : { status: 'changes', submissionRevision: 2, feedback: 'Describe the output.' }) }),
   checkGithubSubmission: async () => {
     if (server.verificationFails) throw new ApiError('Unavailable', 409, 'Conflict');
     return { candidate: { version: 'v2', name: 'CI watch', repositoryUrl: 'https://github.com/acme/watch', description: 'Report job failures.',
@@ -87,6 +91,7 @@ vi.mock('../../api/operator-management', () => ({
   },
   submitPrivateRelease: async (id: string, command: unknown) => {
     server.mutations.push({ kind: 'submit', command: { id, ...command as object } });
+    server.installations = server.installations.map(item => item.id === id ? { ...item, submissionStatus: 'pending' } : item);
     return { revision: 3 };
   },
   listPublishedReleases: async (search: string, cursor: string | null, release: string | null) => {
@@ -299,6 +304,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     const change = await screen.findByRole('button', { name: 'Switch to v2' });
     expect(change).toBeDisabled();
     expect(screen.getByText(/Added: Inference/)).toBeVisible();
+    expect(screen.getByText(/only your catalog copy/i)).toBeVisible();
     await fireEvent.click(screen.getByRole('checkbox', { name: /reviewed the changes/ }));
     await fireEvent.click(change);
     expect(await screen.findByRole('alert')).toHaveTextContent(/Refresh/);
@@ -361,6 +367,25 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(server.mutations).toEqual([]);
   });
+  it('REQ-OPERATOR-235/236: a release link opens the Catalog installation, not an identically named private draft', async () => {
+    const original = window.location.href;
+    try {
+      window.history.replaceState({}, '', '/app?operatorRelease=v2');
+      server.canImportGithub = true;
+      const same = { name: card.name, installationName: card.name, canManage: false, version: card.version, trust: 'github-release' };
+      server.installations = [installation({ ...same, id: 'my-draft', origin: 'private', submissionStatus: 'draft' }),
+        installation({ ...same, origin: 'catalog' })];
+      server.catalog = [{ ...card, installed: { id: 'install-1', revision: 7, releaseId: 'v2', version: 'v2', permissions: card.permissions } }];
+      render(() => <OperatorActivityButton enabled compact />);
+      expect(await screen.findByText(/your catalog copy is installed/i)).toBeVisible();
+      await fireEvent.click(await screen.findByRole('button', { name: 'Configure' }));
+      const copy = within(await screen.findByRole('article', { name: card.name }));
+      expect(copy.getByText('Catalog')).toBeVisible();
+      expect(copy.queryByRole('button', { name: /submit|catalog status/i })).toBeNull();
+      expect(copy.queryByRole('textbox', { name: /copy name/i })).toBeNull();
+      expect(server.mutations).toEqual([]);
+    } finally { window.history.replaceState({}, '', original); }
+  });
   it('REQ-OPERATOR-067: an unavailable release link never substitutes another Catalog item', async () => {
     const original = window.location.href;
     try {
@@ -383,10 +408,15 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await fireEvent.click(trigger);
     const send = screen.getByRole('button', { name: 'Send to Codeflare' });
     expect(send).toBeDisabled();
-    activeSession.list([{ ...runningSession, agentType: 'pi', name: 'Pi #1', workspace: 'terminal', terminalMode: 'classic', piSurface: 'chat' }]);
+    const pi = { ...runningSession, agentType: 'pi', name: 'Pi #1', workspace: 'terminal', terminalMode: 'classic', piSurface: 'chat' };
+    activeSession.list([pi]);
     await fireEvent.input(screen.getByLabelText('Describe your Operator'), { target: { value: 'Summarize releases for owner/project.' } });
-    expect(await screen.findByRole('option', { name: 'Pi #1 · Vibe' })).toBeVisible();
-    expect(send).toBeEnabled();
+    expect(screen.queryByRole('combobox', { name: 'Use session' })).toBeNull();
+    expect(screen.getByText(/open.*chat/i)).toBeVisible();
+    expect(send).toBeDisabled(); // No fallback, even to a single running chat.
+    activeSession.set(pi);
+    await waitFor(() => expect(send).toBeEnabled());
+    expect(screen.queryByText(/Pi #1 · Vibe/)).toBeNull();
     activeSession.list([]);
     await waitFor(() => expect(send).toBeDisabled());
     await fireEvent.click(screen.getByRole('button', { name: 'My Operators' }));
@@ -397,7 +427,9 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     server.canImportGithub = true;
     await open('My Operators');
     await fireEvent.click(await screen.findByRole('button', { name: 'Create with Codeflare' }));
-    activeSession.list([{ ...runningSession, agentType: 'pi', name: 'Pi #1', workspace: 'terminal', terminalMode: 'classic', piSurface: 'chat' }]);
+    const pi = { ...runningSession, agentType: 'pi', name: 'Pi #1', workspace: 'terminal', terminalMode: 'classic', piSurface: 'chat' };
+    activeSession.list([pi]);
+    activeSession.set(pi);
     const send = screen.getByRole('button', { name: 'Send to Codeflare' });
     const input = screen.getByLabelText('Describe your Operator');
     await fireEvent.input(input, { target: { value: 'Summarize releases for owner/project.' } });
@@ -438,9 +470,31 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(server.mutations).toEqual([{ kind: 'import', command: ['release.zip'] }]);
     expect(server.prepared).toEqual({});
   });
+  it('REQ-OPERATOR-236: only an eligible private draft offers a first submission, never a Catalog copy or an existing review', async () => {
+    server.canImportLocal = server.canImportGithub = true;
+    const copy = { canManage: false, origin: 'private', trust: 'local-build' };
+    server.installations = [
+      installation({ ...copy, id: 'draft', installationName: 'Draft', submissionStatus: 'draft' }),
+      installation({ ...copy, id: 'pending', installationName: 'Waiting', trust: 'github-release', submissionStatus: 'pending' }),
+      installation({ ...copy, id: 'approved', installationName: 'Released', submissionStatus: 'approved' }),
+      installation({ ...copy, id: 'public', installationName: 'Published copy', origin: 'catalog', trust: 'github-release' }),
+      installation({ id: 'central', installationName: 'Central', origin: 'shared' }),
+    ];
+    await open('My Operators');
+    const draft = await screen.findByRole('article', { name: 'Draft' });
+    expect(within(draft).getByRole('button', { name: 'Submit to Catalog' })).toBeEnabled();
+    for (const name of ['Waiting', 'Released', 'Published copy', 'Central']) {
+      const card = within(screen.getByRole('article', { name }));
+      expect(card.queryByRole('button', { name: /submit|newer release/i })).toBeNull();
+      if (name === 'Waiting' || name === 'Released') expect(card.getByRole('button', { name: /catalog status/i })).toBeEnabled();
+      else expect(card.queryByRole('button', { name: /catalog status/i })).toBeNull();
+      if (name === 'Central') expect(card.queryByRole('button', { name: /remove copy/i })).toBeNull();
+    }
+    expect(server.mutations).toEqual([]);
+  });
   it('REQ-OPERATOR-043: shows owner feedback and resubmits only the reviewed version and description', async () => {
     server.canImportLocal = true;
-    server.installations = [installation({ origin: 'private', canManage: false, trust: 'local-build' })];
+    server.installations = [installation({ origin: 'private', canManage: false, trust: 'local-build', submissionStatus: 'changes' })];
     await open('My Operators');
     await fireEvent.click(await screen.findByRole('button', { name: 'Submit to Catalog' }));
     expect(await screen.findByText('Describe the output.')).toBeVisible();
@@ -450,15 +504,23 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await fireEvent.input(screen.getByRole('textbox', { name: 'Description for the Catalog' }), { target: { value: 'Describe failed checks.' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
     expect(await screen.findByText('Submitted for review. Your copy stays private.')).toBeVisible();
+    const status = await screen.findByRole('button', { name: /catalog status/i });
+    expect(screen.queryByRole('button', { name: 'Submit to Catalog' })).toBeNull();
+    await fireEvent.click(status);
+    expect(await screen.findByText('In review')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Catalog status' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /submit|newer release/i })).toBeNull();
     expect(server.mutations).toEqual([{ kind: 'submit', command: { id: 'install-1', releaseId: 'draft-1', revision: 7,
       controlsRevision: 4, submissionRevision: 2, bundleDigest: 'a'.repeat(64), manifestDigest: 'b'.repeat(64), description: 'Describe failed checks.' } }]);
     expect(server.prepared).toEqual({});
   });
   it('REQ-OPERATOR-236: previews verified GitHub permissions and submits only the confirmed version', async () => {
     server.canImportGithub = server.githubSubmission = true;
-    server.installations = [installation({ origin: 'private', trust: 'github-release', canManage: false, version: 'v1' })];
+    server.installations = [installation({ origin: 'private', trust: 'github-release', canManage: false, version: 'v1', submissionStatus: 'approved' })];
     await open('My Operators');
-    await fireEvent.click(await screen.findByRole('button', { name: 'Submit to Catalog' }));
+    const status = await screen.findByRole('button', { name: /catalog status/i });
+    expect(screen.queryByRole('button', { name: 'Submit to Catalog' })).toBeNull();
+    await fireEvent.click(status);
     const check = await screen.findByRole('button', { name: 'Check for a newer release' });
     expect(screen.queryByRole('button', { name: 'Submit for review' })).toBeNull();
     server.verificationFails = true;
@@ -485,7 +547,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
   it('REQ-OPERATOR-236: submits a newer GitHub build directly from requested changes', async () => {
     server.canImportGithub = server.githubSubmission = true;
     server.githubFeedback = 'Replace the restricted build.';
-    server.installations = [installation({ origin: 'private', trust: 'github-release', canManage: false, version: 'v0' })];
+    server.installations = [installation({ origin: 'private', trust: 'github-release', canManage: false, version: 'v0', submissionStatus: 'changes' })];
     await open('My Operators');
     await fireEvent.click(await screen.findByRole('button', { name: 'Submit to Catalog' }));
     expect(await screen.findByText(server.githubFeedback)).toBeVisible();
@@ -500,9 +562,9 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
   });
   it('REQ-OPERATOR-236: refreshes status after an uncertain GitHub submission before offering another check', async () => {
     server.canImportGithub = server.githubSubmission = server.saveError = true;
-    server.installations = [installation({ origin: 'private', trust: 'github-release', canManage: false, version: 'v1' })];
+    server.installations = [installation({ origin: 'private', trust: 'github-release', canManage: false, version: 'v1', submissionStatus: 'approved' })];
     await open('My Operators');
-    await fireEvent.click(await screen.findByRole('button', { name: 'Submit to Catalog' }));
+    await fireEvent.click(await screen.findByRole('button', { name: /catalog status/i }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Check for a newer release' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Submit for review' }));
     expect(await screen.findByText(/Submission not confirmed/)).toBeVisible();
@@ -542,7 +604,10 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(await screen.findByText('A new release is available.')).toBeVisible();
     expect(within(screen.getByRole('region', { name: 'Test run' })).getByText('completed')).toBeVisible();
     await fireEvent.click(screen.getByRole('button', { name: 'View test run' }));
-    expect(await screen.findByText('test-2')).toBeVisible();
+    const runs = screen.getByRole('tabpanel', { name: 'Runs' });
+    expect(await within(runs).findByText('A new release is available.')).toBeVisible();
+    await expandTechnicalDetails(runs);
+    expect(within(runs).getByText('test-2')).toBeVisible();
     expect(screen.getByRole('tab', { name: 'Runs' })).toHaveAttribute('aria-selected', 'true');
     expect(server.prepared).toEqual({});
     expect(server.mutations).toEqual([]);
@@ -571,6 +636,40 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
         renovate: { ...server.configuration.renovate, repository: 'acme/another' } } } }]));
     expect(await screen.findByText(/settings saved.*disabled/i)).toBeVisible();
     expect(server.prepared).toEqual({});
+  });
+  it('REQ-OPERATOR-226: reports unsaved copy edits to the overlay until reverted or discarded', async () => {
+    server.installations = [installation({ origin: 'private', canManage: false })];
+    let dirty = false;
+    render(() => <OperatorInstalled locked={() => {}} opened={() => {}} dirty={value => { dirty = value; }} />);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Configure' }));
+    const field = await screen.findByDisplayValue('acme/updates');
+    expect(dirty).toBe(false);
+    await fireEvent.input(field, { target: { value: 'acme/changed' } });
+    await waitFor(() => expect(dirty).toBe(true));
+    await fireEvent.input(field, { target: { value: 'acme/updates' } });
+    await waitFor(() => expect(dirty).toBe(false));
+    await fireEvent.input(screen.getByRole('textbox', { name: /copy name/i }), { target: { value: 'Unsubmitted' } });
+    await waitFor(() => expect(dirty).toBe(true));
+    await fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+    await waitFor(() => expect(dirty).toBe(false));
+    expect(server.mutations).toEqual([]);
+  });
+  it('REQ-OPERATOR-226: discarding shared settings or an import clears the overlay draft signal', async () => {
+    server.canImportGithub = true;
+    let dirty = false;
+    render(() => <OperatorInstalled locked={() => {}} opened={() => {}} dirty={value => { dirty = value; }} />);
+    await configure();
+    await fireEvent.input(await screen.findByDisplayValue('acme/updates'), { target: { value: 'acme/changed' } });
+    await waitFor(() => expect(dirty).toBe(true));
+    await fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+    await waitFor(() => expect(dirty).toBe(false));
+    await fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Import from GitHub' }));
+    await fireEvent.input(screen.getByLabelText('GitHub repository URL'), { target: { value: 'https://github.com/acme/brief' } });
+    await waitFor(() => expect(dirty).toBe(true));
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(dirty).toBe(false));
+    expect(server.mutations).toEqual([]);
   });
   it('REQ-OPERATOR-099: a changed personal revision stops review before preparation', async () => {
     server.installations = [installation({ origin: 'private', canManage: false, revision: 7 })];
@@ -807,7 +906,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(screen.getByText('v0.1.27')).toBeTruthy();
     expect(screen.getByText('0 merged')).toBeTruthy();
     expect(screen.getByText('1 not merged')).toBeTruthy();
-    expect(screen.getByText('completed')).toBeTruthy();
+    expect(screen.getByText('Finished')).toBeVisible();
     expect(screen.queryByText(/all clear/i)).toBeNull();
   });
 
@@ -828,7 +927,8 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(screen.getByRole('link', { name: 'PR #42' }).getAttribute('href')).toBe('https://github.com/acme/updates/pull/42');
     expect(screen.queryByText(/physically stopped/i)).toBeNull();
     expect(screen.getByRole('button', { name: 'View diagnostics' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Copy activity ID' })).toBeTruthy();
+    await fireEvent.click(screen.getByText('Technical details', { selector: 'summary' }));
+    expect(screen.getByRole('button', { name: 'Copy activity ID' })).toBeVisible();
   });
 
   it('AC4: keeps explicitly opened diagnostics visible across elapsed time, focus and reconnect', async () => {
@@ -1049,9 +1149,45 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Runs' })).toHaveAttribute('aria-selected', 'true'));
   });
 
+  it.each(['private', 'catalog'])('REQ-OPERATOR-058/099: %s review shows the fresh selected target once, retaining unrelated input and omitting the optional duplicate from preparation', async origin => {
+    const target = { type: 'string', title: 'Destination', maxLength: 201 };
+    const definition = { controlVersion: 1, githubWriteRepositoriesPath: '/project/destination',
+      configurationSchema: { type: 'object', properties: { project: { type: 'object', properties: { destination: target } } } } };
+    server.installations = [installation({ origin, canManage: false, application: definition, repository: 'stale/list-value' })];
+    server.preview = { ...server.preview, revision: 7, application: definition, configuredRepository: 'acme/current',
+      inputSchema: { type: 'object', properties: { destination: target, note: { type: 'string', title: 'Run note' } } } };
+    await review();
+    expect(await screen.findByText(/acme\/current/)).toBeVisible();
+    expect(screen.queryByText(/stale\/list-value/)).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Destination' })).toBeNull();
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Run note' }), { target: { value: 'One run' } });
+    expect(server.prepared).toEqual({});
+    await fireEvent.click(screen.getByRole('button', { name: 'Start one run' }));
+    await waitFor(() => expect(server.prepared['prepared-1']).toEqual({ installationId: 'install-1', invocation: { note: 'One run' }, phase: 'queued' }));
+    expect(server.mutations).toEqual([]);
+  });
+
+  it('REQ-OPERATOR-058: stale shared repository reviews cannot prepare a run', async () => {
+    server.installations = [installation({ origin: 'shared' })];
+    Object.assign(server.preview, { revision: 8, configuredRepository: 'acme/updated' });
+    await review();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/installation changed/i);
+    expect(screen.queryByRole('button', { name: 'Start one run' })).toBeNull();
+    expect(server.prepared).toEqual({});
+  });
+
+  it('REQ-OPERATOR-058: a missing preview target cannot fall back to a list value or a one-time override', async () => {
+    server.preview.inputSchema = { type: 'object', properties: { repository: { type: 'string', title: 'Repository' } } };
+    await review();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/unavailable|settings/i);
+    expect(screen.queryByRole('textbox', { name: 'Repository' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start one run' })).toBeNull();
+    expect(server.prepared).toEqual({});
+  });
+
   it('AC8: renders repository and numeric inputs only when the package declares them and sends them unchanged', async () => {
     server.installations = [installation({ guidedMode: null, automaticRuns: null })];
-    server.preview = { name: 'Synthetic Application', version: 'v2', application,
+    server.preview = { name: 'Synthetic Application', version: 'v2', application, configuredRepository: 'acme/current',
       description: 'Package-defined invocation.', guidedAssessment: false, guidedMode: null, requiresSourceHost: false,
       inputSchema: { type: 'object', required: ['repository', 'pullRequest'], properties: {
         repository: { type: 'string', title: 'Repository' },

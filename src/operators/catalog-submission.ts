@@ -50,6 +50,7 @@ export function catalogPermissions(manifest: OperatorManifest, limits: OperatorS
     if (limits.httpHosts.length) actions.push('HTTP requests');
   }
   if (manifest.requiredCapabilities.includes('inference')) actions.push('Inference');
+  if (manifest.requiredCapabilities.includes('storage')) actions.push('Scoped R2 storage (read and write)');
   return [...actions, ...manifest.requiredCapabilities.filter(value => value.startsWith('mcp:'))];
 }
 export function packageAccess(manifest: OperatorManifest, limits: OperatorSourceLimits) {

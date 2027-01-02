@@ -88,7 +88,7 @@ describe('REQ-OPERATOR-090/091/231: synchronous Dispatcher staging', () => {
       expect(ids.size).toBe(expected.length);
       if (original) {
         expect([...ids][0]).toBe(original.captureId);
-        expect(captureCounts(db.storage, scope)).toEqual({ pending: 0, verified: expected.length, unacknowledged: 1, missing: null });
+        expect(captureCounts(db.storage, scope)).toEqual({ pending: 0, verified: expected.length, unacknowledged: 1, missing: 0 });
       }
       expect(stored(db)).toHaveLength(0);
       console.info('Raw capture recovery', { enabled, elapsedMs: performance.now() - began,
@@ -108,7 +108,7 @@ describe('REQ-OPERATOR-090/091/231: synchronous Dispatcher staging', () => {
     await Promise.resolve(); await Promise.resolve();
     expect(received).toHaveLength(1);
     release(); await vi.advanceTimersByTimeAsync(0);
-    expect(captureCounts(db.storage, scope)).toEqual({ pending: 1, verified: 0, unacknowledged: 1, missing: null });
+    expect(captureCounts(db.storage, scope)).toEqual({ pending: 1, verified: 0, unacknowledged: 1, missing: 0 });
     buffer.resume(scope); await buffer.settled();
     expect(received).toHaveLength(3); expect(received[1]).toBe(received[0]);
     expect(stored(db)).toHaveLength(0);
@@ -119,7 +119,7 @@ describe('REQ-OPERATOR-090/091/231: synchronous Dispatcher staging', () => {
     const first = session(db, async item => hash(item.payload) === good ? ack(item) : undefined);
     first.record(scope, 'tool', () => 'unverified'); first.record(scope, 'tool', () => 'good');
     await first.settled();
-    expect(captureCounts(db.storage, scope)).toEqual({ pending: 0, verified: 1, unacknowledged: 1, missing: null });
+    expect(captureCounts(db.storage, scope)).toEqual({ pending: 0, verified: 1, unacknowledged: 1, missing: 0 });
     expect(stored(db)).toHaveLength(1);
   });
 

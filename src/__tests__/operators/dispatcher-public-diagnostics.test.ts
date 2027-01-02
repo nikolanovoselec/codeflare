@@ -79,7 +79,7 @@ describe('REQ-OPERATOR-080/081: parent-owned assessment evidence', () => {
       return summary.value.rawCapture as { verified: number; unacknowledged: number };
     };
     const failed = await capture();
-    expect(failed).toMatchObject({ status: 'unacknowledged', pending: 0, verified: 0, missing: null });
+    expect(failed).toMatchObject({ status: 'unacknowledged', pending: 0, verified: 0, missing: 0 });
     expect(failed.unacknowledged).toBeGreaterThan(0);
     f.activity = f.restart();
     expect(await capture()).toEqual(failed);

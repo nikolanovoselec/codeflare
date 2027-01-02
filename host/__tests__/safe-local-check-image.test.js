@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
-  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync,
+  copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -329,7 +329,7 @@ function project(t, source) {
 }
 
 async function runProject(root, file, edits = []) {
-  writeFileSync(join(root, `un${file}`), "throw new Error('an unselected test must not execute');\n");
+  writeFileSync(join(root, dirname(file), 'unselected.test.ts'), "throw new Error('an unselected test must not execute');\n");
   const args = ['vitest', file];
   await prepare(root, args, { edits });
   const unchanged = expectReadOnly(root);
@@ -339,11 +339,14 @@ async function runProject(root, file, edits = []) {
 
 for (const bare of [false, true]) it(`runs one Workers Vitest file using the root lock or a bare Wrangler project (bare=${bare})`, imageOnly, async t => {
   const root = bare ? repository(t) : project(t, '/codeflare');
-  if (!bare) writeFileSync(join(root, 'vitest.config.ts'), `
-    import { defineConfig } from 'vitest/config';
-    import { cloudflareTest } from '@cloudflare/vitest-plugin';
-    export default defineConfig({ plugins: [cloudflareTest({ wrangler: { configPath: './wrangler.toml' } })] });
-  `);
+  if (!bare) {
+    // Use the committed application graph and test config, never the CI checkout's
+    // node_modules or postinstall output. Only Wrangler's bindings are a fixture.
+    for (const path of ['src', 'scripts', 'host/src', 'web-ui/src/lib', 'vitest.config.ts', 'vitest.node-suite.mjs']) {
+      cpSync(join('/codeflare', path), join(root, path), { recursive: true });
+    }
+    assert.equal(existsSync(join(root, 'src/operators/dispatcher-oauth.generated.mjs')), false);
+  }
   writeFileSync(join(root, 'wrangler.toml'), `name = "safe-check-fixture"
 main = "worker.ts"
 compatibility_date = "2026-02-05"
@@ -352,35 +355,67 @@ compatibility_flags = ["nodejs_compat"]
 MESSAGE = "from wrangler"
 `);
   writeFileSync(join(root, 'worker.ts'), `export default { fetch(request, env) { return new Response(env.MESSAGE); } };`);
-  writeFileSync(join(root, 'selected.test.ts'), `
-    import { expect, test } from 'vitest';
+  const selected = bare ? 'selected.test.ts' : 'src/selected.test.ts';
+  writeFileSync(join(root, selected), `
+    import { expect, test, vi } from 'vitest';
     import { env } from 'cloudflare:workers';
-    import worker from './worker';
+    import worker from '${bare ? './worker' : '../worker'}';
+    ${bare ? '' : `
+    import app from './index';
+    import { dispatcherOAuthRefresh } from './operators/dispatcher-sdk-storage';
+    test('serves the real Worker and isolates pinned OAuth without running postinstall', async () => {
+      vi.stubGlobal('fetch', () => { throw Error('Unexpected outbound request'); });
+      try {
+        const response = await app.fetch(new Request('https://example.test/robots.txt'), env, {});
+        expect(response.status).toBe(200);
+        expect(await response.text()).toContain('Disallow: /');
+        const renew = id => {
+          const signal = new AbortController().signal;
+          const bindings = { ENTERPRISE_MODE: 'active', KV: { get: async () => 'active' }, EGRESS: { async fetch(request) {
+            expect(request.url).toBe('https://auth.openai.com/api/accounts/oauth/token');
+            expect(new URLSearchParams(await request.text()).get('refresh_token')).toBe(id);
+            return Response.json({ access_token: id + '-new', refresh_token: id, expires_in: 3600, scope: 'openid chatgpt.tokens.use.direct' });
+          } } };
+          const refresh = dispatcherOAuthRefresh(bindings, 'openai', async () => {}, signal);
+          return refresh({ type: 'oauth', clientId: 'fixture', refresh: id, access: 'expired', expires: 1 }, signal);
+        };
+        const replies = await Promise.all([renew('one'), renew('two')]);
+        expect(replies.map(value => value.access)).toEqual(['one-new', 'two-new']);
+      } finally { vi.unstubAllGlobals(); }
+    });`}
     test('receives the configured binding', async () => {
       expect(await worker.fetch(new Request('https://example.test/'), env).text()).toBe('from wrangler');
     });
   `);
-  await runProject(root, 'selected.test.ts', bare ? ['package-lock.json', 'package.json', 'vitest.config.mjs'] : []);
+  await runProject(root, selected, bare ? ['package-lock.json', 'package.json', 'vitest.config.mjs'] : []);
 });
 
 it('runs one Solid TSX Vitest file in jsdom using the web-ui lock and restores missing configuration offline', imageOnly, async t => {
   const root = project(t, '/codeflare/web-ui');
-  writeFileSync(join(root, 'vitest.config.ts'), `
-    import { defineConfig } from 'vitest/config';
-    import solidPlugin from '@solidjs/vite-plugin';
-    export default defineConfig({ plugins: [solidPlugin()], test: { environment: 'jsdom' },
-      resolve: { conditions: ['development', 'browser'] } });
-  `);
-  writeFileSync(join(root, 'selected.test.tsx'), `
+  const tests = 'src/__tests__';
+  mkdirSync(join(root, tests), { recursive: true });
+  for (const file of ['vitest.config.ts', `${tests}/setup.ts`]) copyFileSync(join('/codeflare/web-ui', file), join(root, file));
+  const selected = `${tests}/selected.test.tsx`;
+  writeFileSync(join(root, selected), `
     import { expect, test } from 'vitest';
     import { render } from '@solidjs/web';
+    import { createSignal, flush } from 'solid-js';
+    import { render as renderComponent, fireEvent } from '@solidjs/testing-library';
     test('renders JSX in the document', () => {
       const root = document.createElement('main');
       render(() => <button>ready</button>, root);
       expect(root.querySelector('button')?.textContent).toBe('ready');
     });
+    test('the testing library shares the browser renderer and reactive runtime', () => {
+      const [count, setCount] = createSignal(0);
+      const view = renderComponent(() => <button onClick={() => setCount(1)}>Count {count()}</button>);
+      fireEvent.click(view.getByRole('button', { name: 'Count 0' }));
+      flush();
+      expect(view.getByRole('button', { name: 'Count 1' }).textContent).toBe('Count 1');
+      view.unmount();
+    });
   `);
-  await runProject(root, 'selected.test.tsx');
+  await runProject(root, selected);
   const { planChecks, prepareChecks, findPrepared } = await import('/opt/codeflare/safe-checks/provision.mjs');
   const prefix = await findPrepared(root, 'vitest');
   rmSync(join(root, 'vitest.config.ts'));
@@ -391,7 +426,7 @@ it('runs one Solid TSX Vitest file in jsdom using the web-ui lock and restores m
   await prepareChecks(repair, undefined, async () => assert.fail('configuration repair must not download packages'));
   assert.equal(await findPrepared(root, 'vitest'), prefix);
   const unchanged = expectReadOnly(root);
-  check(root, ['vitest', 'selected.test.tsx']);
+  check(root, ['vitest', selected]);
   unchanged();
 });
 

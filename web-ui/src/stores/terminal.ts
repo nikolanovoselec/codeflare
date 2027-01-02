@@ -2,7 +2,7 @@ import { createSignal, createStore } from 'solid-js';
 import { publishStore, synchronousSetter } from './store-write';
 import type { TerminalConnectionState } from '../types';
 import { getTerminalWebSocketUrl } from '../api/client';
-import { newOperatorSubmission, privateRequestLine } from '../lib/operator-creation';
+import { newOperatorSubmission, operatorManagementRequest, privateRequestLine } from '../lib/operator-creation';
 import type { Terminal } from '@xterm/xterm';
 import { logger } from '../lib/logger';
 import { recordFrame, recordRestore } from '../lib/ws-debug';
@@ -330,7 +330,7 @@ function connect(
           const generation = session.generation!;
           const submission = newOperatorSubmission(generation);
           // Correlate this Enter only. The DCS frame contains neither text nor an execution grant.
-          ws.send(`\u001bPcodeflare;operator-input;${submission}\u001b\\`);
+          ws.send(`\u001bPcodeflare;operator-${operatorManagementRequest(prompt) ? 'proposal' : 'input'};${submission}\u001b\\`);
           return () => api.delegateDirectRequest(sessionId, generation, prompt, submission);
         };
       }).catch(() => { /* Terminal input is independent of Operator eligibility. */ });

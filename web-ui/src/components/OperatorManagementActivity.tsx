@@ -1,10 +1,10 @@
-import { For, Show, createEffect, createSignal, onCleanup, onSettled, type Component } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, type Component } from 'solid-js';
 import * as api from '../api/operator-management';
 import { formatOperatorTimestamp } from '../lib/operator-time';
 import { piAuthFailureTitle, piLoginRecoveryCopy, type OperatorActivitySummary, type OperatorActivityDetail } from '../api/operator-activities';
 import { ApiError } from '../api/fetch-helper';
 import OperatorActivityDiagnostics from './OperatorActivityDiagnostics';
-import OperatorApplicationFields from './OperatorApplicationFields';
+import OperatorInvocationFields, { invocationReview } from './OperatorInvocationFields';
 
 const working = new Set(['queued', 'running', 'waiting', 'cancel-requested', 'unknown']);
 const nativeSelection = (selection: OperatorActivityDetail['inferenceSelection']) => selection?.source === 'pi-native' ? selection : undefined;
@@ -33,6 +33,7 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
   const [unresolvedStartId, setUnresolvedStartId] = createSignal('');
   const [invocation, setInvocation] = createSignal<Record<string, unknown>>({});
   const [preview, setPreview] = createSignal<Awaited<ReturnType<typeof api.getInstallationActivityPreview>>>();
+  const review = createMemo(() => invocationReview(preview()));
   const [previewLoading, setPreviewLoading] = createSignal(false);
   const [previewError, setPreviewError] = createSignal(false);
   const [preparedId, setPreparedId] = createSignal('');
@@ -43,7 +44,7 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
   let detailSequence = 0;
   onCleanup(() => { active = false; });
   createEffect(() => props.installationId, id => {
-    setPreview(undefined); setPreviewError(false);
+    setPreview(undefined); setPreviewError(false); setInvocation({});
     if (!id) return;
     let current = true;
     setPreviewLoading(true);
@@ -82,10 +83,10 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
     finally { if (active) setBusy(false); }
   }
   function invoke() {
-    if (preview()?.application?.controlVersion !== 1) return;
+    if (!review() || previewLoading()) return;
     let attemptedStartId = '';
     void perform(async () => {
-      const prepared = await api.prepareInstallationActivity(props.installationId!, invocation());
+      const prepared = await api.prepareInstallationActivity(props.installationId!, invocation(), preview()?.revision);
       if (!active) return;
       attemptedStartId = prepared.activityId;
       setPreparedId(attemptedStartId);
@@ -98,31 +99,35 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
       setError('Activity start state could not be confirmed. Inspect the prepared activity before preparing more work.');
     } });
   }
+  const listUnavailable = () => !!error() && !items().length && !props.installationId && !uncertain();
   return <>
-    <Show when={error()}><div class="operator-message" role="alert"><p>{error()}</p><button class="admin-secondary-button" disabled={busy() || loading()} onClick={() => void refresh()}>Refresh activity state</button></div></Show>
+    <Show when={error() && !listUnavailable()}><div class="operator-message" role="alert"><p>{error()}</p><button class="admin-secondary-button" disabled={busy() || loading()} onClick={() => void refresh()}>Refresh activity state</button></div></Show>
     <Show when={notice()}><p class="operator-message" role="status">{notice()}</p></Show>
     <Show when={props.installationId}>
       <section class="admin-panel operator-panel" aria-label="Prepare run">
         <Show when={previewLoading()}><p role="status">Checking your invocation access and installed package…</p></Show>
         <Show when={previewError()}><p role="alert">The installation is unavailable or you cannot invoke it. Return to Operators and review your access.</p></Show>
-        <Show when={preview()}>{value => <Show when={value().application?.controlVersion === 1}
+        <Show when={!previewLoading() && preview()}>{value => <Show when={value().application?.controlVersion === 1}
           fallback={<p>This installed version does not expose the application control contract. Install a compatible release before starting {value().name}.</p>}>
-          <h2>Run {value().name}</h2><p>{value().version}</p>
-          <p>{value().description}</p>
-          <p>Uses the saved configuration, your invocation grant and the input below. Nothing runs until you start it.</p>
-          <form onSubmit={event => { event.preventDefault(); if (event.currentTarget.checkValidity()) invoke(); }}><fieldset disabled={busy() || uncertain()}>
-            <div class="admin-form-grid">
-              <OperatorApplicationFields schema={value().inputSchema ?? {}} value={invocation()} onChange={setInvocation} />
-            </div>
-            <div class="operator-actions"><button type="submit" class="admin-primary-button">Start run</button><a href="/operators" onClick={props.onBackToCatalog}>Back to operators</a></div></fieldset></form>
+          <Show when={review()} fallback={<p role="alert">Saved repository unavailable. Review the installation settings.</p>}>
+            <h2>Run {value().name}</h2><p>{value().version}</p>
+            <p>{value().description}</p>
+            <p>Uses the saved configuration, your invocation grant and the input below. Nothing runs until you start it.</p>
+            <form onSubmit={event => { event.preventDefault(); if (event.currentTarget.checkValidity()) invoke(); }}><fieldset disabled={busy() || uncertain()}>
+              <div class="admin-form-grid">
+                <OperatorInvocationFields review={review()!} value={invocation()} onChange={setInvocation} />
+              </div>
+              <div class="operator-actions"><button type="submit" class="admin-primary-button">Start run</button><a href="/operators" onClick={props.onBackToCatalog}>Back to operators</a></div></fieldset></form>
+          </Show>
         </Show>}</Show>
         <Show when={preparedId()}><p>Prepared activity: <button class="admin-secondary-button" disabled={busy()} onClick={() => void read(preparedId())}>{preparedId()}</button>. If submission was interrupted, inspect its state before preparing more work.</p></Show>
       </section>
     </Show>
-    <section class="admin-panel operator-panel"><div class="operator-section-heading"><h2>My activity</h2><button class="admin-secondary-button" disabled={busy() || loading()} onClick={() => void refresh()}>Refresh activities</button></div>
+    <section class="admin-panel operator-panel" aria-label="My activity"><div class="operator-section-heading"><h2>My activity</h2><button class="admin-secondary-button" disabled={busy() || loading()} onClick={() => void refresh()}>Refresh activities</button></div>
       <p>Only activities initiated by your authenticated identity. Status reads do not drive work or renew authorization.</p>
-      <Show when={loading()}><p role="status">Loading owned activities…</p></Show>
-      <Show when={!loading() && !error()}><Show when={items().length} fallback={<p>No owned activity.</p>}>
+      <Show when={listUnavailable()}><p class="operator-activity-state" role="alert">{error()}</p></Show>
+      <Show when={loading()}><p class="operator-activity-state" role="status">Loading owned activities…</p></Show>
+      <Show when={!loading() && !error()}><Show when={items().length} fallback={<p class="operator-activity-state">No owned activity.</p>}>
         <ul class="operator-list"><For each={items()}>{item => <li><strong>{item.operatorId}</strong><p>{item.activityId}</p>
           <p>Execution: {item.executionStatus} · Cleanup: {item.cleanupStatus} · Collection: {item.collectionStatus}</p>
           <p>Updated {formatOperatorTimestamp(item.updatedAt)}{Date.now() - new Date(item.updatedAt).getTime() > 120000 ? ' · Stale observation — refresh before acting' : ''}</p>

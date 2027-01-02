@@ -7,6 +7,8 @@ import OperatorInstalled from './OperatorInstalled';
 import OperatorCatalog from './OperatorCatalog';
 import OperatorActivityPages from './OperatorActivityPages';
 import OperatorActivityResult from './OperatorActivityResult';
+import OperatorImpact from './OperatorImpact';
+import { needsReview, reportedImpact, runOutcome, transientRunRead } from '../lib/operator-outcome';
 import OperatorActivityDiagnostics from './OperatorActivityDiagnostics';
 import { acknowledgeOperatorActivities, cancelOperatorActivity, getOperatorActivity, listOperatorActivities,
   piAuthFailureTitle, piLoginRecoveryCopy, type OperatorActivityDetail } from '../api/operator-activities';
@@ -44,20 +46,37 @@ const OperatorActivityButton: Component<Props> = props => {
   const [previous, setPrevious] = createSignal<Array<string | null>>([]);
   const [search, setSearch] = createSignal('');
   const [operator, setOperator] = createSignal('');
-  const { data: activities, loading: activitiesLoading, failed: loadError, refetch } = createRequest(
+  const [detailAt, setDetailAt] = createSignal<number>();
+  const { data: activities, loading: activitiesLoading, failed: loadError, refetch, invalidate: clearRuns } = createRequest(
     () => props.enabled ? { after: cursor() } : null,
     ({ after }) => listOperatorActivities(after),
-    () => setLoadedAt(Date.now()),
+    () => setLoadedAt(Date.now()), transientRunRead,
   );
   const [selected, setSelected] = createSignal<string | null>(null);
   const [directDiagnostics, setDirectDiagnostics] = createSignal<string | null>(null);
   const [diagnostics, setDiagnostics] = createSignal(false);
-  const { data: detail, loading: detailLoading, failed: detailFailed, refetch: refetchDetail } = createRequest(selected, getOperatorActivity);
+  const { data: detail, loading: detailLoading, failed: detailFailed, refetch: refetchDetail } = createRequest(
+    selected, getOperatorActivity, () => setDetailAt(Date.now()), cause => {
+      if (transientRunRead(cause)) return true;
+      clearRuns();
+      return false;
+    });
+  const impact = createMemo(() => { const run = detail(); return run && reportedImpact(run); });
+  const lastRead = () => selected() ? detailAt() : loadedAt();
+  const refreshing = () => selected() ? detailLoading() && !!detail() : activitiesLoading() && !!activities();
+  const staleRead = () => selected() ? detailFailed() && !!detail() : loadError() && !!activities();
+  let refreshDiagnosis: (() => void) | undefined;
+  const refresh = async () => {
+    if (refreshDiagnosis) { refreshDiagnosis(); return; }
+    if (selected() && !await refetchDetail()) return;
+    if (active) await refetch();
+  };
   let backToRuns: HTMLButtonElement | undefined;
   let returnTo: 'view' | 'diagnosis' = 'view';
   const select = (id: string | null, diagnosis = false) => {
     const previousId = selected() ?? directDiagnostics();
     if (id) returnTo = diagnosis ? 'diagnosis' : 'view';
+    setDetailAt(undefined);
     setDirectDiagnostics(diagnosis ? id : null); setDiagnostics(false); setActionMessage(''); setSelected(diagnosis ? null : id);
     queueMicrotask(() => {
       if (!open() || segment() !== 'Runs') return;
@@ -80,18 +99,23 @@ const OperatorActivityButton: Component<Props> = props => {
     setPrevious(values.slice(0, -1)); setCursor(values[values.length - 1]);
   };
   const visible = createMemo(() => (activities()?.items ?? []).filter(item => (!operator() || item.operatorId === operator())
-    && [item.operatorName, item.operatorId, item.context, item.activityId].some(value => value?.toLowerCase().includes(search().trim().toLowerCase()))));
+    && [item.operatorName, item.operatorId, item.context, item.activityId].some(value => value?.toLowerCase().includes(search().trim().toLowerCase())))
+    .sort((a, b) => Number(needsReview(b)) - Number(needsReview(a))));
   const operators = createMemo(() => [...new Map((activities()?.items ?? []).map(item => [item.operatorId, item.operatorName || item.operatorId])).entries()]);
   const working = createMemo(() => activities()?.workingCount ?? 0);
   const unread = createMemo(() => activities()?.unreadCount ?? 0);
   let trigger: HTMLButtonElement | undefined;
   let panel: HTMLElement | undefined;
-  const [position, setPosition] = createSignal({ top: 0, right: 0 });
-  const [viewportWidth, setViewportWidth] = createSignal(window.innerWidth);
-  let openedWidth = 0;
+  const [position, setPosition] = createSignal({ top: 0, right: 0, bottom: 0, width: window.innerWidth });
+  // Consulted only by event handlers. A disappearing editor must be able to
+  // unregister its draft during disposal without writing into a reactive scope.
+  let dirty = false;
+  const setDirty = (value: boolean) => { dirty = value; };
+  const hasDraft = () => dirty || !!panel?.querySelector<HTMLTextAreaElement>('.operator-create textarea')?.value;
   const close = () => {
-    if (locked()) return;
-    const held = !!panel && !!document.activeElement && panel.contains(document.activeElement);
+    if (locked() || (hasDraft() && !window.confirm('Discard your unsaved Operator changes?'))) return;
+    const held = document.activeElement === document.body || panel?.contains(document.activeElement);
+    setDirty(false);
     setOpen(false); select(null); setCursor(null); setPrevious([]); setSearch(''); setOperator('');
     setSegment('Runs'); setInstalledVisited(false); setFocusCopy(undefined); setDirectRelease(undefined);
     if (held) {
@@ -99,22 +123,24 @@ const OperatorActivityButton: Component<Props> = props => {
       else props.returnFocus?.();
     }
   };
-  const keydown = (event: KeyboardEvent) => { if (event.key === 'Escape' && open()) close(); };
-  const clickOutside = (event: MouseEvent) => {
-    if (open() && event.target instanceof Node && !trigger?.contains(event.target) && !panel?.contains(event.target)) close();
-  };
+  const keydown = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented && open()) close(); };
   const positionPanel = () => {
-    const rect = trigger?.getBoundingClientRect();
-    if (!rect) return;
-    const width = Math.min(400, window.innerWidth - 24);
-    setPosition({ top: rect.bottom + 8, right: Math.max(12, Math.min(window.innerWidth - rect.right, window.innerWidth - width - 12)) });
+    const view = window.visualViewport;
+    const width = window.innerWidth;
+    const bottom = view ? Math.max(0, window.innerHeight - view.height - view.offsetTop) : 0;
+    // Opening from Profile removes the menu item. Retain its last known anchor.
+    const rect = trigger?.isConnected ? trigger.getBoundingClientRect() : undefined;
+    const right = rect ? width - rect.right : position().right;
+    const top = rect ? rect.bottom + 8 : position().top;
+    setPosition({ width, bottom, top: Math.max(12, view?.offsetTop ?? 0, Math.min(top, window.innerHeight - bottom - 240)),
+      right: Math.max(12, Math.min(right, width - (panel?.offsetWidth ?? 0) - 12)) });
   };
   const toggle = () => {
     if (open()) { close(); return; }
     positionPanel();
-    openedWidth = window.innerWidth; setOpen(true);
+    setOpen(true);
     if (props.inProfile) props.onOpenFromProfile?.();
-    queueMicrotask(() => panel?.focus());
+    queueMicrotask(() => { if (open()) { positionPanel(); panel?.focus(); } });
     if (directRelease()) return;
     void (async () => {
       const page = await refetch();
@@ -123,15 +149,15 @@ const OperatorActivityButton: Component<Props> = props => {
       catch { /* Failed acknowledgment must leave unread visible. */ }
     })();
   };
-  const closeOnResize = () => {
-    setViewportWidth(window.innerWidth);
-    if (!open() || window.innerWidth === openedWidth) return;
-    if (!locked()) close();
+  const resize = () => {
+    if (!open()) return;
+    if (window.innerWidth !== position().width && !locked() && !hasDraft()) close();
     else positionPanel();
   };
   onSettled(() => {
-    document.addEventListener('keydown', keydown); document.addEventListener('mousedown', clickOutside);
-    window.addEventListener('resize', closeOnResize);
+    document.addEventListener('keydown', keydown);
+    window.addEventListener('resize', resize);
+    window.visualViewport?.addEventListener('resize', resize);
     const url = new URL(window.location.href);
     const linked = url.searchParams.getAll('operatorRelease');
     if (props.enabled && linked.length === 1 && /^[A-Za-z0-9_-]{1,128}$/.test(linked[0])) {
@@ -141,8 +167,9 @@ const OperatorActivityButton: Component<Props> = props => {
     }
     return () => {
       active = false;
-      document.removeEventListener('keydown', keydown); document.removeEventListener('mousedown', clickOutside);
-      window.removeEventListener('resize', closeOnResize);
+      document.removeEventListener('keydown', keydown);
+      window.removeEventListener('resize', resize);
+      window.visualViewport?.removeEventListener('resize', resize);
     };
   });
   const updatedDate = (value: string | number) => new Date(value);
@@ -184,12 +211,17 @@ const OperatorActivityButton: Component<Props> = props => {
         <Show when={mount()()} keyed>{target => <Portal mount={target}>{renderTrigger()}</Portal>}</Show>}
       </Show>
       <Portal><Show when={open()}>
-        <div class="operator-activity-backdrop" aria-hidden="true" />
+        {/* Keep the shade mounted until click: removing it on press can deliver the release to an iframe. */}
+        <div class="operator-activity-backdrop" aria-hidden="true" onMouseDown={event => event.preventDefault()}
+          onClick={event => { event.stopPropagation(); close(); }} />
         <section ref={panel} class={['operator-activity-panel operator-activity-panel--portal operator-dropdown', {
           'operator-activity-panel--active': segment() !== 'Runs' || working() > 0 || (activities()?.items.length ?? 0) > 1 || !!selected() || !!directDiagnostics(),
           'operator-activity-panel--compact': segment() === 'Runs' && working() === 0 && (activities()?.items.length ?? 0) <= 1 && !selected() && !directDiagnostics(),
           'operator-activity-panel--empty': !activitiesLoading() && !loadError() && !activities()?.items.length,
-        }]} style={viewportWidth() > 640 ? { top: `${position().top}px`, right: `${position().right}px` } : undefined}
+        }]} style={{ '--operator-bottom': `${position().bottom}px`,
+          '--operator-top': position().width > 640 ? `${position().top}px` : '0px',
+          top: position().width > 640 ? `${position().top}px` : undefined,
+          right: position().width > 640 ? `${position().right}px` : undefined }}
           tabindex="-1" role="dialog" aria-label="Operator activity" aria-modal="false">
           <header><h2><Icon path={mdiDeveloperBoard} size={19} aria-hidden="true" />Operators</h2><button type="button" class="header-icon-button" aria-label="Close operators" disabled={locked()} onClick={close}><Icon path={mdiClose} size={20} /></button></header>
           <div class="operator-dropdown-segments" role="tablist" aria-label="Operator views">
@@ -212,21 +244,23 @@ const OperatorActivityButton: Component<Props> = props => {
               <div class="operator-run-filters"><label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" /><input type="search" aria-label="Find a run" placeholder="Find a run…" value={search()} onInput={event => setSearch(event.currentTarget.value)} /></label>
                 <div class="operator-dropdown-heading"><h3>Recent runs</h3><select aria-label="Filter runs by operator" value={operator()} onChange={event => setOperator(event.currentTarget.value)}><option value="">ALL OPERATORS</option><For each={operators()}>{entry => <option value={entry[0]}>{entry[1].toUpperCase()}</option>}</For></select></div>
                 <Show when={search() || operator() || cursor() || activities()?.nextCursor}><small class="operator-dropdown-muted">Search and filter apply to the current page.</small></Show></div>
-              <Show when={!activitiesLoading()} fallback={<div class="operator-activity-state">Loading activity…</div>}>
-                <Show when={!loadError()} fallback={<div class="operator-activity-state"><strong>Activity unavailable</strong><span>Last known state cannot be treated as current.</span><button type="button" onClick={() => void refetch()}>Retry</button><Show when={cursor()}><button type="button" onClick={() => { setPrevious([]); setCursor(null); }}>Return to newest</button></Show></div>}>
-                  <div class="operator-activity-list"><Show when={visible().length} fallback={<p class="operator-activity-state">{activities()?.items.length ? 'No matching runs' : 'No activity'}</p>}>
+              <Show when={!activitiesLoading() || !!activities()} fallback={<div class="operator-activity-state" role="status">Loading activity…</div>}>
+                <Show when={!loadError() || !!activities()} fallback={<div class="operator-activity-state" role="alert"><strong>Activity unavailable</strong><span>Last known state cannot be treated as current.</span><button type="button" onClick={() => void refetch()}>Retry</button><Show when={cursor()}><button type="button" onClick={() => { setPrevious([]); setCursor(null); }}>Return to newest</button></Show></div>}>
+                  <div class="operator-activity-list"><Show when={visible().length} fallback={<p class="operator-activity-state" role="status">{activities()?.items.length ? 'No matching runs' : 'No activity'}</p>}>
                     <For each={visible()}>{item => <article class="operator-activity-item">
-                      <div><strong>{item.operatorName || item.operatorId}</strong><span class="operator-run-status" data-status={item.executionStatus}>{item.executionStatus}</span></div>
+                      <div><strong>{item.operatorName || item.operatorId}</strong><span class="operator-run-status" data-status={runOutcome(item)}>{runOutcome(item)}</span></div>
+                      <Show when={item.resultSummary} fallback={<Show when={item.executionStatus === 'completed'}><small>Outcome details unavailable</small></Show>}>
+                        <OperatorImpact counts={item.resultSummary} />
+                      </Show>
                       <Show when={item.authFailure}>{failure => <p>{piAuthFailureTitle(failure())}</p>}</Show>
                       <div class="operator-run-context"><Show when={item.context || item.source}><span>{item.context || item.source}</span></Show><Show when={item.version}><span>{item.version}</span></Show>
                         <time datetime={updatedDate(item.updatedAt).toJSON() ?? undefined}>Updated {formatOperatorTimestamp(updatedDate(item.updatedAt))}</time></div>
                       <Show when={stale(item.updatedAt) && workingStates.has(item.executionStatus)}><small>Last observation may be stale</small></Show>
-                      <Show when={item.resultSummary} fallback={<small>Outcome details unavailable</small>}>{counts => <div class="operator-run-outcomes"><span>{counts().merged} merged</span><span>{counts().notMerged} not merged</span><Show when={counts().deferred}><span>{counts().deferred} deferred</span></Show><Show when={counts().unknown}><span>{counts().unknown} unknown</span></Show></div>}</Show>
                       <Show when={item.progress}><p>{item.progress}</p></Show><Show when={item.attention && !item.authFailure}><span class="operator-activity-attention">Needs attention</span></Show>
                       <nav><button type="button" data-view={item.activityId} aria-label={`View ${item.activityId}`} onClick={() => select(item.activityId)}>View details<Icon path={mdiChevronRight} size={16} aria-hidden="true" /></button>
                         <button type="button" data-diagnosis={item.activityId} aria-label={`Diagnostics for ${item.activityId}`} onClick={() => select(item.activityId, true)}>Diagnostics</button><Show when={item.sessionId}>{id => <a href={`/app?session=${encodeURIComponent(id())}`}>Open session</a>}</Show>
                         <Show when={workingStates.has(item.executionStatus) && item.executionStatus !== 'unknown'
-                          && !(item.executionStatus === 'cancel-requested' && ['stopped', 'released'].includes(item.cleanupStatus))}><button type="button" disabled={cancelling() === item.activityId} aria-label={`Cancel ${item.activityId}`} onClick={() => void cancel(item.activityId)}>Cancel</button></Show></nav>
+                          && !(item.executionStatus === 'cancel-requested' && ['stopped', 'released'].includes(item.cleanupStatus))}><button type="button" disabled={loadError() || activitiesLoading() || cancelling() === item.activityId} aria-label={`Cancel ${item.activityId}`} onClick={() => void cancel(item.activityId)}>Cancel</button></Show></nav>
                     </article>}</For>
                   </Show></div>
                   <OperatorActivityPages label="Run pages" hasNewer={previous().length > 0} hasNext={!!activities()?.nextCursor}
@@ -236,23 +270,38 @@ const OperatorActivityButton: Component<Props> = props => {
             </>}>
               <div class="operator-dropdown-body"><button ref={backToRuns} type="button" class="operator-back-action" aria-label="Back to activities" onClick={() => select(null)}><Icon path={mdiChevronLeft} size={18} aria-hidden="true" />Recent runs</button>
                 <Show when={directDiagnostics()}>{id => <div class="operator-activity-detail">
-                  <p>Activity ID: <span class="operator-full-id">{id()}</span></p>
-                  <OperatorActivityDiagnostics activityId={id()} openOnMount />
+                  <OperatorActivityDiagnostics activityId={id()} openOnMount run={activities()?.items.find(item => item.activityId === id())}
+                    registerRefresh={callback => { refreshDiagnosis = callback; }} />
                 </div>}</Show>
-                <Show when={selected()}><Show when={!detailLoading()} fallback={<p>Loading activity detail…</p>}><Show when={!detailFailed() && detail()} fallback={<div role="alert">Activity detail unavailable<button type="button" onClick={() => void refetchDetail()}>Retry detail</button></div>}>
+                <Show when={selected()}><Show when={!detailLoading() || !!detail()} fallback={<p>Loading activity detail…</p>}><Show when={detail()} fallback={<div role="alert">Activity detail unavailable<button type="button" onClick={() => void refetchDetail()}>Retry detail</button></div>}>
                   {value => <div class="operator-activity-detail">
                     <div class="operator-catalog-title"><Icon path={mdiTagOutline} class="operator-catalog-mark" size={21} aria-hidden="true" />
                       <div><h3>{value().operatorName || value().operatorId}</h3><Show when={value().context || value().source}><p>{value().context || value().source}</p></Show></div>
                       <Show when={value().version}><span>{value().version}</span></Show></div>
-                    <div class="operator-dropdown-heading"><span>Run status</span><span class="operator-run-status" data-status={value().executionStatus}>Execution: {value().executionStatus}</span></div>
+                    <div class="operator-dropdown-heading">
+                      <span class="operator-run-status" data-status={runOutcome(value(), impact())}>{runOutcome(value(), impact())}</span>
+                      <Show when={value().attention && !value().authFailure}><span class="operator-activity-attention">Needs attention</span></Show>
+                    </div>
+                    <OperatorImpact counts={impact()} />
+                    <Show when={value().executionStatus === 'cancel-requested' && runOutcome(value()) !== 'Stopped'}><p>Stop requested. Waiting for confirmation.</p></Show>
+                    <Show when={value().progress}><p>Progress: {value().progress}</p></Show>
+                    <small>Updated {formatOperatorTimestamp(updatedDate(value().updatedAt))}<Show when={stale(value().updatedAt) && runOutcome(value()) === 'In progress'}> · Last observation may be stale</Show></small>
                     <Show when={nativeSelection(value().inferenceSelection)}>{selection => <p>Inference: Pi built-in providers · {selection().provider} / {selection().model} · {reasoningLabel(selection().reasoningLevel)}<Show when={selection().reasoningLevel !== null}> ({selection().reasoningSource === 'installation' ? 'installation override' : selection().reasoningSource === 'default' ? 'Medium default' : selection().reasoningSource ? 'inherited Pi default' : 'reasoning origin unavailable'})</Show></p>}</Show>
                     <Show when={value().authFailure}>{failure => <div role="alert"><p>{piAuthFailureTitle(failure())}</p><p>{piLoginRecoveryCopy}</p></div>}</Show>
-                    <h4>Result</h4><Show when={value().result != null} fallback={<p>{value().executionStatus === 'unknown' ? 'Outcome unknown' : value().executionStatus === 'failed' ? 'Activity failed without a result' : value().executionStatus === 'completed' ? 'Result unavailable' : 'Result pending'}</p>}><OperatorActivityResult result={value().result} /></Show>
-                    <div class="operator-run-metadata"><p>Cleanup: {value().cleanupStatus === 'released' ? 'SDK release confirmed' : value().cleanupStatus}</p><p>Collection: {value().collectionStatus}</p>
-                      <Show when={value().attention && !value().authFailure}><p class="operator-activity-attention">Needs attention</p></Show><Show when={value().progress}><p>Progress: {value().progress}</p></Show><Show when={value().checkpoint != null}><p>Checkpoint saved. Work may still be in progress.</p></Show>
+                    <h4>Result</h4><Show when={value().result != null ? value() : undefined} keyed fallback={<p>{value().executionStatus === 'unknown' ? 'Outcome unknown'
+                      : value().executionStatus === 'failed' ? 'Activity failed without a result' : value().executionStatus === 'completed' ? 'Result unavailable'
+                        : runOutcome(value()) === 'Stopped' ? 'Stopped before a result was confirmed.' : 'Result pending'}</p>}>
+                      {run => <OperatorActivityResult result={run.result} />}
+                    </Show>
+                    <details class="operator-run-metadata"><summary tabindex="0">Technical details</summary>
+                      <p>Execution: {value().executionStatus}</p>
+                      <p>Cleanup: {value().cleanupStatus === 'released' ? 'SDK release confirmed' : value().cleanupStatus}</p><p>Collection: {value().collectionStatus}</p>
+                      <Show when={value().checkpoint != null}><p>Checkpoint saved.</p></Show>
                       <p>Activity ID: <span class="operator-full-id">{value().activityId}</span></p><button type="button" onClick={() => void copyId()}>Copy activity ID</button>
-                      <small>Updated {formatOperatorTimestamp(updatedDate(value().updatedAt))}<Show when={stale(value().updatedAt) && workingStates.has(value().executionStatus)}> · Last observation may be stale</Show></small></div>
-                    <button type="button" aria-expanded={diagnostics() ? 'true' : 'false'} onClick={() => setDiagnostics(value => !value)}>{diagnostics() ? 'Hide diagnostics' : 'View diagnostics'}</button><Show when={diagnostics()}><OperatorActivityDiagnostics activityId={value().activityId} openOnMount /></Show>
+                    </details>
+                    <button type="button" aria-expanded={diagnostics() ? 'true' : 'false'} onClick={() => setDiagnostics(value => !value)}>{diagnostics() ? 'Hide diagnostics' : 'View diagnostics'}</button>
+                    <Show when={diagnostics()}><OperatorActivityDiagnostics activityId={value().activityId} openOnMount run={value()} embedded
+                      registerRefresh={callback => { refreshDiagnosis = callback; }} /></Show>
                   </div>}
                 </Show></Show></Show>
               </div>
@@ -260,16 +309,21 @@ const OperatorActivityButton: Component<Props> = props => {
           </div>
           <div id="operator-installed-panel" role="tabpanel" aria-labelledby="operator-installed-tab" hidden={segment() !== 'Installed'} class="operator-dropdown-view">
             <Show when={installedVisited()}>
-              <Show when={focusCopy()} keyed fallback={<OperatorInstalled locked={setLocked} opened={id => { select(id); setSegment('Runs'); void refetch(); }} />}>
-                {copy => <OperatorInstalled locked={setLocked} focusId={copy.id} back={() => setFocusCopy(undefined)}
+              <Show when={focusCopy()} keyed fallback={<OperatorInstalled dirty={setDirty} locked={setLocked} opened={id => { select(id); setSegment('Runs'); void refetch(); }} />}>
+                {copy => <OperatorInstalled dirty={setDirty} locked={setLocked} focusId={copy.id} back={() => setFocusCopy(undefined)}
                   opened={id => { select(id); setSegment('Runs'); void refetch(); }} />}
               </Show>
             </Show>
           </div>
           <Show when={segment() === 'Runs'}>
             <Show when={actionMessage()}><p class="operator-dropdown-notice" role="status">{actionMessage()}</p></Show>
-            <footer><small>{loadError() ? 'Update unavailable' : loadedAt() ? `Updated ${formatOperatorTime(loadedAt()!)}` : 'Waiting for update'}</small>
-              <button type="button" aria-label="Refresh runs" disabled={locked()} onClick={() => { void refetch(); if (selected()) void refetchDetail(); }}><Icon path={mdiRefresh} size={16} aria-hidden="true" />Refresh</button></footer>
+            <Show when={!directDiagnostics() && !diagnostics()}>
+              <Show when={refreshing()}><small role="status">Refreshing…</small></Show>
+              <Show when={staleRead()}><p role="alert">Refresh failed. Showing the last verified information.</p></Show>
+            </Show>
+            <footer><small>{directDiagnostics() || diagnostics() ? 'Diagnostics' : (selected() ? !detail() : !activities()) ? 'Update unavailable'
+              : lastRead() ? `Updated ${formatOperatorTime(lastRead()!)}` : 'Waiting for update'}</small>
+              <button type="button" aria-label={directDiagnostics() || diagnostics() ? 'Refresh diagnostics' : 'Refresh runs'} disabled={locked()} onClick={() => void refresh()}><Icon path={mdiRefresh} size={16} aria-hidden="true" />Refresh</button></footer>
           </Show>
         </section>
       </Show></Portal>

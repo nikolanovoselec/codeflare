@@ -362,7 +362,7 @@ it('REQ-AGENT-366: packages and exercises the projected brief and launch milesto
   for (const mode of ['default', 'advanced']) {
     const local = await materializeStarter(documents, mode, false, '', true);
     assert.deepEqual(local.provenance, { origin: 'local', sourceCommit: 'a'.repeat(40),
-      compilerCommit: 'f22d2e131dad9ab933e256bed9ef144f8b2352b0', manifestDigest: local.manifestDigest, bundleDigest: local.bundleDigest });
+      compilerCommit: '171063604818278a86d9d8a2bdcff1df7942682c', manifestDigest: local.manifestDigest, bundleDigest: local.bundleDigest });
     assert.ok(documents.some(doc => doc.modes.includes(mode) && doc.key === '.pi/agent/extensions/operator-lifecycle.ts'));
   }
   for (const altered of ['compiler.mjs', 'dispatcher-runtime.mjs']) {

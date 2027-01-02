@@ -21,12 +21,13 @@ it.each(['chat', 'terminal'] as const)('REQ-OPERATOR-226: sends only a bound Pi 
   const commands: string[] = [];
   let grant: { generation: number; requestHash: string; submission: string; scope: unknown; text: string } | undefined;
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-    if (url.startsWith('/api/pi-web/ownersession/_switch?generation=3')) return Response.json({ phase: 'active', surface,
+    if (url.startsWith('/api/pi-web/ownersession/_switch?generation=3')) return Response.json({ phase: 'active', surface, codeConversationId: surface === 'terminal' ? 'active' : undefined,
       chatUrl: `/api/pi-web/ownersession/g/3/a/${id}/?session=active` });
     if (url === '/api/operator-activities/agent-requests/ownersession') {
       grant = JSON.parse(String(init.body));
       return Response.json({ id, expiresAt: Date.now() + 60000 });
     }
+    if (url.endsWith('/delivery')) return Response.json({ id, generation: 3, destination: { conversation: 'active', surface }, state: 'saved', entryId: 'aabbccdd' });
     if (url === `/api/pi-web/ownersession/g/3/a/${id}/api/sessions/active/commands/run`) {
       commands.push(JSON.parse(String(init.body)).text);
       return Response.json({ type: 'done' });
@@ -34,7 +35,7 @@ it.each(['chat', 'terminal'] as const)('REQ-OPERATOR-226: sends only a bound Pi 
     throw Error('Unexpected request');
   });
   await expect(createPrivateOperator({ ...session, piSurface: surface }, text, () => true)).resolves.toEqual({ id, sessionId: session.id, generation: 3 });
-  expect(grant).toMatchObject({ generation: 3, text, scope: { through: 'test', repositories: ['owner/project'], writeRepositories: [] } });
+  expect(grant).toMatchObject({ generation: 3, text, destination: { conversation: 'active', surface }, scope: { through: 'test', repositories: ['owner/project'], writeRepositories: [] } });
   expect(grant?.requestHash).toMatch(/^[a-f0-9]{64}$/);
   expect(grant?.submission).toMatch(/^3\.\d{16}\.[a-f0-9-]{36}$/);
   const command = `/operator-request ${grant?.requestHash} ${grant?.submission}`;
@@ -109,7 +110,8 @@ it.each([
   vi.stubGlobal('crypto', webcrypto);
   const scopes: unknown[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-    if (url.includes('_switch')) return Response.json({ phase: 'active', surface: 'terminal' });
+    if (url.includes('_switch')) return Response.json({ phase: 'active', surface: 'terminal', codeConversationId: 'active' });
+    if (url.endsWith('/delivery')) return Response.json({ id, generation: 3, destination: { conversation: 'active', surface: 'terminal' }, state: 'saved', entryId: 'aabbccdd' });
     if (url !== '/api/operator-activities/agent-requests/ownersession') throw Error('Unexpected request');
     scopes.push(JSON.parse(String(init.body)).scope);
     return Response.json({ id, expiresAt: Date.now() + 60000 });
@@ -126,7 +128,7 @@ it('REQ-OPERATOR-226: a changed writer revokes the exact request without submitt
   let current = true;
   const cancellations: unknown[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-    if (url.includes('_switch')) return Response.json({ phase: 'active', surface: 'terminal' });
+    if (url.includes('_switch')) return Response.json({ phase: 'active', surface: 'terminal', codeConversationId: 'active' });
     if (url.endsWith('/cancel')) { cancellations.push(JSON.parse(String(init.body))); return Response.json({ revoked: true }); }
     current = false;
     return Response.json({ id, expiresAt: Date.now() + 60000 });
@@ -134,4 +136,84 @@ it('REQ-OPERATOR-226: a changed writer revokes the exact request without submitt
   await expect(createPrivateOperator({ ...session, piSurface: 'terminal' }, text, () => current)).rejects.toThrow();
   expect(cancellations).toEqual([{ generation: 3, id }]);
   expect(terminal.commands).toEqual([]);
+});
+
+for (const surface of ['chat', 'terminal'] as const) {
+  it.each(['refused', 'missing', 'wrong chat', 'wrong request', 'no entry', 'changed focus', 'lost reply', 'recovered'])(
+    `REQ-OPERATOR-238: ${surface} transport alone never confirms a saved user turn (%s)`, async outcome => {
+      vi.stubGlobal('crypto', webcrypto);
+      const writes: string[] = [];
+      let current = true, read = false;
+      const destination = { surface, conversation: 'active' };
+      vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        if (url.includes('_switch')) return Response.json({ phase: 'active', surface, codeConversationId: 'active',
+          chatUrl: `/api/pi-web/ownersession/g/3/a/${id}/?session=active` });
+        if (url.endsWith('/ownersession')) {
+          writes.push('grant');
+          return Response.json({ id, expiresAt: Date.now() + 60000 });
+        }
+        if (url.endsWith('/commands/run')) {
+          writes.push('command');
+          if (outcome === 'lost reply') throw Error('command reply lost');
+          if (outcome === 'refused') return Response.json({ type: 'unsupported' });
+          return Response.json({ type: 'done' });
+        }
+        if (url.endsWith('/cancel')) return Response.json({ revoked: true });
+        if (url.endsWith('/delivery')) {
+          expect(JSON.parse(String(init.body))).toEqual({ generation: 3, id });
+          if (outcome === 'missing') return Response.json({}, { status: 404 });
+          if (outcome === 'refused' && surface === 'terminal') return Response.json({}, { status: 403 });
+          if (outcome === 'changed focus') current = false;
+          if (!read) {
+            read = true;
+            if (outcome === 'recovered') return Response.json({ id, generation: 3, destination, state: 'pending' });
+            if (outcome === 'lost reply' && surface === 'terminal') throw Error('receipt reply lost');
+          }
+          return Response.json({ id: outcome === 'wrong request' ? crypto.randomUUID() : id, generation: 3,
+            destination: outcome === 'wrong chat' ? { ...destination, conversation: 'other' } : destination,
+            state: 'saved', entryId: outcome === 'no entry' ? undefined : 'aabbccdd' });
+        }
+        throw Error('Unexpected request');
+      });
+      const result = createPrivateOperator({ ...session, piSurface: surface }, text, () => current);
+      if (outcome === 'lost reply' || outcome === 'recovered') await expect(result).resolves.toMatchObject({ id });
+      else await expect(result).rejects.toThrow();
+      expect(writes).toEqual(surface === 'chat' ? ['grant', 'command'] : ['grant']);
+      expect(terminal.commands).toHaveLength(surface === 'terminal' ? 1 : 0);
+    });
+
+  it(`REQ-OPERATOR-238: ${surface} rejects replacement of the native conversation within one generation`, async () => {
+    vi.stubGlobal('crypto', webcrypto);
+    let conversation = 'first';
+    const writes: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.includes('_switch')) return Response.json({ phase: 'active', surface, codeConversationId: conversation,
+        chatUrl: `/api/pi-web/ownersession/g/3/a/${id}/?session=${conversation}` });
+      writes.push(url.split('/').pop()!);
+      if (url.endsWith('/cancel')) return Response.json({ revoked: true });
+      conversation = 'replacement';
+      return Response.json({ id, expiresAt: Date.now() + 60000 });
+    });
+    await expect(createPrivateOperator({ ...session, piSurface: surface }, text, () => true)).rejects.toThrow();
+    expect(writes).toEqual(['ownersession', 'cancel']);
+    expect(terminal.commands).toEqual([]);
+  });
+}
+
+it('REQ-OPERATOR-238: cancel during acknowledgement revokes the exact request, never sends again', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  const controller = new AbortController();
+  const cancellations: unknown[] = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url.includes('_switch')) return Response.json({ phase: 'active', surface: 'terminal', codeConversationId: 'original' });
+    if (url.endsWith('/delivery')) {
+      controller.abort();
+      return Response.json({ id, generation: 3, destination: { surface: 'terminal', conversation: 'original' }, state: 'pending' });
+    }
+    if (url.endsWith('/cancel')) { cancellations.push(JSON.parse(String(init.body))); return Response.json({ revoked: true }); }
+    return Response.json({ id, expiresAt: Date.now() + 60000 });
+  });
+  await expect(createPrivateOperator({ ...session, piSurface: 'terminal' }, text, () => true, controller.signal)).rejects.toThrow();
+  expect(cancellations).toEqual([{ generation: 3, id }]);
+  expect(terminal.commands).toHaveLength(1);
 });

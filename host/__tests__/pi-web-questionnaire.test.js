@@ -190,6 +190,17 @@ test('REQ-AGENT-327: scrolling inside a long managed question keeps chat followi
   }
 });
 
+test('REQ-AGENT-355: Goal replacement countdown describes acceptance instead of cancellation', () => {
+  const render = clientFragment('function Zf(e){if(L(e,`role`)===`custom`&&Cp(e,`display`)===!1)return[];}\n' +
+    '({renderOpen(e){let t="Auto-cancels in 4m 57s";return `${this.renderOpenBody(e)}`},renderOpenBody(e,t){return t}})',
+    { location: { pathname: '/api/pi-web/session/' } });
+  const goal = { ...choice, title: '[Goal] Replace the current goal?\n\nCurrent goal:\nOne\n\nNew goal:\nTwo',
+    timeoutAt: '1970-01-01T00:04:58.000Z' };
+  render.countdownNow = 1000;
+  assert.equal(render.renderOpen(goal), 'Replaces goal in 4:57');
+  assert.equal(render.renderOpen(choice), 'Auto-cancels in 4m 57s');
+});
+
 test('REQ-AGENT-327 AC4: custom input preserves the original question and authored multiline references', () => {
   const h = fixture();
   const references = ['1. A \nwith details', '2. B'];

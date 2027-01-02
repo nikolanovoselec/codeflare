@@ -70,6 +70,12 @@ export const sanitizeTerminalText = (value) => value;
 export const truncateHead = (content) => ({ content, truncated: false });
 export const truncateToWidth = (value) => value;
 export const visibleWidth = (value) => value.length;
+// The separate SDK tests exercise both real RPIV renderers. Only the pre-existing
+// queue ownership scenario substitutes the UI decision here.
+export async function askCommandQuestion(_pi, ctx, question) {
+  const answer = await ctx.ui.select(question.question, question.options.map(option => option.label));
+  return { details: { cancelled: !answer, answers: [{ questionIndex: 0, question: question.question, kind: 'option', answer }] } };
+}
 export const sanitizeTerminalDocument = (value) => value;
 export const hardWrapTerminalDocument = (value) => value.split('\\n');
 export const getKeybindings = () => ({ getResolvedBindings: () => ({}) });
@@ -87,7 +93,7 @@ async function loadFixture(t, root, entry) {
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
       if (!context.parentURL?.startsWith(prefix)) return nextResolve(specifier, context);
-      if (/^@(?:earendil-works\/pi-(?:ai|coding-agent|tui)|narumitw\/pi-tui-kit(?:\/[^/]+)?)$/.test(specifier)) {
+      if (specifier === '@juicesharp/rpiv-ask-user-question' || /^@(?:earendil-works\/pi-(?:ai|coding-agent|tui)|narumitw\/pi-tui-kit(?:\/[^/]+)?)$/.test(specifier)) {
         return { url: `data:text/javascript,${encodeURIComponent(stubs)}`, shortCircuit: true };
       }
       if (specifier === 'typebox') {
@@ -1145,7 +1151,10 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       await s.harness.dispatch('before_agent_start', { messageType: 'custom', message, systemPrompt: '' });
       await s.harness.dispatch('agent_start');
       await s.harness.dispatch('message_start', { message });
-      s.harness.ctx.ui.confirm = async () => true;
+      if (version === LATEST) {
+        s.harness.ctx.mode = 'rpc';
+        s.harness.ctx.ui.select = async (_question, options) => options[0];
+      } else s.harness.ctx.ui.confirm = async () => true;
       await s.harness.commands.get('goal').handler('Finish the replacement objective', s.harness.ctx);
       const queued = s.harness.messages.shift();
       assert.equal(queued?.options.deliverAs, 'followUp');

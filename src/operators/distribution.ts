@@ -208,7 +208,7 @@ async function approvedBundleJson(bytes: Uint8Array, digest: string): Promise<st
 export function validateDispatcherManifest(manifest: OperatorManifest) {
   if (manifest.profile !== 'dispatcher' || !manifest.application || !manifest.outputSchema
     || manifest.artifact.path !== '/operator-bundle.json'
-    || manifest.requiredCapabilities.some(value => value !== 'fetch' && value !== 'inference'
+    || manifest.requiredCapabilities.some(value => value !== 'fetch' && value !== 'inference' && value !== 'storage'
       && !(manifest.requiredCapabilities.includes('fetch') && portalTool.safeParse(value).success))) {
     throw new ValidationError('Incompatible Dispatcher manifest');
   }

@@ -3,10 +3,10 @@ import { mdiCheck, mdiCheckCircleOutline, mdiTagOutline } from '@mdi/js';
 import { listSubmissions, reviewSubmission, type ManagementChoices, type SubmissionReview } from '../api/operator-management';
 import { createRequest } from '../hooks/createRequest';
 import Icon from './Icon';
-import OperatorPublication from './OperatorPublication';
+import OperatorPublication, { SubmittedPackageFacts, type AudiencePicker } from './OperatorPublication';
 import OperatorActivityPages from './OperatorActivityPages';
 
-const OperatorSubmissions: Component<{ choices?: ManagementChoices; busy: boolean; setBusy: (busy: boolean) => void }> = props => {
+const OperatorSubmissions: Component<{ Picker: AudiencePicker; choices?: ManagementChoices; busy: boolean; setBusy: (busy: boolean) => void }> = props => {
   const [cursor, setCursor] = createSignal<string | null>(null);
   const [previous, setPrevious] = createSignal<Array<string | null>>([]);
   const [notice, setNotice] = createSignal('');
@@ -32,34 +32,25 @@ const OperatorSubmissions: Component<{ choices?: ManagementChoices; busy: boolea
       if (response.revision !== revision + 1) throw new Error('Review not confirmed');
     }, feedback === undefined ? 'Version approved. Choose an audience separately to publish it.' : 'Changes requested. The creator can read your feedback.');
   };
-  return <section class="operator-submissions" aria-label="Submissions">
+  return <section class="admin-panel operator-panel operator-submissions" aria-label="Submissions">
     <div class="operator-section-heading"><h2>Submissions</h2>
       <button type="button" class="admin-secondary-button" disabled={props.busy || loading()} onClick={() => { setNotice(''); void refetch(); }}>Refresh submissions</button>
     </div>
     <Show when={notice()}><p role="status">{notice()}</p></Show>
     <Show when={uncertain()}><p role="alert">Change not confirmed. Refresh submissions before another decision.</p></Show>
-    <Show when={!loading()} fallback={<p role="status">Loading submissions…</p>}>
-      <Show when={!failed()} fallback={<p role="alert">Submissions unavailable. Refresh to try again.</p>}>
-        <Show when={!page()?.items.length}><p>No submissions on this page.</p></Show>
+    <Show when={!loading()} fallback={<p class="operator-activity-state" role="status">Loading submissions…</p>}>
+      <Show when={!failed()} fallback={<p class="operator-activity-state" role="alert">Submissions unavailable. Refresh to try again.</p>}>
+        <Show when={!page()?.items.length}><p class="operator-activity-state" role="status">No submissions on this page.</p></Show>
         <For each={page()?.items}>{item => {
           const [feedback, setFeedback] = createSignal('');
           const detail = { operator: { id: item.operatorId, revision: item.operatorRevision, name: item.name, repositoryUrl: item.repositoryUrl ?? '' },
             releases: [item], catalog: { controlsRevision: item.controlsRevision, publications: item.publication ? [item.publication] : [] } };
-          return <article class="admin-panel operator-panel operator-publication" aria-label={`Review ${item.name} ${item.version}`}>
+          return <article class="operator-publication" aria-label={`Review ${item.name} ${item.version}`}>
             <div class="operator-publication-version"><Icon path={mdiTagOutline} size={20} aria-hidden="true" />
               <div><strong>{item.name}</strong><small>{item.version} · {item.bundleDigest.slice(0, 8)}…{item.bundleDigest.slice(-8)}</small></div>
               <span class={item.status !== 'approved' ? 'is-pending' : undefined}>{item.status === 'pending' ? 'In review' : item.status === 'changes' ? 'Changes requested' : 'Approved'}</span>
             </div>
-            <h3>Release review</h3><p>{item.description}</p>
-            <dl class="operator-submission-facts">
-              <dt>Origin</dt><dd>{item.repositoryUrl ?? 'Local build · Publisher not verified'}</dd>
-              <dt>Capabilities</dt><dd>{item.capabilities.join(', ') || 'None'}</dd>
-              <dt>Permissions</dt><dd>{item.permissions.join(' · ') || 'None'}</dd>
-              <dt>Destinations</dt><dd>{item.destinations.join(', ') || 'None'}</dd>
-              <dt>Setup</dt><dd>{item.setup.length ? `${item.setup.join(', ')} required` : 'None'}</dd>
-              <dt>Changes</dt><dd>{item.changes.join(' · ') || 'No changes'}</dd>
-            </dl>
-            <details><summary>SHA-256 digests</summary><p>Build: <code>{item.bundleDigest}</code></p><p>Manifest: <code>{item.manifestDigest}</code></p></details>
+            <h3>Release review</h3><SubmittedPackageFacts item={item} changes={item.changes} />
             <Show when={item.valid} fallback={<p role="alert">Package or capability checks failed. This version cannot be published.</p>}>
               <p class="operator-submission-verified"><Icon path={mdiCheckCircleOutline} size={16} aria-hidden="true" />Package and capability checks passed</p>
             </Show>
@@ -74,7 +65,7 @@ const OperatorSubmissions: Component<{ choices?: ManagementChoices; busy: boolea
                   onClick={() => decide(item)}><Icon path={mdiCheck} size={16} aria-hidden="true" />Approve {item.version}</button></div>
             </Show>
             <Show when={item.status === 'approved' && (item.valid || item.publication)}>
-              <OperatorPublication detail={detail} choices={item.valid ? props.choices : undefined} locked={locked()} perform={perform} />
+              <OperatorPublication Picker={props.Picker} detail={detail} choices={item.valid ? props.choices : undefined} locked={locked()} perform={perform} />
             </Show>
           </article>;
         }}</For>

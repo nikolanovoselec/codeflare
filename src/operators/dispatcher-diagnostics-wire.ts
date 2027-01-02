@@ -104,13 +104,24 @@ const diagnosticStep = z.strictObject({ name: z.enum(['credential-read', 'policy
   boundary: z.enum(['before-r2', 'response-body']).optional(), status: z.number().int().min(100).max(599).optional(),
   upstreamDigest: digestSchema.optional() });
 export type DiagnosticStep = z.infer<typeof diagnosticStep>;
+/** A failed protected GET can have a completed (immutable refusal) journal slot. */
+export const sourceFailureSchema = z.strictObject({ service: z.enum(['github', 'http']),
+  publicCode: z.enum(['source-transport', 'source-incomplete', 'source-secret']), transportStatus: z.literal(422),
+  operationId: z.string().regex(/^o-(0|[1-9][0-9]*)-[a-f0-9]{64}$/), timestamp: counter, durationMs: counter });
+export type SourceFailure = z.infer<typeof sourceFailureSchema>;
+function matchesSourceFailure(value: { generation: number; boundary: string; code: string; correlation: z.infer<typeof correlationSchema>;
+  cause?: SourceFailure }) {
+  return !value.cause || value.boundary === 'effect' && value.code === 'tool-failed'
+    && value.correlation.logicalOrdinal !== undefined && !!value.correlation.requestDigest
+    && value.cause.operationId.startsWith(`o-${value.generation}-`);
+}
 /** Essential, parent-only failure. Neither child data nor an optional SDK report may supply it. */
 export const handoff = z.strictObject({ boundary: z.enum(boundaries), correlation: correlationSchema, replayed: z.boolean().optional() });
 export const dispatcherFunctionalFailure = z.strictObject({ generation: counter, ...handoff.shape,
   code: z.enum(reasonCodes), step: diagnosticStep.optional(),
   previousSuccess: handoff.optional(), disposition: z.literal('recovered').optional(), sdkService: sdkServiceFailureSchema.optional(),
-  reason: z.enum(['model_error', 'faulted']).optional(), transportStatus: z.number().int().min(300).max(599).optional(),
-});
+  reason: z.enum(['model_error', 'faulted']).optional(), cause: sourceFailureSchema.optional(), ...transportDiagnosticShape,
+}).refine(matchesSourceFailure);
 export type DispatcherFunctionalFailure = z.infer<typeof dispatcherFunctionalFailure>;
 const preparationSchema = z.strictObject({ step: z.enum(['parse', 'capability']),
   failureClass: z.enum(['body-limit', 'invalid-json', 'invalid-wire', 'request-denied', 'authority-denied']),
@@ -126,10 +137,12 @@ export const eventSchema = z.strictObject({ kind: z.literal('event'), id: z.stri
   boundary: z.enum(boundaries), outcome: z.enum(['started', 'accepted', 'applied', 'committed', 'completed', 'failed', 'recovered', 'unknown', 'released', 'suppressed']),
   code: z.enum(reasonCodes), evidence: z.enum(['observed', 'unavailable']), origin: z.enum(['originating', 'catching', 'state-transition']),
   correlation: correlationSchema, source: sourceSchema, error: errorSchema.optional(), preparation: preparationSchema.optional(),
-  publicSdk: publicSdkMetadataSchema.optional(), step: diagnosticStep.optional(),
+  publicSdk: publicSdkMetadataSchema.optional(), step: diagnosticStep.optional(), cause: sourceFailureSchema.optional(),
   capsuleId: z.string().regex(/^(f-[1-9][0-9]*|t-[0-9]+)$/).optional()
 }).refine(record => record.id === `e-${record.sequence}` && record.boundary === record.source.boundary
   && (!record.step || record.owner === 'host')
+  && (!record.cause || record.owner === 'host' && record.origin === 'originating' && record.outcome === 'failed'
+    && matchesSourceFailure(record))
   && (!record.publicSdk || record.owner === 'sdk' && record.source.package === '@flue/runtime'
     && record.source.patchSetDigest === null && record.source.status === 'partial' && record.source.frames.length === 0
     && record.correlation.sdkAttemptDigest === undefined && record.correlation.sdkBatchSequence === undefined

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
 import OperatorManagement, { ManagementAccessPanel } from '../../components/OperatorManagement';
-import { getManagedOperator, getManagementChoices } from '../../api/operator-management';
+import { getManagedOperator, getManagementAccess, getManagementChoices } from '../../api/operator-management';
 
 const grant = { users: ['manager@example.test'], groups: [] };
 const policy = { capabilities: [], resourceProfileId: null };
@@ -34,32 +34,274 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+const nobody = { mode: 'nobody', users: [], groups: [] };
+const permissions = { use: nobody, createPrivate: nobody, schedule: nobody, manageShared: { mode: 'selected', ...grant } };
+const limits = { inference: false, githubRead: true, githubWrite: false, httpHosts: ['example.test'], portalTools: [], r2: false, automatic: false };
+const accessPolicy = { revision: 3, managers: grant, permissions,
+  ceiling: { capabilities: ['fetch'], resourceProfileIds: [], sourceResponseBytes: 262144 },
+  capabilityLimits: { private: limits, curated: { ...limits, githubWrite: true } } };
+const localBuilds = 'Allow local builds and ZIP imports';
+const saveAccess = () => screen.getByRole('button', { name: 'Save management access' });
+
+function tap(target: HTMLElement) {
+  fireEvent.pointerDown(target, { pointerType: 'touch' });
+  fireEvent.pointerUp(target, { pointerType: 'touch' });
+  fireEvent.click(target);
+}
+
+describe('REQ-OPERATOR-013/044/233: Codeflare-managed local builds', () => {
+  it('defaults off without an opt-in, explains compatibility and affected copies, and saves only the boolean with the existing policy', async () => {
+    const writes: unknown[] = [];
+    serve = (_url, init) => {
+      if (init?.method === 'POST') writes.push(JSON.parse(String(init.body)));
+      return json({ ...accessPolicy, revision: accessPolicy.revision + writes.length,
+        ...(writes.length && { allowLocalBuilds: writes.length === 1 }) });
+    };
+    const view = render(() => <ManagementAccessPanel />);
+    const toggle = await screen.findByRole('switch', { name: localBuilds });
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByRole('textbox', { name: /compiler|commit/i })).toBeNull();
+    expect(screen.queryByText(/40.character|trusted local compiler commit/i)).toBeNull();
+    expect(toggle).toHaveAccessibleDescription(/compatib|reproduc/i);
+    expect(toggle).toHaveAccessibleDescription(/author|publisher|origin/i);
+    tap(toggle);
+    expect(toggle).toBeChecked();
+    expect(writes).toEqual([]);
+    fireEvent.click(saveAccess());
+    await screen.findByText(/management access saved/i);
+    expect(writes).toEqual([{ ...accessPolicy, allowLocalBuilds: true }]);
+    view.unmount();
+    render(() => <ManagementAccessPanel />);
+    const enabled = await screen.findByRole('switch', { name: localBuilds });
+    expect(enabled).toBeChecked();
+    fireEvent.click(enabled);
+    expect(enabled).toHaveAccessibleDescription(/(?:existing|installed|affected).*(?:copies|builds|operators)/i);
+    expect(enabled).toHaveAccessibleDescription(/block|stop|cannot|won’t|will not|unable/i);
+    fireEvent.click(saveAccess());
+    await screen.findByText(/management access saved/i);
+    expect(writes[1]).toEqual({ ...accessPolicy, revision: 4, allowLocalBuilds: false });
+    expect(screen.getByRole('switch', { name: localBuilds })).not.toBeChecked();
+  });
+
+  it('keeps old policy implicit on unrelated saves, including while separate limits are not configured', async () => {
+    const legacy = { revision: 8, managers: grant, permissions, ceiling: accessPolicy.ceiling };
+    let saved: unknown;
+    serve = (_url, init) => {
+      if (init?.method === 'POST') saved = JSON.parse(String(init.body));
+      return json(legacy);
+    };
+    render(() => <ManagementAccessPanel />);
+    const schedule = await screen.findByRole('combobox', { name: 'Schedule operators' });
+    const optIn = screen.getByRole('switch', { name: localBuilds });
+    expect(optIn).toBeDisabled();
+    expect(optIn).not.toBeChecked();
+    expect(optIn).toHaveAccessibleDescription(/set separate capability limits/i);
+    fireEvent.change(schedule, { target: { value: 'everyone' } });
+    fireEvent.click(saveAccess());
+    await waitFor(() => expect(saved).toEqual({ ...legacy, permissions: { ...permissions, schedule: { ...nobody, mode: 'everyone' } } }));
+    await waitFor(() => expect(saveAccess()).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Set separate capability limits' }));
+    expect(screen.getByRole('switch', { name: localBuilds })).toBeEnabled();
+    expect(screen.getByRole('switch', { name: localBuilds })).not.toBeChecked();
+  });
+
+  it('never promotes malformed opt-in readback into a usable access draft', async () => {
+    serve = () => json({ ...accessPolicy, allowLocalBuilds: 'false' });
+    await expect(getManagementAccess()).rejects.toThrow();
+  });
+
+  it('keeps a stale revocation locked until refresh and does not replay the save', async () => {
+    const writes: unknown[] = [];
+    serve = (_url, init) => {
+      if (init?.method === 'POST') { writes.push(JSON.parse(String(init.body))); return json({ error: 'Conflict' }, 409); }
+      return json({ ...accessPolicy, revision: writes.length ? 4 : 3, allowLocalBuilds: true });
+    };
+    render(() => <ManagementAccessPanel />);
+    fireEvent.click(await screen.findByRole('switch', { name: localBuilds }));
+    fireEvent.click(saveAccess());
+    expect(await screen.findByRole('alert')).toHaveTextContent(/stale/i);
+    expect(saveAccess()).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh management access' }));
+    await waitFor(() => expect(saveAccess()).toBeEnabled());
+    expect(screen.getByRole('switch', { name: localBuilds })).toBeChecked();
+    expect(writes).toEqual([{ ...accessPolicy, allowLocalBuilds: false }]);
+  });
+});
+
+describe('REQ-OPERATOR-045/049/068/224: identity selection and permission switches', () => {
+  it('filters verified identities, adds by keyboard and touch, keeps issuer-bound unavailable grants and removes only the chosen chip', async () => {
+    const current = { issuer: 'https://current.example.test', id: 'release-team' };
+    const former = { issuer: 'https://former.example.test', id: current.id };
+    const initial = { mode: 'selected', users: ['removed@example.test'], groups: [former, { ...former, id: 'expired-team' }] };
+    const controls = { ...accessPolicy, allowLocalBuilds: true, permissions: { ...permissions, use: initial } };
+    const writes: unknown[] = [];
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (new URL(input, location.origin).pathname.endsWith('/options')) return json({ ...choices, allowGroups: true,
+        groups: [current], unresolvedGroups: ['Release label'] });
+      if (init?.method === 'POST') writes.push(JSON.parse(String(init.body)));
+      return json(controls);
+    });
+    render(() => <ManagementAccessPanel />);
+    const users = within(await screen.findByRole('group', { name: 'Use operators' }));
+    const picker = users.getByRole('combobox', { name: /users.*groups/i });
+    const search = (value: string) => fireEvent.input(picker, { target: { value } });
+    expect(users.getByText(/3 selected/i)).toBeVisible();
+    tap(users.getByRole('button', { name: /remove.*expired-team/i }));
+    expect(users.getByText(/2 selected/i)).toBeVisible();
+    expect(users.getByText(/removed@example.test.*not listed.*retained/i)).toBeVisible();
+    expect(users.getByText(/release-team.*not listed.*retained/i)).toBeVisible();
+    picker.focus();
+    search('  DELEGATE  ');
+    expect(users.getByRole('listbox')).toHaveAttribute('aria-multiselectable', 'true');
+    const delegate = users.getByRole('option', { name: /delegate@example.test/i });
+    expect(delegate).toBeVisible();
+    expect(users.queryByRole('option', { name: /invoker/i })).toBeNull();
+    fireEvent.keyDown(picker, { key: 'ArrowDown' });
+    expect(document.getElementById(picker.getAttribute('aria-activedescendant') ?? '')).toBe(delegate);
+    const select = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    fireEvent(picker, select);
+    expect(select.defaultPrevented).toBe(true);
+    expect(picker).toHaveFocus();
+    expect(users.getByText(/3 selected/i)).toBeVisible();
+    search('release');
+    expect(users.queryByRole('option', { name: /Release label/i })).toBeNull();
+    tap(users.getByRole('option', { name: /release-team/i }));
+    expect(users.getByText(/4 selected/i)).toBeVisible();
+    search('not-a-grant@example.test');
+    expect(within(users.getByRole('listbox')).queryAllByRole('option')).toHaveLength(0);
+    expect(users.getByRole('status')).toHaveTextContent('No matching users or groups.');
+    const noMatch = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    fireEvent(picker, noMatch);
+    expect(noMatch.defaultPrevented).toBe(true);
+    fireEvent.keyDown(picker, { key: 'Escape' });
+    expect(picker).toHaveAttribute('aria-expanded', 'false');
+    expect(users.getByRole('button', { name: /remove.*delegate@example.test/i })).toBeVisible();
+    tap(users.getByRole('button', { name: /remove.*removed@example.test/i }));
+    expect(users.getByText(/3 selected/i)).toBeVisible();
+    expect(writes).toEqual([]);
+    fireEvent.click(saveAccess());
+    await waitFor(() => expect(writes).toEqual([{ ...accessPolicy, permissions: { ...permissions,
+      use: { mode: 'selected', users: ['delegate@example.test'], groups: expect.arrayContaining([former, current]) } } }]));
+    expect(writes[0]).toHaveProperty('permissions.use.groups.length', 2);
+  });
+
+  it('keeps onboarding user-only and saves the selected manager without creating a group or free-text grant', async () => {
+    let saved: unknown;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (new URL(input, location.origin).pathname.endsWith('/options')) return json({ ...choices, allowGroups: false,
+        groups: [{ issuer: 'https://unused.example.test', id: 'delegate-team' }] });
+      if (init?.method === 'POST') saved = JSON.parse(String(init.body));
+      return json(accessPolicy);
+    });
+    render(() => <ManagementAccessPanel />);
+    const managers = within(await screen.findByRole('group', { name: 'Manage shared operators' }));
+    const picker = managers.getByRole('combobox', { name: /users/i });
+    expect(picker).not.toHaveAccessibleName(/group/i);
+    fireEvent.input(picker, { target: { value: 'delegate' } });
+    expect(managers.queryByRole('option', { name: /delegate-team/i })).toBeNull();
+    tap(managers.getByRole('option', { name: /delegate@example.test/i }));
+    tap(managers.getByRole('button', { name: /remove.*manager@example.test/i }));
+    expect(managers.getByText(/1 selected/i)).toBeVisible();
+    fireEvent.click(saveAccess());
+    const next = { users: ['delegate@example.test'], groups: [] };
+    await waitFor(() => expect(saved).toMatchObject({ managers: next, permissions: { ...permissions, manageShared: { mode: 'selected', ...next } } }));
+  });
+
+  it('keeps one permission label and reopens only the saved selection from a long directory', async () => {
+    const users = Array.from({ length: 250 }, (_, i) => `engineer-${i}@example.test`);
+    const long = `${'a'.repeat(60)}@${'b'.repeat(60)}.example.test`;
+    let saved = accessPolicy;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (new URL(input, location.origin).pathname.endsWith('/options')) return json({ ...choices, users: [...users, long] });
+      if (init?.method === 'POST') saved = { ...JSON.parse(String(init.body)), revision: saved.revision + 1 };
+      return json(saved);
+    });
+    const view = render(() => <ManagementAccessPanel />);
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Use operators' }), { target: { value: 'selected' } });
+    expect(screen.getAllByText('Use operators')).toHaveLength(1);
+    const use = within(screen.getByRole('group', { name: 'Use operators' }));
+    const picker = use.getByRole('combobox', { name: /users/i });
+    fireEvent.input(picker, { target: { value: 'unknown' } });
+    expect(use.getByText(/no matching/i)).toBeVisible();
+    fireEvent.input(picker, { target: { value: long.slice(0, 40) } });
+    fireEvent.keyDown(picker, { key: 'ArrowUp' });
+    fireEvent.keyDown(picker, { key: 'Enter' });
+    expect(use.getByText(/1 selected/i)).toBeVisible();
+    expect(saved.revision).toBe(3);
+    fireEvent.click(saveAccess());
+    await screen.findByText(/management access saved/i);
+    view.unmount();
+    render(() => <ManagementAccessPanel />);
+    const reopened = within(await screen.findByRole('group', { name: 'Use operators' }));
+    expect(reopened.getByRole('button', { name: `Remove ${long}` })).toBeVisible();
+    expect(reopened.getByText(/1 selected/i)).toBeVisible();
+    expect(reopened.queryByRole('listbox')).toBeNull();
+  });
+
+  it('keeps dependent GitHub switches scoped to the edited source without changing compiler trust', async () => {
+    let saved: unknown;
+    serve = (_url, init) => {
+      if (init?.method === 'POST') saved = JSON.parse(String(init.body));
+      return json({ ...accessPolicy, allowLocalBuilds: true });
+    };
+    render(() => <ManagementAccessPanel />);
+    const curated = within(await screen.findByRole('group', { name: 'Curated operators' }));
+    expect(curated.getByRole('switch', { name: 'GitHub writes' })).toBeChecked();
+    expect(curated.getByRole('switch', { name: 'Inference' })).toBeDisabled();
+    fireEvent.click(curated.getByRole('switch', { name: 'GitHub reads' }));
+    expect(curated.getByRole('switch', { name: 'GitHub writes' })).not.toBeChecked();
+    expect(curated.getByRole('switch', { name: 'GitHub writes' })).toBeDisabled();
+    expect(within(screen.getByRole('group', { name: 'Private operators' })).getByRole('switch', { name: 'GitHub reads' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: localBuilds })).toBeChecked();
+    fireEvent.click(saveAccess());
+    await waitFor(() => expect(saved).toEqual({ ...accessPolicy,
+      capabilityLimits: { private: limits, curated: { ...limits, githubRead: false } } }));
+  });
+});
+
 describe('REQ-OPERATOR-067: administrator publication', () => {
   const dispatcher = { ...operator, profile: 'dispatcher', enabled: true };
   const approved = { ...release, name: 'CI watch', tagName: 'v1', approved: true };
   const pin = { ...installation, releaseId: release.id, enabled: true };
   const current = { ...detail(), operator: dispatcher, releases: [approved, { ...release, id: 'release-2', tagName: 'v2' }], installations: [pin] };
-  it('REQ-OPERATOR-046: exposes Access, Catalog and Submissions as distinct administrator destinations with history', async () => {
-    const original = window.location.href;
+  it('REQ-OPERATOR-008/049/237: all four administrator destinations have one current link, a section heading and restorable history', async () => {
+    serve = url => url.pathname.endsWith('/access') ? json(accessPolicy) : json({ items: [], cursor: null });
+    render(() => <OperatorManagement isAdmin />);
+    const nav = within(screen.getByRole('navigation', { name: 'Operators navigation' }));
+    const currentPage = () => nav.getByRole('link', { current: 'page' });
+    expect(currentPage()).toHaveAccessibleName('Catalog');
+    for (const [name, search, heading] of [
+      ['Access & Permissions', '?view=permissions', 'Access & Permissions'],
+      ['Submissions', '?view=submissions', 'Submissions'],
+      ['My activity', '?view=activity', 'My activity'],
+      ['Catalog', '', 'Available operators'],
+    ]) {
+      const destination = nav.getByRole('link', { name });
+      expect(destination).toHaveAttribute('href', `/operators${search}`);
+      const previous = currentPage();
+      fireEvent.click(destination, { ctrlKey: true });
+      expect(currentPage()).toBe(previous);
+      tap(destination);
+      expect(window.location.search).toBe(search);
+      expect(currentPage()).toBe(destination);
+      expect(await screen.findByRole('heading', { level: 2, name: heading })).toBeVisible();
+      if (search) expect(screen.queryByRole('region', { name: 'Operator catalog' })).toBeNull();
+      if (name === 'Submissions') expect(await screen.findByText('No submissions on this page.')).toBeVisible();
+    }
+    window.history.replaceState({}, '', '?view=permissions');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await waitFor(() => expect(currentPage()).toHaveAccessibleName('Access & Permissions'));
+    expect(await screen.findByRole('switch', { name: localBuilds })).toBeVisible();
+  });
+
+  it('REQ-OPERATOR-008/049: a management-only admin cannot navigate into My activity through a bookmark', async () => {
+    window.history.replaceState({}, '', '/operators?view=activity');
     serve = () => json({ items: [], cursor: null });
-    try {
-      render(() => <OperatorManagement isAdmin />);
-      const nav = within(screen.getByRole('navigation', { name: 'Operators navigation' }));
-      const access = nav.getByRole('button', { name: 'Access & Permissions' });
-      await fireEvent.click(access);
-      expect(access).toHaveAttribute('aria-pressed', 'true');
-      expect(window.location.search).toBe('?view=permissions');
-      expect(screen.queryByRole('region', { name: 'Operator catalog' })).toBeNull();
-      await fireEvent.click(nav.getByRole('button', { name: 'Submissions' }));
-      expect(await screen.findByText('No submissions on this page.')).toBeVisible();
-      expect(access).toHaveAttribute('aria-pressed', 'false');
-      window.history.replaceState({}, '', '?view=permissions');
-      window.dispatchEvent(new PopStateEvent('popstate'));
-      await waitFor(() => expect(access).toHaveAttribute('aria-pressed', 'true'));
-      await fireEvent.click(nav.getByRole('link', { name: 'Catalog' }));
-      expect(await screen.findByRole('region', { name: 'Operator catalog' })).toBeVisible();
-      expect(nav.getByRole('link', { name: 'Catalog' })).toHaveAttribute('aria-current', 'page');
-    } finally { window.history.replaceState({}, '', original); }
+    render(() => <OperatorManagement isAdmin canUse={false} />);
+    const nav = within(screen.getByRole('navigation', { name: 'Operators navigation' }));
+    expect(nav.queryByRole('link', { name: 'My activity' })).toBeNull();
+    expect(nav.getByRole('link', { current: 'page' })).toHaveAccessibleName('Catalog');
+    expect(await screen.findByRole('region', { name: 'Operator catalog' })).toBeVisible();
   });
   it('REQ-OPERATOR-045/046: reviews submissions separately from audience publication', async () => {
     const decisions: unknown[] = [];
@@ -78,7 +320,7 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
       return json({ items: [], cursor: null });
     };
     render(() => <OperatorManagement isAdmin />);
-    await fireEvent.click(await screen.findByRole('button', { name: 'Submissions' }));
+    await fireEvent.click(await screen.findByRole('link', { name: 'Submissions' }));
     expect(await screen.findByText('Report failing checks.')).toBeVisible();
     expect(screen.getByText('api.github.com')).toBeVisible();
     expect(screen.getByText('Package and capability checks passed')).toBeVisible();
@@ -95,7 +337,7 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
     await fireEvent.click(await screen.findByRole('button', { name: `Manage ${operator.repositoryUrl}` }));
     await screen.findByRole('region', { name: 'Operator overview' });
     expect(screen.queryByRole('region', { name: 'Catalog availability' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Submissions' })).toBeNull();
+    expect(screen.queryByText('Submissions')).toBeNull();
   });
   it('publishes the selected version to explicit identities, changes audience and disables without changing a shared pin', async () => {
     const commands: Array<Record<string, unknown>> = [];
@@ -120,8 +362,16 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
     expect(submit()).toBeDisabled();
     await fireEvent.click(panel().getByRole('radio', { name: 'Selected users or groups' }));
     expect(submit()).toBeDisabled();
-    await fireEvent.input(panel().getByRole('searchbox'), { target: { value: 'invoker' } });
-    await fireEvent.click(panel().getByRole('checkbox', { name: 'invoker@example.test' }));
+    const picker = panel().getByRole('combobox', { name: /users.*groups/i });
+    fireEvent.input(picker, { target: { value: 'invoker' } });
+    tap(panel().getByRole('option', { name: /invoker@example.test/i }));
+    expect(panel().getByText(/1 selected/i)).toBeVisible();
+    tap(panel().getByRole('button', { name: /remove.*invoker@example.test/i }));
+    expect(submit()).toBeDisabled();
+    fireEvent.input(picker, { target: { value: 'invoker' } });
+    fireEvent.keyDown(picker, { key: 'ArrowDown' });
+    fireEvent.keyDown(picker, { key: 'Enter' });
+    expect(commands).toEqual([]);
     await fireEvent.click(submit());
     await screen.findByText('Published to the Catalog. No one was enrolled.');
     expect(commands).toEqual([{ revision: 3, controlsRevision: 7, publicationRevision: 0, releaseId: release.id,
@@ -149,7 +399,7 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
 });
 
 describe('REQ-OPERATOR-049: management decisions and recovery', () => {
-  it.each([undefined, false, true])('loads logging=%s through the public client and saves the single execution-diagnostics checkbox', async initial => {
+  it.each([undefined, false, true])('REQ-OPERATOR-223: loads logging=%s through the public client and saves the single execution-diagnostics switch', async initial => {
     let loggingEnabled = initial;
     let revision = operator.revision;
     let saved: unknown;
@@ -165,14 +415,14 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     render(() => <OperatorManagement />);
     fireEvent.click(await screen.findByRole('button', { name: `Manage ${operator.repositoryUrl}` }));
     await openAdvanced();
-    const checkbox = await screen.findByRole('checkbox', { name: /Enable logging/ });
-    expect(screen.getAllByRole('checkbox', { name: /Enable logging/ })).toHaveLength(1);
-    expect((checkbox as HTMLInputElement).checked).toBe(initial ?? true);
-    fireEvent.click(checkbox);
+    const logging = await screen.findByRole('switch', { name: /Enable logging/ });
+    expect(screen.getAllByRole('switch', { name: /Enable logging/ })).toHaveLength(1);
+    expect((logging as HTMLInputElement).checked).toBe(initial ?? true);
+    fireEvent.click(logging);
     fireEvent.click(screen.getByRole('button', { name: 'Save operator capabilities' }));
     await waitFor(() => expect(saved).toEqual({ revision: operator.revision, capabilities: [], loggingEnabled: !(initial ?? true) }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save operator capabilities' })).toBeEnabled());
-    expect((screen.getByRole('checkbox', { name: /Enable logging/ }) as HTMLInputElement).checked).toBe(!(initial ?? true));
+    expect((screen.getByRole('switch', { name: /Enable logging/ }) as HTMLInputElement).checked).toBe(!(initial ?? true));
     expect(screen.getByText(/Privacy and security audits remain unchanged/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save operator capabilities' }));
     await waitFor(() => expect(saved).toEqual({ revision: operator.revision + 1, capabilities: [], loggingEnabled: !(initial ?? true) }));
@@ -486,11 +736,11 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     render(() => <ManagementAccessPanel />);
     const global = await screen.findByRole('region', { name: 'Operator eligibility and limits' });
     expect(await within(global).findByText(/upper limits.*not.*run/i)).toBeInTheDocument();
-    expect(within(global).getByRole('checkbox', { name: /Session access/i })).toBeChecked();
-    expect(within(global).getByRole('checkbox', { name: /Coding agent/i })).toBeChecked();
-    expect(within(global).getByRole('checkbox', { name: /Scoped storage/i })).toBeChecked();
-    expect(within(global).getByRole('checkbox', { name: /Inference/i })).toBeChecked();
-    expect(within(global).getByRole('checkbox', { name: /Mediated requests/i })).toBeChecked();
+    expect(within(global).getByRole('switch', { name: /Session access/i })).toBeChecked();
+    expect(within(global).getByRole('switch', { name: /Coding agent/i })).toBeChecked();
+    expect(within(global).getByRole('switch', { name: /Scoped storage/i })).toBeChecked();
+    expect(within(global).getByRole('switch', { name: /Inference/i })).toBeChecked();
+    expect(within(global).getByRole('switch', { name: /Mediated requests/i })).toBeChecked();
     expect(within(global).queryByText(/^pi —/)).not.toBeInTheDocument();
     fireEvent.click(within(global).getByText('Conductor request IDs (advanced)', { selector: 'summary' }));
     expect(within(global).getByText(/requested session and storage.*same allowed ID/i)).toBeInTheDocument();
@@ -500,28 +750,23 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
 
   it('REQ-OPERATOR-224: keeps private capability limits independent from curated limits without granting direct storage', async () => {
     const limits = { inference: false, githubRead: true, githubWrite: false, httpHosts: [], portalTools: [], r2: false, automatic: false };
-    const controls = { revision: 1, managers: grant, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] },
+    const controls = { revision: 1, managers: grant, permissions, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] },
       capabilityLimits: { private: limits, curated: { ...limits, githubWrite: true } } };
     let saved: unknown;
     serve = (_url, init) => { if (init?.method === 'POST') saved = JSON.parse(String(init.body)); return json(controls); };
     render(() => <ManagementAccessPanel />);
     const panel = await screen.findByRole('group', { name: 'Private operators' });
-    expect(within(panel).getByRole('checkbox', { name: 'GitHub writes' })).not.toBeChecked();
-    expect(within(panel).getByRole('checkbox', { name: 'Inference' })).toBeDisabled();
-    expect(within(panel).getByRole('checkbox', { name: 'R2 storage' })).toBeDisabled();
-    const compiler = screen.getByRole('textbox', { name: 'Trusted local compiler commit' });
-    expect(compiler).toHaveValue('');
-    fireEvent.input(compiler, { target: { value: 'main' } });
-    expect(screen.getByRole('button', { name: 'Save management access' })).toBeDisabled();
-    fireEvent.input(compiler, { target: { value: 'c'.repeat(40) } });
-    fireEvent.click(within(panel).getByRole('checkbox', { name: 'GitHub reads' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save management access' }));
-    await waitFor(() => expect(saved).toMatchObject({ localCompilerCommit: 'c'.repeat(40), capabilityLimits: { private: { ...limits, githubRead: false },
+    expect(within(panel).getByRole('switch', { name: 'GitHub writes' })).not.toBeChecked();
+    expect(within(panel).getByRole('switch', { name: 'Inference' })).toBeDisabled();
+    expect(within(panel).getByRole('switch', { name: 'R2 storage' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('switch', { name: localBuilds }));
+    fireEvent.click(within(panel).getByRole('switch', { name: 'GitHub reads' }));
+    expect(within(panel).getByRole('switch', { name: 'GitHub writes' })).toHaveAccessibleDescription(/github reads/i);
+    fireEvent.click(saveAccess());
+    await waitFor(() => expect(saved).toEqual({ ...controls, allowLocalBuilds: true, capabilityLimits: { private: { ...limits, githubRead: false },
       curated: controls.capabilityLimits.curated } }));
   });
   it('REQ-OPERATOR-049: administrators edit four independent audiences in Operators; managers cannot see the editor', async () => {
-    const denied = { mode: 'nobody', users: [], groups: [] };
-    const permissions = { use: denied, createPrivate: denied, schedule: denied, manageShared: { mode: 'selected', ...grant } };
     const controls = { revision: 3, managers: grant, permissions, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] } };
     let saved: unknown;
     let confirm!: () => void;
@@ -545,13 +790,19 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     expect(screen.getByRole('combobox', { name: 'Schedule operators' })).toHaveValue('nobody');
     expect(screen.getByRole('combobox', { name: 'Manage shared operators' })).toHaveValue('selected');
     fireEvent.click(screen.getByRole('button', { name: 'Save management access' }));
-    await waitFor(() => expect(saved).toMatchObject({ permissions: { ...permissions, use: { ...denied, mode: 'everyone' } } }));
+    await waitFor(() => expect(saved).toMatchObject({ permissions: { ...permissions, use: { ...nobody, mode: 'everyone' } } }));
     const sections = within(screen.getByRole('navigation', { name: 'Operators navigation' }));
-    expect(sections.getByRole('button', { name: 'Submissions' })).toBeDisabled();
-    await fireEvent.click(sections.getByRole('link', { name: 'Catalog' }));
-    expect(use).toBeVisible();
+    for (const name of ['Submissions', 'Catalog', 'My activity']) {
+      const link = sections.getByRole('link', { name });
+      expect(link).toHaveAttribute('aria-disabled', 'true');
+      tap(link);
+      expect(use).toBeVisible();
+      expect(window.location.search).toBe('?view=permissions');
+    }
     confirm();
-    await waitFor(() => expect(sections.getByRole('button', { name: 'Submissions' })).toBeEnabled());
+    await waitFor(() => expect(sections.getByRole('link', { name: 'Submissions' })).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(sections.getByRole('link', { name: 'Submissions' }));
+    expect(await screen.findByRole('region', { name: 'Submissions' })).toBeVisible();
   });
   it('allows admin delegation through the Environment-owned global controls contract', async () => {
     const controls = { revision: 1, managers: grant, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] } };
@@ -564,8 +815,9 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
       return json({ items: [], cursor: null });
     };
     render(() => <ManagementAccessPanel />);
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'manager@example.test' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'delegate@example.test' }));
+    fireEvent.click(await screen.findByRole('button', { name: /remove.*manager@example.test/i }));
+    fireEvent.input(screen.getByRole('combobox', { name: /users/i }), { target: { value: 'delegate' } });
+    fireEvent.click(screen.getByRole('option', { name: /delegate@example.test/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Save management access' }));
     await waitFor(() => expect(saved).toEqual({ revision: 1, managers: { users: ['delegate@example.test'], groups: [] }, ceiling: controls.ceiling }));
   });
@@ -587,13 +839,20 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     fireEvent.click(await screen.findByRole('button', { name: `Manage ${operator.repositoryUrl}` }));
     fireEvent.click(await screen.findByRole('button', { name: 'Permissions' }));
     const grants = await screen.findByRole('region', { name: 'Access grants' });
-    expect(within(grants).queryByRole('checkbox', { name: 'delegate@example.test' })).not.toBeInTheDocument();
+    const search = (name: string) => {
+      const group = within(grants).getByRole('group', { name });
+      fireEvent.input(within(group).getByRole('combobox', { name: /users/i }), { target: { value: 'delegate' } });
+      return within(group).queryByRole('option', { name: /delegate@example.test/i });
+    };
+    expect(search('Managers')).toBeNull();
     const save = within(grants).getByRole('button', { name: 'Save permissions' });
     await waitFor(() => expect(save).toBeEnabled());
     fireEvent.click(save);
     await waitFor(() => expect(saves).toBe(1));
     fireEvent.click(await screen.findByRole('button', { name: 'Refresh current state' }));
-    expect(await within(grants).findAllByRole('checkbox', { name: 'delegate@example.test' })).toHaveLength(2);
+    await waitFor(() => expect(within(grants).getByRole('button', { name: 'Save permissions' })).toBeEnabled());
+    expect(search('Managers')).toBeVisible();
+    expect(search('Runners')).toBeVisible();
     expect(optionsReads).toBe(2);
   });
 
@@ -607,7 +866,8 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     fireEvent.click(await screen.findByRole('button', { name: `Manage ${operator.repositoryUrl}` }));
     fireEvent.click(await screen.findByRole('button', { name: 'Permissions' }));
     const invokers = await screen.findByRole('group', { name: 'Runners' });
-    fireEvent.click(within(invokers).getByRole('checkbox', { name: 'invoker@example.test' }));
+    fireEvent.input(within(invokers).getByRole('combobox', { name: /users/i }), { target: { value: 'invoker' } });
+    tap(within(invokers).getByRole('option', { name: /invoker@example.test/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Save permissions' }));
     await waitFor(() => expect(saved).toEqual({ revision: 3, managers: grant, invokers: { users: ['invoker@example.test'], groups: [] } }));
     expect(await screen.findByText('Permissions saved. Management does not grant execution.')).toBeInTheDocument();
@@ -678,11 +938,11 @@ describe('REQ-OPERATOR-007: management source approval controls', () => {
     render(() => <OperatorManagement />);
     fireEvent.click(await screen.findByRole('button', { name: `Manage ${operator.repositoryUrl}` }));
     await openAdvanced();
-    const native = await screen.findByRole('checkbox', { name: 'Operator approve Pi-native source' });
+    const native = await screen.findByRole('switch', { name: 'Operator approve Pi-native source' });
     expect(native).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Operator allow low reasoning' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Operator allow high reasoning' })).not.toBeChecked();
-    fireEvent.click(screen.getByRole('checkbox', { name: /Enable logging/ }));
+    expect(screen.getByRole('switch', { name: 'Operator allow low reasoning' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Operator allow high reasoning' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('switch', { name: /Enable logging/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save operator capabilities' }));
     await waitFor(() => expect(operatorSave).toMatchObject({ inference, loggingEnabled: false }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save restrictions for test' })).toBeEnabled());
@@ -712,7 +972,7 @@ describe('REQ-OPERATOR-007: management source approval controls', () => {
     render(() => <OperatorManagement />);
     fireEvent.click(await screen.findByRole('button', { name: `Manage ${operator.repositoryUrl}` }));
     await openAdvanced();
-    const native = await screen.findByRole('checkbox', { name: 'test approve Pi-native source' });
+    const native = await screen.findByRole('switch', { name: 'test approve Pi-native source' });
     fireEvent.click(native);
     fireEvent.change(screen.getByRole('combobox', { name: 'test Managed reasoning' }), { target: { value: '' } });
     expect(native).not.toBeChecked();
@@ -721,7 +981,7 @@ describe('REQ-OPERATOR-007: management source approval controls', () => {
       allowedSources: ['managed'], defaultRouteId: 'approved-route', defaultReasoningLevel: null,
     } } }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save restrictions for test' })).toBeEnabled());
-    expect(screen.getByRole('checkbox', { name: 'test approve Pi-native source' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'test approve Pi-native source' })).not.toBeChecked();
     expect(screen.getByRole('combobox', { name: 'test Managed reasoning' })).toHaveValue('');
   });
 
@@ -736,17 +996,17 @@ describe('REQ-OPERATOR-007: management source approval controls', () => {
     render(() => <OperatorManagement />);
     fireEvent.click(await screen.findByRole('button', { name: `Manage ${operator.repositoryUrl}` }));
     await openAdvanced();
-    const native = await screen.findByRole('checkbox', { name: 'Operator approve Pi-native source' });
+    const native = await screen.findByRole('switch', { name: 'Operator approve Pi-native source' });
     expect(native).not.toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'test approve Pi-native source' })).not.toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'test approve Pi-native source' })).toBeDisabled();
+    expect(screen.getByRole('switch', { name: 'test approve Pi-native source' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'test approve Pi-native source' })).toBeDisabled();
     fireEvent.click(native);
-    expect(screen.getByRole('checkbox', { name: 'Operator allow high reasoning' })).not.toBeChecked();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Operator allow low reasoning' }));
+    expect(screen.getByRole('switch', { name: 'Operator allow high reasoning' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('switch', { name: 'Operator allow low reasoning' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save operator capabilities' }));
     await waitFor(() => expect(saved).toMatchObject({ inference: { allowedSources: ['managed', 'pi-native'], routeIds: [],
       defaultRouteId: null, reasoningLevels: ['low'], defaultReasoningLevel: null, inheritUserDefaults: false } }));
-    expect(screen.getByRole('checkbox', { name: 'test approve Pi-native source' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'test approve Pi-native source' })).not.toBeChecked();
   });
 });
 

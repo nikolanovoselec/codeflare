@@ -12,7 +12,9 @@ export default defineConfig({
     reporters: process.env.CI ? ['dot'] : ['default'],
     server: {
       deps: {
-        inline: [/@solidjs\/router/],
+        // Temp installs are outside Vite's normal dependency scan. Let Vite select
+        // the browser runtime for testing-library, not Node's server renderer.
+        inline: [/@solidjs\/(router|testing-library)/],
       },
     },
     coverage: {

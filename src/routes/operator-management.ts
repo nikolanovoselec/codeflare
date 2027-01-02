@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
+import { managedCompilerCommit } from '../../scripts/operator-package/managed-compiler.mjs';
 import type { Env } from '../types';
 import { authMiddleware, type AuthVariables } from '../middleware/auth';
 import { authenticateRequest, canManageOperator, operatorRights, parseAccessGroups, canInvokeOperator } from '../lib/access';
@@ -66,13 +67,15 @@ const boundaryEnrollmentBody = z.strictObject({
 const audience = grant.extend({ mode: z.enum(['nobody', 'everyone', 'selected']) })
   .refine(value => value.mode === 'selected' || (!value.users.length && !value.groups.length));
 const permissions = z.strictObject({ use: audience, createPrivate: audience, schedule: audience, manageShared: audience });
+const displayNameBody = z.strictObject({ revision, controlsRevision: revision,
+  displayName: z.string().trim().min(1).max(256).regex(/^[^\x00-\x1f\x7f]+$/) });
 const publicationBody = z.strictObject({ revision, controlsRevision: revision, releaseId: z.string().regex(ID),
   publicationRevision: z.number().int().nonnegative().safe(), manifestDigest: z.string().regex(/^[a-f0-9]{64}$/),
   bundleDigest: z.string().regex(/^[a-f0-9]{64}$/),
   audience: audience.refine(value => value.mode !== 'selected' || !!(value.users.length || value.groups.length)) });
 const controlsBody = z.strictObject({ revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), managers: grant,
   permissions: permissions.optional(), capabilityLimits: capabilityLimitsSchema.optional(),
-  localCompilerCommit: z.string().regex(/^[a-f0-9]{40}$/).nullable().optional(),
+  allowLocalBuilds: z.boolean().optional(),
   ceiling: z.strictObject({ capabilities: policy.shape.capabilities, resourceProfileIds: z.array(z.string().regex(ID)).max(128)
     .refine(values => new Set(values).size === values.length), sourceResponseBytes: policy.shape.sourceResponseBytes }),
   boundaryActions: z.array(z.strictObject({
@@ -305,7 +308,7 @@ app.get('/options', async c => {
     canRegister: context.platformAdmin || !context.controls.permissions, users: [...new Set(users.map(user => user.toLowerCase()))].sort(),
     groups: configuredGroups.filter(id => verifiedGroups.has(id)).map(id => ({ issuer: context.human.issuer, id })),
     unresolvedGroups: context.platformAdmin ? configuredGroups.filter(group => !verifiedGroups.has(group)) : [],
-    capabilities: [...(context.sessionJwt === undefined ? operatorCapabilityChoices : ['fetch', 'inference']),
+    capabilities: [...(context.sessionJwt === undefined ? operatorCapabilityChoices : ['fetch', 'inference', 'storage']),
       ...context.controls.ceiling.capabilities.filter(value => portalTool.safeParse(value).success)],
     resourceProfileIds: context.sessionJwt === undefined ? context.controls.ceiling.resourceProfileIds : [],
     ceiling: context.controls.ceiling };
@@ -339,23 +342,26 @@ app.post('/boundary-actions/verify', async c => {
   return c.json(await verifyBoundaryWorkflow(input, context));
 });
 
+function presentControls({ localCompilerCommit, ...controls }: ManagementControls) {
+  return { ...controls, allowLocalBuilds: !!localCompilerCommit };
+}
+
 app.get('/access', async c => {
   const context = c.get('operatorHuman');
   if (!context.platformAdmin) denied();
   c.header('Cache-Control', 'no-store');
-  return c.json(await c.get('registry').getManagementControls(true));
+  return c.json(presentControls(await c.get('registry').getManagementControls(true)));
 });
 
 app.post('/access', async c => {
   if (!c.get('operatorHuman').platformAdmin) denied();
-  const input = await parseJsonBody(c, controlsBody);
+  const { allowLocalBuilds, ...input } = await parseJsonBody(c, controlsBody);
   const supported: readonly string[] = operatorCapabilityChoices;
   if (input.ceiling.capabilities.some(value => !supported.includes(value) && !portalTool.safeParse(value).success)
-    || input.capabilityLimits && !limitsWithinEnvironment(input.capabilityLimits, input.ceiling.capabilities,
-      c.get('operatorHuman').sessionJwt === undefined)) throw new ValidationError('Invalid Operator capability limits');
+    || input.capabilityLimits && !limitsWithinEnvironment(input.capabilityLimits, input.ceiling.capabilities)) throw new ValidationError('Invalid Operator capability limits');
   if (c.get('operatorHuman').sessionJwt !== undefined && (!input.permissions || Object.values(input.permissions).some(rule => rule.groups.length)
     || input.managers.groups.length || input.boundaryActions?.length
-    || input.ceiling.resourceProfileIds.length || input.ceiling.capabilities.some(name => ['pi', 'storage', 'session'].includes(name)))) denied();
+    || input.ceiling.resourceProfileIds.length || input.ceiling.capabilities.some(name => ['pi', 'session'].includes(name)))) denied();
   const human = c.get('operatorHuman').human;
   if (input.permissions) {
     // Existing assignments survive a missing membership. Never add a group from an unverified label.
@@ -369,10 +375,19 @@ app.post('/access', async c => {
     const { users, groups } = input.permissions.manageShared;
     input.managers = { users, groups };
   }
-  return c.json(result(await c.get('registry').setManagementControls(input, { email: human.email, expiresAt: human.expiresAt * 1000 })));
+  // Never rotate an existing approval on an unrelated edit or a full-form round trip.
+  // The registry also checks this revision atomically before persisting the policy.
+  const current = c.get('operatorHuman').controls;
+  if (input.revision !== current.revision) throw new AppError('CONFLICT', 409, 'Operator management conflict');
+  const localCompilerCommit = allowLocalBuilds === false ? null
+    : current.localCompilerCommit ?? (allowLocalBuilds ? managedCompilerCommit : undefined);
+  const saved = await c.get('registry').setManagementControls({ ...input, localCompilerCommit },
+    { email: human.email, expiresAt: human.expiresAt * 1000 });
+  return c.json(presentControls(result(saved)));
 });
 
 app.get('/operators', async c => {
+  c.header('Cache-Control', 'no-store');
   const human = c.get('operatorHuman').human;
   return c.json(await c.get('registry').listManagementOperators({ ...query(c), email: human.email, issuer: human.issuer, groups: [...(human.groups ?? [])], platformAdmin: c.get('operatorHuman').platformAdmin }));
 });
@@ -397,18 +412,25 @@ app.post('/operators', async c => {
 });
 
 app.get('/operators/:operatorId', async c => {
-  const operator = await managed(c, c.req.param('operatorId'));
   const context = c.get('operatorHuman');
+  const id = c.req.param('operatorId');
+  c.header('Cache-Control', 'no-store');
+  if (id.startsWith('curated-')) {
+    if (!context.platformAdmin || !ID.test(id)) denied();
+    const detail = await c.get('registry').getApprovedCatalogDetail(id, { human: context.human, platformAdmin: true });
+    if (!detail) denied();
+    return c.json(detail);
+  }
+  const operator = await managed(c, id);
   const [releases, installations, publications] = await Promise.all([
-    c.get('registry').getManagementReleases(operator.id), c.get('registry').getManagementInstallations(operator.id),
+    c.get('registry').getManagementReleases(operator.id, undefined, context.platformAdmin), c.get('registry').getManagementInstallations(operator.id),
     context.platformAdmin && operator.profile === 'dispatcher' ? c.get('registry').getCatalogPublications(operator.id) : undefined,
   ]);
   // A concurrent ACL change must not make the earlier authorization a data grant.
   const current = await managed(c, operator.id);
   if (current.revision !== operator.revision) throw new AppError('CONFLICT', 409, 'Operator management conflict');
-  c.header('Cache-Control', 'no-store');
   return c.json({ operator: current,
-    ...(publications && { catalog: { controlsRevision: context.controls.revision, publications } }),
+    ...(context.platformAdmin && { catalog: { controlsRevision: context.controls.revision, publications: publications ?? [] } }),
     releases: releases.map(presentRelease),
     installations: installations.map(presentInstallation), grants: { managers: current.managers, invokers: current.invokers } });
 });
@@ -442,16 +464,30 @@ app.post('/submissions/:submissionId', async c => {
   return c.json(result(await c.get('registry').reviewSubmission({ ...command, id }, { human: fresh.human, platformAdmin: true }, routes)));
 });
 
-app.post('/operators/:operatorId/publication', async c => {
+async function catalogAdministrator(c: Context<RouteEnv>) {
   const original = c.get('operatorHuman');
-  if (!original.platformAdmin) denied();
-  const operatorId = c.req.param('operatorId');
-  if (!ID.test(operatorId)) denied();
-  const command = await parseJsonBody(c, publicationBody);
   const fresh = await managementContext(c, true);
-  if (!fresh.platformAdmin || fresh.human.subject !== original.human.subject || fresh.human.issuer !== original.human.issuer
-    || fresh.human.email !== original.human.email || fresh.sessionJwt !== undefined && command.audience.groups.length
-    || c.req.raw.signal.aborted) denied();
+  if (!original.platformAdmin || !fresh.platformAdmin || fresh.human.subject !== original.human.subject
+    || fresh.human.issuer !== original.human.issuer || fresh.human.email !== original.human.email || c.req.raw.signal.aborted) denied();
+  return fresh;
+}
+
+app.post('/operators/:operatorId/display-name', async c => {
+  const operatorId = c.req.param('operatorId');
+  if (!c.get('operatorHuman').platformAdmin || !ID.test(operatorId)) denied();
+  const command = await parseJsonBody(c, displayNameBody);
+  const fresh = await catalogAdministrator(c);
+  return c.json(result(await c.get('registry').setCatalogDisplayName(operatorId, command, {
+    human: fresh.human, platformAdmin: fresh.platformAdmin,
+  })));
+});
+
+app.post('/operators/:operatorId/publication', async c => {
+  const operatorId = c.req.param('operatorId');
+  if (!c.get('operatorHuman').platformAdmin || !ID.test(operatorId)) denied();
+  const command = await parseJsonBody(c, publicationBody);
+  const fresh = await catalogAdministrator(c);
+  if (fresh.sessionJwt !== undefined && command.audience.groups.length) denied();
   const publication = result(await c.get('registry').setCatalogPublication(operatorId, command, {
     human: fresh.human, platformAdmin: fresh.platformAdmin,
   }));

@@ -1,4 +1,4 @@
-import { Show, createSignal, onCleanup, onSettled, type Component } from 'solid-js';
+import { Show, createEffect, createSignal, onCleanup, onSettled, type Component } from 'solid-js';
 import { mdiChevronLeft, mdiChevronRight, mdiGithub, mdiLockOutline, mdiUpload } from '@mdi/js';
 import { importPrivateGithub, installPrivatePackage } from '../api/operator-management';
 import { capabilityTitle, failure } from '../lib/operator-presentation';
@@ -7,22 +7,26 @@ import Icon from './Icon';
 interface Props {
   github: boolean; local: boolean;
   pending: (busy: boolean) => void;
+  dirty?: (value: boolean) => void;
   close: (message?: string) => void;
 }
 
 const OperatorImport: Component<Props> = props => {
   const [source, setSource] = createSignal<'github' | 'local'>();
   const [files, setFiles] = createSignal<File[]>([]);
+  const [name, setName] = createSignal('');
   const [repository, setRepository] = createSignal('');
   const [error, setError] = createSignal('');
   const [busy, setBusy] = createSignal(false);
   let request: AbortController | undefined;
   let heading: HTMLHeadingElement | undefined;
   onSettled(() => { heading?.focus(); });
-  onCleanup(() => { request?.abort(); });
+  createEffect(() => !!(name() || repository() || files().length), value => props.dirty?.(value));
+  onCleanup(() => { request?.abort(); props.dirty?.(false); });
   const validFiles = () => files().length === 1 && files()[0].name.toLowerCase().endsWith('.zip')
     || files().map(file => file.name).sort().join(',') === 'operator-bundle.json,operator-manifest.json,operator-provenance.json';
-  const valid = () => source() === 'github' ? props.github && !!repository().trim() : source() === 'local' && props.local && validFiles();
+  const valid = () => (!name() || !!name().trim() && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(name()))
+    && (source() === 'github' ? props.github && !!repository().trim() : source() === 'local' && props.local && validFiles());
   const cancel = () => {
     request?.abort();
     props.pending(false);
@@ -34,8 +38,10 @@ const OperatorImport: Component<Props> = props => {
     request = controller;
     setBusy(true); props.pending(true); setError('');
     try {
-      const saved = source() === 'github' ? await importPrivateGithub(repository().trim(), controller.signal)
-        : await installPrivatePackage(files(), controller.signal);
+      const installationName = name().trim() || undefined;
+      const saved = source() === 'github' ? await importPrivateGithub(repository().trim(), controller.signal, installationName)
+        : await installPrivatePackage(files(), controller.signal, installationName);
+      if (installationName && saved.name !== installationName) throw new Error('Unconfirmed copy name');
       if (controller.signal.aborted) return;
       const requested = saved.requestedCapabilities.map(name => capabilityTitle[name] ?? name).join(', ') || 'None';
       const trust = saved.trust === 'github-release' ? 'Verified GitHub release' : 'Local build';
@@ -51,7 +57,7 @@ const OperatorImport: Component<Props> = props => {
   return <section class="operator-dropdown-body operator-import" aria-label="Import a private Operator">
     <button class="operator-back-action" type="button" disabled={busy()} onClick={() => {
       if (!source()) { cancel(); return; }
-      setSource(undefined); setFiles([]); setError(''); heading?.focus();
+      setSource(undefined); setFiles([]); setRepository(''); setName(''); setError(''); heading?.focus();
     }}><Icon path={mdiChevronLeft} size={16} aria-hidden="true" />{source() ? 'Import' : 'My Operators'}</button>
     <h3 ref={heading} tabindex="-1">{source() === 'github' ? 'Import from GitHub' : source() === 'local'
       ? 'Import build or ZIP' : 'Import a private Operator'}</h3>
@@ -85,6 +91,8 @@ const OperatorImport: Component<Props> = props => {
           <p>Codeflare uses your GitHub connection to verify the newest release. It needs read access to Contents and Actions, even for public packages.</p>
           <small>This does not grant the Operator access to the repository.</small>
         </Show>
+        <label>Copy name (optional)<input type="text" autocomplete="off" maxlength="256" placeholder="Use the package name"
+          disabled={busy()} value={name()} onInput={event => { setError(''); setName(event.currentTarget.value); }} /></label>
         <p class="operator-import-notice"><Icon path={mdiLockOutline} size={17} aria-hidden="true" />Your private copy starts disabled. Nothing will run.</p>
         <Show when={error()}><p role="alert">{error()}</p></Show>
         <Show when={busy()}><p role="status">Verifying the package…</p></Show>

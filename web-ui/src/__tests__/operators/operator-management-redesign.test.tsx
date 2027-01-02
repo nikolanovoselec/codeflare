@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
 import OperatorManagement, { ManagementAccessPanel } from '../../components/OperatorManagement';
@@ -42,6 +43,60 @@ async function open() {
 }
 
 describe('REQ-OPERATOR-049: operator task hierarchy', () => {
+  it('REQ-OPERATOR-008/049: uses Administration section typography and centered navigation across all four admin views', async () => {
+    // Exercise the cascade on visible controls. Actual line wrapping and hit targets need viewport acceptance.
+    const styles = document.createElement('style');
+    styles.textContent = ['design-tokens', 'administration', 'operator-management']
+      .map(name => readFileSync(`src/styles/${name}.css`, 'utf8')).join('\n');
+    document.head.append(styles);
+    try {
+      serve = url => url.pathname.endsWith('/access')
+        ? json({ revision: 1, managers: grant, ceiling: choices.ceiling }) : json({ items: [], cursor: null });
+      render(() => <><div class="admin-panel-heading"><h2>Reference section</h2></div>
+        <span style={{ color: 'var(--color-accent)' }}>Selected accent</span><OperatorManagement isAdmin /></>);
+      const reference = getComputedStyle(screen.getByText('Reference section'));
+      const accent = getComputedStyle(screen.getByText('Selected accent')).color;
+      const nav = within(screen.getByRole('navigation', { name: 'Operators navigation' }));
+      for (const [label, heading] of [['Catalog', 'Available operators'], ['Access & Permissions', 'Access & Permissions'],
+        ['Submissions', 'Submissions'], ['My activity', 'My activity']]) {
+        const link = nav.getByRole('link', { name: label });
+        fireEvent.click(link);
+        const title = await screen.findByRole('heading', { name: heading, level: 2 });
+        const type = getComputedStyle(title);
+        expect(type.fontSize).toBe(reference.fontSize);
+        expect(type.fontWeight).toBe(reference.fontWeight);
+        const selected = getComputedStyle(link);
+        expect(selected.alignItems).toBe('center');
+        expect(selected.justifyContent).toBe('center');
+        expect(selected.color).toBe(accent);
+        expect(nav.getAllByRole('link').filter(item => item !== link).every(item => getComputedStyle(item).color !== accent)).toBe(true);
+        if (label === 'Catalog') {
+          const catalog = within(screen.getByRole('region', { name: 'Operator catalog' }));
+          expect(catalog.getByText(/installing a version does not enable/i)).toBeVisible();
+          expect(getComputedStyle(await catalog.findByText(/no operators match/i)).textAlign).toBe('center');
+        } else if (label === 'Access & Permissions') {
+          expect(getComputedStyle(await screen.findByText(/upper limits.*not.*run/i)).textAlign).not.toBe('center');
+        } else {
+          const empty = await screen.findByText(label === 'Submissions' ? /no submissions on this page/i : /no owned activity/i);
+          expect(getComputedStyle(empty).textAlign).toBe('center');
+        }
+      }
+    } finally { styles.remove(); }
+  });
+
+  it('keeps unavailable activity and retry inside the list panel and restores its empty state', async () => {
+    window.history.replaceState({}, '', '/operators?view=activity');
+    serve = () => new Response('{}', { status: 503 });
+    render(() => <OperatorManagement isAdmin />);
+    const activity = within(await screen.findByRole('region', { name: 'My activity' }));
+    const alert = await activity.findByRole('alert');
+    expect(alert).toHaveTextContent(/could not be confirmed/i);
+    serve = () => json({ items: [] });
+    fireEvent.click(activity.getByRole('button', { name: 'Refresh activities' }));
+    expect(await activity.findByText('No owned activity.')).toBeVisible();
+    expect(activity.queryByRole('alert')).toBeNull();
+  });
+
   it('presents the authored name, category and verified installed version in the catalog instead of an opaque release number', async () => {
     render(() => <OperatorManagement />);
     const catalog = await screen.findByRole('region', { name: 'Operator catalog' });
@@ -286,7 +341,7 @@ describe('REQ-OPERATOR-049: operator task hierarchy', () => {
     };
     await open();
     const capabilities = within(screen.getByRole('region', { name: 'Runtime permissions' })).getByRole('group', { name: 'Operator capabilities' });
-    fireEvent.click(within(capabilities).getByRole('checkbox', { name: /Scoped storage/i }));
+    fireEvent.click(within(capabilities).getByRole('switch', { name: /Scoped storage/i }));
     fireEvent.click(within(capabilities).getByRole('button', { name: 'Save operator capabilities' }));
     await waitFor(() => expect(saved).toEqual({ revision: 3, capabilities: ['session'], loggingEnabled: true }));
     expect(await screen.findByRole('button', { name: 'Activate' })).toBeInTheDocument();
@@ -304,7 +359,10 @@ describe('REQ-OPERATOR-049: operator task hierarchy', () => {
     expect(within(pane).getByRole('group', { name: 'Managers' })).toBeInTheDocument();
     expect(within(pane).getByRole('group', { name: 'Runners' })).toBeInTheDocument();
     expect(within(pane).getByText(/unverified configured groups cannot be assigned: not-verified/i)).toBeInTheDocument();
-    expect(within(pane).getByRole('checkbox', { name: /saved-group.*retained/i })).toBeChecked();
+    const managers = within(within(pane).getByRole('group', { name: 'Managers' }));
+    expect(managers.getByText(/saved-group.*retained/i)).toBeVisible();
+    expect(managers.getByRole('button', { name: /remove.*saved-group/i })).toBeVisible();
+    expect(managers.getByText(/2 selected/i)).toBeVisible();
     fireEvent.click(within(pane).getByRole('button', { name: 'Save permissions' }));
     await waitFor(() => expect(saved).toMatchObject({ managers: grant }));
     expect(await within(pane).findByText(/permissions saved/i)).toBeVisible();

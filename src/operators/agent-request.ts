@@ -1,7 +1,9 @@
-/** One private creation request. Only the authenticated browser can supply the scope. */
+/** Browser-bound Pi submissions. Only private creation grants carry authority or a scope. */
 import { z } from 'zod';
 import { SESSION_ID_PATTERN } from '../lib/constants';
 import { getContainerId, getPersonalPiSession } from '../lib/container-helpers';
+import { D1SessionRepository } from '../lib/session-repository';
+import { isPiWebEligible } from '../container/pi-web';
 import type { Env } from '../types';
 import { applicationSetting, applicationWriteRepositories } from './application-configuration';
 import { portalTool, type OperatorManifest } from './distribution';
@@ -27,14 +29,19 @@ export const submissionKey = z.string().regex(/^[1-9]\d{0,15}\.\d{16}\.[a-f0-9-]
     return Number.isSafeInteger(Number(sessionGeneration)) && Number.isSafeInteger(Number(sequence))
       && Number(sequence) <= (Date.now() + 60_000) * 1000 && z.uuid().safeParse(nonce).success;
   });
-export const requestGrant = z.strictObject({ generation, requestHash, submission: submissionKey, scope: requestScope,
-  text: z.string().trim().min(1).max(4096).optional() }).refine(input => input.submission.startsWith(`${input.generation}.`));
+const destination = z.strictObject({ surface: z.enum(['chat', 'terminal']),
+  conversation: z.string().regex(/^[a-zA-Z0-9](?:[a-zA-Z0-9_.-]{0,126}[a-zA-Z0-9])?$/) });
+export const agentSubmission = z.strictObject({ generation, requestHash, submission: submissionKey });
+export const requestGrant = agentSubmission.extend({ scope: requestScope,
+  text: z.string().trim().min(1).max(4096).optional(), destination: destination.optional() })
+  .refine(input => input.submission.startsWith(`${input.generation}.`) && !!input.text === !!input.destination);
 export const agentBinding = z.strictObject({ id: z.uuid(), sessionId: z.string().regex(SESSION_ID_PATTERN),
   generation, bucket: z.string().min(1).max(512) });
 export type AgentBinding = z.infer<typeof agentBinding>;
 export type AgentScope = z.infer<typeof requestScope>;
 export type AgentStep = typeof steps[number];
 export interface AgentRequest extends AgentBinding {
+  delivery?: { destination: z.infer<typeof destination>; claimed?: true; entryId?: string };
   requestHash: string; submission: string; scope: AgentScope; ciphertext: string; expiresAt: number; ownerKey: string; controlsRevision: number;
   revision: number; installationId?: string; build?: string; activityId?: string;
 }
@@ -63,6 +70,14 @@ export function allowsSettings(scope: AgentScope, manifest: OperatorManifest, co
   if (!definition?.githubWriteRepositoriesPath) return true;
   const targets = applicationWriteRepositories(definition, configuration);
   return targets.length > 0 && targets.every(name => scope.writeRepositories.includes(name));
+}
+
+export interface AgentWorkspace { bucket: string; sessionId: string; email: string }
+export async function assertAgentWorkspace(env: Env, ref: AgentWorkspace, generation: number) {
+  const session = await new D1SessionRepository(env.USAGE_DB).getSession(ref.bucket, ref.sessionId);
+  if (!session || session.ownerKey !== ref.bucket || session.sessionId !== ref.sessionId || session.lifecycleGeneration !== generation
+    || session.lifecycleState !== 'running' || session.terminationIntentId || session.boundaryActivityId || !isPiWebEligible(session)) throw Error('Session changed');
+  await assertAgentSession(env, { bucket: ref.bucket, sessionId: ref.sessionId, generation }, ref.email);
 }
 
 /** A generation belongs to one ordinary workspace, never to an Operator session. */

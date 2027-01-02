@@ -13,6 +13,11 @@ const rawCounts = z.strictObject({ verified: counter.nullable(), pending: counte
   unacknowledged: counter.nullable(), missing: counter.nullable() });
 const settlementSchema = z.enum(['pending', 'answered', 'model_error', 'faulted', 'interrupted', 'reset', 'aborted', 'unconfirmed', 'not-requested']);
 
+// Transport refusal details are separate summary fields, not part of the public handoff.
+function failureHandoff({ transportReason: _reason, transportDisposition: _disposition, ...value }: DispatcherFunctionalFailure) {
+  return value;
+}
+
 export class DiagnosticReadError extends Error {
   constructor(public readonly status: 400 | 404 | 409 | 503, public readonly code: string) { super(code); }
 }
@@ -23,13 +28,13 @@ export interface DiagnosticReadState {
   lastHandoff?: z.infer<typeof handoff>; collection?: 'collected' | 'unconfirmed'; cleanup?: 'aborted' | 'unconfirmed';
   authFailure?: SafePiAuthFailure; platform?: PlatformEvidence; rawCapture?: z.infer<typeof rawCounts>;
   observation?: { rootDigest: string; submissionDigest: string; status: 'pending' };
-  settlement?: z.infer<typeof settlementSchema>; failedDelivery?: boolean;
+  settlement?: z.infer<typeof settlementSchema>; failedDelivery?: boolean; statusReadGap?: boolean;
   unresolved?: number | null;
   recorderUnavailable?: boolean; functionalFailure?: DispatcherFunctionalFailure;
 }
 export type OperationRecord = DispatcherOperationDiagnostics['records'][number] & {
   kind: 'operation'; id: string; generation: number; availability: 'retained' | 'unavailable';
-  correlation?: DiagnosticEvent['correlation'];
+  correlation?: DiagnosticEvent['correlation']; cause?: DiagnosticEvent['cause'];
   association: 'verified' | 'unassociated' | 'changed-binding' | 'legacy' | 'unavailable';
 };
 type PublicRecord = DiagnosticEvent | OperationRecord;
@@ -114,7 +119,8 @@ export async function readActivityDiagnostics(input: {
     if (options.view === 'summary') {
       const fenced = before.fence;
       const functional = dispatcherFunctionalFailure.safeParse(before.functionalFailure);
-      const essential = functional.success && functional.data.generation === before.binding.generation ? functional.data : undefined;
+      const original = functional.success && functional.data.generation === before.binding.generation ? functional.data : undefined;
+      const essential = original && failureHandoff(original);
       const retained = index && !unavailable ? await diagnosticPointers(input.storage) : undefined;
       const pointers = retained?.ids ?? [];
       const lastHandoff = handoff.safeParse(before.lastHandoff).data;
@@ -123,7 +129,15 @@ export async function readActivityDiagnostics(input: {
       const selected = [...new Set([...pointers.filter(id => eventIds.includes(id)), ...eventIds.slice(-32).reverse()])]
         .slice(0, 32).sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
       const records = await Promise.all(selected.map(readEvent));
-      const timeline = explainHandoffs(records);
+      // Retain every interrupted read in history, but a subsequent successful
+      // status observation for this exact submission closes its active gap.
+      const statusGap = before.statusReadGap && before.submissionDigest && before.settlement === 'pending'
+        ? { boundary: 'settlement', correlation: { rootDigest: before.rootDigest, deliveryDigest: before.deliveryDigest,
+          submissionDigest: before.submissionDigest } } : undefined;
+      const timeline = explainHandoffs(records.filter(row => !(row.owner === 'host' && row.boundary === 'settlement'
+        && row.code === 'continuation-not-ready' && row.outcome === 'unknown' && row.generation === before.binding.generation
+        && row.correlation.submissionDigest && row.correlation.submissionDigest === before.submissionDigest
+        && (before.statusReadGap === false || ['answered', 'model_error', 'faulted'].includes(before.settlement ?? '')))));
       let failure = timeline.failure;
       const progress = timeline.last;
       if (fenced && failure && failure.code !== 'effect-unknown' && progress && progress.sequence > failure.sequence) {
@@ -142,12 +156,13 @@ export async function readActivityDiagnostics(input: {
       const toolGap = essential?.boundary === 'settlement' && predecessor?.boundary === 'effect' && predecessor.correlation.taskId
         ? { boundary: 'tool', correlation: predecessor.correlation, previousSuccess: predecessor } : undefined;
       const authFailure = safePiAuthFailure(before.authFailure);
-      const recovered = !fenced && (essential?.disposition === 'recovered' && (!failure || failure.code === 'effect-unknown'
+      const recovered = !fenced && (before.unresolved === 0 || before.unresolved === undefined)
+        && (essential?.disposition === 'recovered' && (!failure || failure.code === 'effect-unknown'
         && failure.correlation.logicalOrdinal === essential.correlation.logicalOrdinal
         && failure.correlation.requestDigest === essential.correlation.requestDigest)
         || failure && records.some(event => recovers(failure!, event)));
       const incomplete = unavailable || before.recorderUnavailable || health.status === 'loss' || !before.logging || before.unresolved === null
-        || !index || missing || ['unknown', 'failed', 'cancel-requested'].includes(before.status ?? '') && !fenced;
+        || !index || missing || statusGap || ['unknown', 'failed', 'cancel-requested'].includes(before.status ?? '') && !fenced;
       const subject = records.find(row => row.id === before.platform?.target.eventId
         && (firstFailure && 'id' in firstFailure && row.id === firstFailure.id || row.id === missing?.id));
       const platform = before.platform || missing?.code === 'platform-evidence-required' || gapList.includes('platform-evidence-required')
@@ -164,10 +179,7 @@ export async function readActivityDiagnostics(input: {
       const rawCapture = !raw ? { status: before.logging ? 'unavailable' : 'disabled', verified: null, pending: null,
         unacknowledged: null, missing: null } : { ...raw, status: raw.missing ? 'missing' : raw.unacknowledged ? 'unacknowledged'
           : raw.pending ? 'pending' : raw.verified ? 'verified' : 'unavailable' };
-      const state = assessmentFailure ? 'observed-failure'
-        : unavailable || fenced?.code === 'platform-evidence-required' ? 'evidence-incomplete'
-        : recovered ? 'recovered-failure' : fenced || firstFailure || failure || authFailure ? 'observed-failure'
-          : incomplete ? 'evidence-incomplete' : 'no-failure-observed';
+      let openWrite: OperationRecord | undefined;
       // Only a current journal row can establish an open effect. Optional events
       // may describe an earlier uncertainty that has since been resolved.
       const unresolvedEffects: Array<Pick<OperationRecord, 'id' | 'correlation' | 'operationKind'>> =
@@ -182,6 +194,7 @@ export async function readActivityDiagnostics(input: {
             if (row && typeof row === 'object' && 'phase' in row && row.phase === 'completed') continue;
             const projected = await input.projectOperation(key.slice(prefix.length), row, before, before.binding.generation);
             ensureLive();
+            if (projected.status === 'unknown' && projected.operationKind === 'source-mutation') openWrite ??= projected;
             if (projected.status !== 'completed') unresolvedEffects.push({ id: projected.id, correlation: projected.correlation ?? {},
               operationKind: projected.operationKind });
             if (unresolvedEffects.length === 8) break;
@@ -189,7 +202,19 @@ export async function readActivityDiagnostics(input: {
           if (rows.size < 32) break;
         }
       }
-      const nextCheck = authFailure ? 'inspect-provider-login' : assessmentFailure ? 'inspect-failure'
+      const activeWrite = openWrite && !fenced ? openWrite : undefined;
+      const writeEvent = activeWrite && lastDiagnostic(records, row => row.code === 'effect-unknown'
+        && row.generation === activeWrite.generation && row.correlation.logicalOrdinal === activeWrite.ordinal
+        && row.correlation.requestDigest === activeWrite.requestDigest);
+      if (activeWrite) failure = writeEvent;
+      const state = assessmentFailure || activeWrite ? 'observed-failure'
+        : fenced?.code === 'platform-evidence-required' || essential?.code === 'platform-evidence-required' ? 'evidence-incomplete'
+        : recovered ? 'recovered-failure' : fenced || firstFailure || failure || authFailure ? 'observed-failure'
+          : incomplete ? 'evidence-incomplete' : 'no-failure-observed';
+      const primary = !failure && !activeWrite && !fenced && !assessmentFailure ? essential : undefined;
+      const cause = failure?.cause ?? primary?.cause;
+      const publicCode = cause?.publicCode ?? failure?.error?.publicCode;
+      const nextCheck = activeWrite ? 'inspect-failure' : authFailure ? 'inspect-provider-login' : assessmentFailure ? 'inspect-failure'
         : settlement === 'pending' && !fenced ? 'inspect-pending-handoff'
         : platform?.status === 'unavailable' && (missing || fenced?.code === 'platform-evidence-required') ? 'inspect-platform-events'
           : fenced || (essential || failure) && !recovered || before.unresolved ? 'inspect-failure'
@@ -206,16 +231,20 @@ export async function readActivityDiagnostics(input: {
         fence: fenced ?? null, diagnosis: { state,
           ...(['queued', 'running', 'waiting', 'completed', 'failed', 'cancel-requested', 'unknown'].includes(before.status ?? '')
             ? { executionStatus: before.status } : {}),
-          code: assessmentFailure ? 'settlement-failed' : fenced?.code ?? failure?.code ?? firstFailure?.code ?? missing?.code ?? 'none',
+          code: activeWrite ? 'effect-unknown' : assessmentFailure ? 'settlement-failed'
+            : fenced?.code ?? failure?.code ?? firstFailure?.code ?? missing?.code ?? (statusGap ? 'continuation-not-ready' : 'none'),
           firstFailure, lastHandoff, collection: before.collection, cleanup: before.cleanup,
           stages: timeline.stages, unresolvedEffects, unresolvedCount: before.unresolved ?? null,
           ...(platform ? { platform } : {}), ...(settlement ? { settlement } : {}), ...(authFailure ? { authFailure } : {}),
-          missingHandoff: timeline.missingHandoff ?? toolGap ?? (settlement === 'unconfirmed' ? { boundary: before.submissionDigest ? 'settlement' : 'submission' } : undefined),
-          lastConfirmedId: timeline.confirmed?.id ?? null, failedId: failure?.id ?? null,
-          ...(failure?.error?.publicCode ? { publicCode: failure.error.publicCode } : {}),
+          missingHandoff: timeline.missingHandoff ?? statusGap ?? toolGap ?? (settlement === 'unconfirmed' ? { boundary: before.submissionDigest ? 'settlement' : 'submission' } : undefined),
+          lastConfirmedId: timeline.confirmed?.id ?? null, failedId: failure?.id ?? activeWrite?.id ?? cause?.operationId ?? null,
+          ...(publicCode ? { publicCode } : {}),
           ...(failure?.error?.sdkService || essential?.sdkService ? { sdkService: failure?.error?.sdkService ?? essential?.sdkService } : {}),
           ...(failure?.error?.journal ? { journal: failure.error.journal } : {}),
-          ...(failure?.error?.transportStatus === undefined ? (essential?.transportStatus ? { transportStatus: essential.transportStatus } : {}) : {
+          ...(cause ? { transportStatus: cause.transportStatus }
+            : failure?.error?.transportStatus === undefined ? (primary?.transportStatus
+              ? { transportStatus: primary.transportStatus, transportReason: original?.transportReason,
+                transportDisposition: original?.transportDisposition } : {}) : {
             transportStatus: failure.error.transportStatus, transportReason: failure.error.transportReason,
             transportDisposition: failure.error.transportDisposition }),
           ...(failure && progress && progress.sequence > failure.sequence
@@ -342,7 +371,7 @@ export async function readActivityDiagnostics(input: {
     if (!after.bindingValid || !sameBinding(after.binding, before.binding)) throw new DiagnosticReadError(409, 'DIAGNOSTICS_BINDING_CHANGED');
     if (options.view === 'summary' && (before.unresolved !== after.unresolved || before.operations !== after.operations
       || before.status !== after.status || before.deliveryDigest !== after.deliveryDigest || before.submissionDigest !== after.submissionDigest || before.rootDigest !== after.rootDigest
-      || before.settlement !== after.settlement || before.failedDelivery !== after.failedDelivery
+      || before.settlement !== after.settlement || before.failedDelivery !== after.failedDelivery || before.statusReadGap !== after.statusReadGap
       || before.collection !== after.collection || before.cleanup !== after.cleanup
       || JSON.stringify(before.functionalFailure) !== JSON.stringify(after.functionalFailure)
       || JSON.stringify(before.lastHandoff) !== JSON.stringify(after.lastHandoff))) {

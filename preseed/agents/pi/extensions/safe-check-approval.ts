@@ -38,7 +38,7 @@ function question(plan: Plan, path: string) {
   return { questions: [{ header: 'Local checks', multiSelect: false,
     question: `Prepare ${mode} in ${JSON.stringify(path)} (request ${randomBytes(6).toString('hex')})?`,
     options: [
-      { label: 'Yes', description: `${downloads} ${changes} Peak ${peakMiB} MiB; ${freeMiB} MiB free. Automatic Yes after 5 minutes.` },
+      { label: 'Yes', description: `${downloads} ${changes} Peak ${peakMiB} MiB; ${freeMiB} MiB free.` },
       { label: 'No', description: 'Skip setup and leave files unchanged.' },
     ],
   }] };

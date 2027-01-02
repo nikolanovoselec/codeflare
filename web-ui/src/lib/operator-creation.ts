@@ -144,13 +144,14 @@ export function newOperatorSubmission(generation: number) {
 export function bindOperatorSend(editor: { onSend?: (text: string, ...args: unknown[]) => unknown }, text: string,
   generation: number, delegate: (submission: string) => void, gesture: Event) {
   const original = editor.onSend;
-  if (!original || !directOperatorRequest(text)) return;
+  const manage = operatorManagementRequest(text);
+  if (!original || !manage && !directOperatorRequest(text)) return;
   const restore = () => { if (editor.onSend === send) editor.onSend = original; };
   function send(value: string, ...args: unknown[]) {
     restore();
     if (!gesture.eventPhase || value !== text || args.some(arg => arg !== undefined)) return original!.call(editor, value, ...args);
     const submission = newOperatorSubmission(generation);
-    const result = original!.call(editor, `${text}\n[codeflare-request:${submission}]`, ...args);
+    const result = original!.call(editor, `${text}\n[codeflare-${manage ? 'proposal' : 'request'}:${submission}]`, ...args);
     // Pi Web returns false for a rejected or undispatched prompt. A receipt must refer to this send.
     void Promise.resolve(result).then(accepted => { if (accepted === true) delegate(submission); }, () => {});
     return result;
@@ -165,6 +166,19 @@ const prefixes = creationVerbs.flatMap(verb => ['a ', 'an ', 'my ', ''].flatMap(
   ['', 'please '].flatMap(start => ['private ', 'working private ', 'working '].map(kind => `${start}${verb} ${article}${kind}`))));
 const opening = (lower: string) => prefixes.find(prefix => lower.startsWith(prefix));
 
+// This opens a review channel only. It never grants a private install, run, or admin action.
+const managementPrefixes = ['add', 'install', 'import', 'activate', 'enable', 'deactivate', 'disable', 'remove', 'delete',
+  'upgrade', 'update', 'adapt', 'repair', 'configure', 'reconfigure', 'rename', 'set up', 'change', 'manage', 'schedule',
+  'start', 'stop', 'cancel', 'continue', 'resume', 'test', 'run', 'inspect', 'check', 'show', 'list', 'find', 'search',
+  'diagnose', 'submit', 'review', 'approve', 'publish', 'withdraw', 'unpublish', 'grant', 'revoke', 'reset', 'register']
+  .flatMap(verb => [`${verb} `, `please ${verb} `]);
+export function operatorManagementRequest(input: string): boolean {
+  const text = input.trim().toLowerCase();
+  return text.length <= 4096 && managementPrefixes.some(prefix => text.startsWith(prefix))
+    && /\b(?:operators?|dispatchers?|conductors?|operator catalog)\b/.test(text)
+    && !/[?\r\n;|]|\b(?:if|unless|except|not|instead|maybe|example|kubernetes|before|wait|later|hypothetical|dry run)\b/.test(text);
+}
+
 /** Cursor motion, edits, mixed control sequences and multi-line pastes disqualify the line. */
 export function privateRequestLine() {
   let candidate: string | undefined = '';
@@ -172,7 +186,7 @@ export function privateRequestLine() {
     if (chunk === '\r' || chunk === '\n' || chunk === '\u0003') {
       const text = candidate;
       candidate = '';
-      return chunk !== '\u0003' && text && directOperatorRequest(text) ? text : undefined;
+      return chunk !== '\u0003' && text && (operatorManagementRequest(text) || directOperatorRequest(text)) ? text : undefined;
     }
     if (candidate === undefined) return;
     if (chunk.startsWith('\u001b[200~') && chunk.endsWith('\u001b[201~')) chunk = chunk.slice(6, -6);
@@ -182,7 +196,8 @@ export function privateRequestLine() {
     }
     const next = candidate + chunk;
     const lower = next.toLowerCase();
-    candidate = opening(lower) || prefixes.some(prefix => prefix.startsWith(lower)) ? next : undefined;
+    candidate = opening(lower) || prefixes.some(prefix => prefix.startsWith(lower))
+      || managementPrefixes.some(prefix => prefix.startsWith(lower) || lower.startsWith(prefix)) ? next : undefined;
   };
 }
 

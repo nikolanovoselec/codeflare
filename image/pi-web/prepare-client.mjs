@@ -290,6 +290,12 @@ function patchPiWebQuestionnaire(source) {
         ? text.slice(header, marker) + text.slice(marker + length, text.length - suffix)
         : text.slice(header, text.length - suffix);
     }
+    function codeflareQuestionTimer(dialog, now, countdown) {
+      if (!dialog.codeflareQuestionId || !dialog.title.startsWith('[Goal] Replace the current goal?\n\nCurrent goal:\n')) return countdown;
+      const remaining = Math.ceil((Date.parse(dialog.timeoutAt) - (now || Date.now())) / 1000);
+      if (!Number.isFinite(remaining)) return countdown;
+      return remaining <= 0 ? 'Replacing goal…' : 'Replaces goal in ' + Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0');
+    }
     function codeflareQuestionParts(dialog) {
       const title = dialog.title;
       if (!dialog.codeflareQuestionDisplay) return { question: title };
@@ -432,7 +438,7 @@ function patchPiWebQuestionnaire(source) {
     [optionText, optionText.replace('>${t}', '>${' + managed + '&&index===0?codeflareQuestionnaireText(e,t,true):t}')],
     ['placeholder=${q5(e.placeholder)}', 'placeholder=${q5(' + managed + '&&!e.placeholder&&e.codeflareQuestionDisplay?.split(`,`)[3]>0?W9.t(`yourAnswer`):e.placeholder)}'],
     ['${t===void 0?null:l`' + countdown + '`}', '${t===void 0||' + styled + '?null:l`' + countdown + '`}'],
-    ['${this.renderOpenBody(e)}', '${this.renderOpenBody(e,' + styled + '?t:void 0)}'],
+    ['${this.renderOpenBody(e)}', '${this.renderOpenBody(e,' + styled + '?codeflareQuestionTimer(e,this.countdownNow,t):void 0)}'],
     [body, body.replace('renderOpenBody(e)', 'renderOpenBody(e,t)').replace('renderSelectBody(e)', 'renderSelectBody(e,t)').replace('renderInputBody(e)', 'renderInputBody(e,t)')],
     ['renderSelectBody(e){', 'renderSelectBody(e,t){'], ['renderInputBody(e){', 'renderInputBody(e,t){'],
     [selectFooter, selectFooter + footerCountdown], [inputFooter, inputFooter + footerCountdown],
