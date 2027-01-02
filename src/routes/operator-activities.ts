@@ -86,9 +86,10 @@ async function requireMutationCsrf(c: Context<ActivityRouteEnv>, next: () => Pro
 // Transport precedes the shared-use gate only on these five browser routes. No management or run rights follow.
 app.post('/agent-requests/:sessionId/:operation{open|next|claim|answer|close}', requireMutationCsrf, async c => {
   const sessionId = c.req.param('sessionId');
+  const operation = c.req.param('operation');
   const url = new URL(c.req.url);
   const site = c.req.header('sec-fetch-site');
-  if (!SESSION_ID_PATTERN.test(sessionId) || url.search || url.hash || c.req.header('origin') !== url.origin
+  if (!sessionId || !SESSION_ID_PATTERN.test(sessionId) || !operation || url.search || url.hash || c.req.header('origin') !== url.origin
     || site && site !== 'same-origin') return c.notFound();
   const { bucketName, user } = await authenticateRequest(c.req.raw, c.env);
   const { human } = c.get('operatorHuman');
@@ -96,7 +97,7 @@ app.post('/agent-requests/:sessionId/:operation{open|next|claim|answer|close}', 
   if (human.email.toLowerCase() !== user.email.toLowerCase() || !rights.sharedUse && !rights.manageShared && user.role !== 'admin') return c.notFound();
   try {
     const reply = await browserProposal(c.req.raw, c.env, { bucket: bucketName, sessionId, email: user.email },
-      c.req.param('operation'), c.get('ownerKey'), human.expiresAt * 1000);
+      operation, c.get('ownerKey'), human.expiresAt * 1000);
     return reply ? c.json(reply) : c.notFound();
   } catch { return c.notFound(); }
 });

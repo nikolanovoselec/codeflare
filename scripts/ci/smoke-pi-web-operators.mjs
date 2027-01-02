@@ -145,7 +145,8 @@ window.operators = async step => {
       await ui.findByRole('spinbutton', { name: 'Interval' });
       check(toggle === document.activeElement && toggle.scrollWidth <= toggle.clientWidth + 1, 'Schedule switch overflow or lost focus');
       toggle.click();
-      check(!ui.queryByRole('spinbutton', { name: 'Interval' }), 'Inactive schedule still editable');
+      await waitFor(() => check(!toggle.checked && !ui.queryByRole('spinbutton', { name: 'Interval' }),
+        'Inactive schedule still editable'));
       break;
     case 'installed':
       (await button('My Operators')).click();

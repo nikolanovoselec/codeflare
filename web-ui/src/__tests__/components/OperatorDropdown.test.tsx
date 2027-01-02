@@ -27,7 +27,7 @@ const server = vi.hoisted(() => ({
   detail: {} as Record<string, unknown>,
   diagnosticError: new Error('Diagnostics unavailable'),
   management: {} as Record<string, unknown>, preview: {} as Record<string, unknown>,
-  prepared: {} as Record<string, { installationId: string; invocation: unknown; phase: string }>,
+  prepared: {} as Record<string, { installationId: string; invocation: unknown; revision: number; phase: string }>,
   nextCursor: null as string | null, installCursor: null as string | null,
   previewError: false, installError: false, prepareError: false, startError: false, saveError: false,
   startWait: null as Promise<void> | null, reconcileError: false,
@@ -163,11 +163,11 @@ vi.mock('../../api/operator-management', () => ({
     server.management = { ...server.management, installations: [installation] };
     return installation;
   },
-  prepareInstallationActivity: async (installationId: string, invocation: unknown) => {
+  prepareInstallationActivity: async (installationId: string, invocation: unknown, revision: number) => {
     if (server.prepareWait) await server.prepareWait;
     if (server.prepareError) throw new Error('Preparation unavailable');
     const activityId = `prepared-${Object.keys(server.prepared).length + 1}`;
-    server.prepared[activityId] = { installationId, invocation, phase: 'prepared' };
+    server.prepared[activityId] = { installationId, invocation, revision, phase: 'prepared' };
     return { activityId, startCapability: 'PRIVATE_START_CAPABILITY', startExpiresAt: Date.now() + 60000 };
   },
   startInstallationActivity: async (id: string) => {
@@ -1142,7 +1142,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(server.prepared).toEqual({});
     await fireEvent.click(screen.getByRole('button', { name: 'Start one run' }));
     await waitFor(() => expect(server.prepared).toEqual({ 'prepared-1': {
-      installationId: 'install-1', invocation: { note: 'Explicit input' }, phase: 'queued' } }));
+      installationId: 'install-1', revision: 7, invocation: { note: 'Explicit input' }, phase: 'queued' } }));
     expect(server.configuration.renovate.automaticRuns).toBe(false);
     expect(server.savedRevision).toBeNull();
     expect(document.body.textContent).not.toContain('PRIVATE_START_CAPABILITY');
@@ -1163,7 +1163,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await fireEvent.input(screen.getByRole('textbox', { name: 'Run note' }), { target: { value: 'One run' } });
     expect(server.prepared).toEqual({});
     await fireEvent.click(screen.getByRole('button', { name: 'Start one run' }));
-    await waitFor(() => expect(server.prepared['prepared-1']).toEqual({ installationId: 'install-1', invocation: { note: 'One run' }, phase: 'queued' }));
+    await waitFor(() => expect(server.prepared['prepared-1']).toEqual({ installationId: 'install-1', revision: 7, invocation: { note: 'One run' }, phase: 'queued' }));
     expect(server.mutations).toEqual([]);
   });
 
@@ -1207,18 +1207,20 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await fireEvent.input(screen.getByRole('textbox', { name: 'Repository' }), { target: { value: 'acme/other' } });
     await fireEvent.input(screen.getByRole('spinbutton', { name: 'Pull request number' }), { target: { value: '17' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Start one run' }));
-    await waitFor(() => expect(server.prepared['prepared-1']).toEqual({ installationId: 'install-1',
+    await waitFor(() => expect(server.prepared['prepared-1']).toEqual({ installationId: 'install-1', revision: 7,
       invocation: { repository: 'acme/other', pullRequest: 17 }, phase: 'queued' }));
     // Whether that repository is admissible is the application's SDK contract, not a browser rewrite.
   });
 
-  it('AC8: empty declared input starts with saved application configuration and automatic runs off', async () => {
-    server.preview.inputSchema = { type: 'object', properties: {} };
+  it('REQ-OPERATOR-099: empty declared input starts a shared run at the reviewed revision without a repository selector', async () => {
+    const definition = { controlVersion: 1 };
+    server.installations = [installation({ origin: 'shared', revision: 13, application: definition, repository: null, guidedMode: null })];
+    server.preview = { ...server.preview, revision: 13, application: definition, inputSchema: { type: 'object', properties: {} } };
     await review();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.getByText(/off.*unchanged/i)).toBeVisible();
     await fireEvent.click(screen.getByRole('button', { name: 'Start one run' }));
-    await waitFor(() => expect(server.prepared['prepared-1']).toEqual({ installationId: 'install-1', invocation: {}, phase: 'queued' }));
+    await waitFor(() => expect(server.prepared['prepared-1']).toEqual({ installationId: 'install-1', revision: 13, invocation: {}, phase: 'queued' }));
     expect(server.mutations).toEqual([]);
     expect(server.configuration.renovate.automaticRuns).toBe(false);
   });
@@ -1253,7 +1255,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(screen.getByRole('tab', { name: 'Runs' }).hasAttribute('disabled')).toBe(true);
     expect(screen.queryByRole('link', { name: 'Manage installations' })).toBeNull();
     resolve();
-    await waitFor(() => expect(server.prepared).toEqual({ 'prepared-1': { installationId: 'install-1',
+    await waitFor(() => expect(server.prepared).toEqual({ 'prepared-1': { installationId: 'install-1', revision: 7,
       invocation: {}, phase: 'queued' } }));
   });
 
@@ -1265,7 +1267,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(screen.getByRole('button', { name: 'Start one run' }).hasAttribute('disabled')).toBe(true);
     await fireEvent.click(inspect);
     expect(await screen.findByText(/Prepared activity unavailable/)).toBeVisible();
-    expect(server.prepared).toEqual({ 'prepared-1': { installationId: 'install-1', invocation: {}, phase: 'prepared' } });
+    expect(server.prepared).toEqual({ 'prepared-1': { installationId: 'install-1', revision: 7, invocation: {}, phase: 'prepared' } });
     expect(screen.getByRole('button', { name: 'Start one run' }).hasAttribute('disabled')).toBe(true);
     server.reconcileError = false;
     await fireEvent.click(screen.getByRole('button', { name: 'Inspect prepared activity' }));
@@ -1289,7 +1291,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     server.prepared['prepared-1'].phase = 'queued';
     await fireEvent.click(screen.getByRole('button', { name: 'Inspect prepared activity' }));
     await screen.findByText(/Activity prepared-1: queued/);
-    expect(server.prepared).toEqual({ 'prepared-1': { installationId: 'install-1', invocation: {}, phase: 'queued' } });
+    expect(server.prepared).toEqual({ 'prepared-1': { installationId: 'install-1', revision: 7, invocation: {}, phase: 'queued' } });
     expect(screen.getByRole('tab', { name: 'Runs' }).hasAttribute('disabled')).toBe(false);
   });
 
@@ -1378,7 +1380,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
         expect(screen.getByRole('dialog')).toBeVisible();
         expect(screen.getByRole('heading', { name: 'Start a manual run' })).toBeVisible();
         expect(server.prepared).toEqual(stage === 'prepare' ? {} : { 'prepared-1': {
-          installationId: 'install-1', invocation: {}, phase: 'prepared' } });
+          installationId: 'install-1', revision: 7, invocation: {}, phase: 'prepared' } });
         release();
         if (stage === 'inspect') {
           await screen.findByText('Activity prepared-1: prepared. No new run was started.');
@@ -1386,7 +1388,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
           expect(screen.getByRole('button', { name: 'Start one run' })).toBeDisabled();
         } else {
           await waitFor(() => expect(server.prepared).toEqual({ 'prepared-1': {
-            installationId: 'install-1', invocation: {}, phase: 'queued' } }));
+            installationId: 'install-1', revision: 7, invocation: {}, phase: 'queued' } }));
         }
         expect(server.configuration.renovate.automaticRuns).toBe(false);
         expect(server.savedRevision).toBeNull();

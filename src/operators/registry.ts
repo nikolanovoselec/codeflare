@@ -1128,7 +1128,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       }
     } else {
       const facts = this.managementCatalogFacts(state.id);
-      terms.push(facts.name, facts.description);
+      if ('name' in facts) terms.push(facts.name, facts.description);
     }
     const search = terms.filter(Boolean).join(' ').toLowerCase();
     sql.exec('UPDATE operator_catalog SET search=? WHERE id=?', search, state.id);

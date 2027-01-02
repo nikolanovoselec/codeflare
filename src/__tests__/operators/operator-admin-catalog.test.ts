@@ -165,6 +165,7 @@ describe('REQ-OPERATOR-043/045/067/234/237: administrator Catalog', () => {
     const { id, approve, privatePin } = await submission(registry);
     const shared = await central(request);
     expect((await page(request)).items.map(item => item.id)).toEqual([shared.id]);
+    expect(await page(request, '?query=acme%2Freview-operator')).toMatchObject({ items: [{ id: shared.id, installationCount: 0 }] });
     expect((await request(`${base}/${id}`)).status).toBe(404);
     await approve();
     const first = await page(request, '?profile=dispatcher&limit=1');

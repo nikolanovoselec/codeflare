@@ -408,11 +408,11 @@ const OperatorInstalled: Component<Props> = props => {
     value => listOperatorInstallations(value.cursor, value.focus), () => {
       setLoadedAt(Date.now()); setNames(new Map()); setErrors(new Map());
     });
-  const visible = () => {
+  const matchesSearch = (item: InstalledOperator, name: string) => {
     const query = search().trim().toLowerCase();
-    return (current()?.items ?? []).filter(item => [item.name, label(item), item.repository]
-      .some(value => value?.toLowerCase().includes(query)));
+    return [item.name, name, item.repository].some(value => value?.toLowerCase().includes(query));
   };
+  const visible = () => (current()?.items ?? []).filter(item => matchesSearch(item, label(item)));
   const [pending, setPending] = createSignal(false);
   const changePending = (value: boolean) => { setPending(value); props.locked(value); };
   const refresh = () => { if (!pending()) void refetch(); };
@@ -485,7 +485,11 @@ const OperatorInstalled: Component<Props> = props => {
               <PersonalSettings item={named(item)} configure={props.focusId === item.id && !notice()} blocked={pending()} onPending={changePending}
                 dirty={value => dirty(item.id, value)} saved={saved} error={errors().get(item.id)}
                 onError={message => setErrors(previous => new Map(previous).set(item.id, message))}
-                renamed={name => { setNames(previous => new Map(previous).set(item.id, name)); setNotice('Copy name saved.'); }} />
+                renamed={name => {
+                  if (!matchesSearch(item, name)) setSearch('');
+                  setNames(previous => new Map(previous).set(item.id, name));
+                  setNotice('Copy name saved.');
+                }} />
             </Show>
             <Show when={item.origin === 'private' && item.submissionStatus && item.approved && !item.restriction
               && (item.trust === 'local-build' ? current()?.canImportLocal : item.trust === 'github-release' && current()?.canImportGithub)}>

@@ -15,7 +15,7 @@ import { createMockKV } from '../helpers/mock-kv';
 const email = 'owner@example.test';
 const ref = { email, bucket: getBucketName(email), sessionId: 'ownersession' };
 const origin = 'https://app.example.test';
-const path = `/api/operator-activities/agent-requests/${ref.sessionId}`;
+const path = '/api/operator-activities/agent-requests';
 const everyone = { mode: 'everyone' as const, users: [], groups: [] };
 const nobody = { ...everyone, mode: 'nobody' as const };
 const limits = { inference: false, githubRead: true, githubWrite: false, httpHosts: [], portalTools: [], r2: false, automatic: false };
@@ -72,8 +72,9 @@ async function workspace(state: DurableObjectState, mode: string, role: string) 
   else headers.cookie = await cookie();
   let sequence = Date.now() * 1000;
   const turn = () => ({ generation: 7, submission: `7.${++sequence}.${crypto.randomUUID()}`, requestHash: 'f'.repeat(64) });
-  const browser = async (op: string, body: unknown, extra: Record<string, string> = {}) => app.request(`${origin}${path}${op ? `/${op}` : ''}`,
-    { method: 'POST', headers: { ...headers, ...extra }, body: JSON.stringify(body) }, env);
+  const browser = async (op: string, body: unknown, extra: Record<string, string> = {}, sessionId = ref.sessionId) =>
+    app.request(`${origin}${path}/${sessionId}${op ? `/${op}` : ''}`,
+      { method: 'POST', headers: { ...headers, ...extra }, body: JSON.stringify(body) }, env);
   const internal = (op: string, identity: ReturnType<typeof turn>, body: unknown, extra: Record<string, string> = {}, owner = ref) =>
     handleAgentLifecycle(new Request(`https://operator.internal/v1/private/${op}`, { method: 'POST', headers: {
       'x-codeflare-request': identity.requestHash, 'x-codeflare-submission': identity.submission, ...extra }, body: JSON.stringify(body) }),
@@ -156,6 +157,8 @@ it('REQ-OPERATOR-238: scopes every operation to a verified browser and the exact
     const browserHeaders: Record<string, string>[] = [{ cookie: '' }, { 'x-requested-with': '' }, { 'x-service-auth': 'forged' },
       { origin: 'https://other.example.test' }, { 'sec-fetch-site': 'cross-site' }];
     for (const extra of browserHeaders) await denied(browser('open', request, extra));
+    await denied(browser('open', request, {}, ''));
+    await denied(browser('', request));
     for (const extra of [{ generation: 8 }, { ownerKey: 'forged' }, { requestHash: 'bad' }, { submission: 'invalid' }, { text: 'sensitive-fixture' }]) {
       await denied(browser('open', { ...request, ...extra }));
     }

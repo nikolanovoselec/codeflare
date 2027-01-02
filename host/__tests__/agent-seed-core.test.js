@@ -194,12 +194,12 @@ describe('shared agent seed compiler', () => {
     }
   });
 
-  it('projects one operator router and its private branches in both modes', async () => {
+  it('projects one operator router with private, management and administration guides in both modes', async () => {
     const { compileAgentSeed } = await import(coreUrl);
     const { documents } = await compileAgentSeed({ rootDir: repoRoot });
     const roots = ['.claude', '.codex', '.config/opencode', '.gemini', '.pi/agent'];
     const paths = ['SKILL.md', 'references/brief.md', 'references/contract.md', 'templates/release-brief.md',
-      'references/verify.md', 'references/connect.md', 'references/diagnose.md'];
+      'references/verify.md', 'references/connect.md', 'references/diagnose.md', 'references/manage.md', 'references/administration.md'];
     const expected = roots.flatMap(root => paths.map(path => `${root}/skills/operator-authoring/${path}`)).sort();
     const pi = JSON.parse(await readFile(join(repoRoot, 'preseed/agents/pi/manifest.json'), 'utf8'));
     assert.deepEqual(Object.keys(pi).filter(key => key.startsWith('skills/operator-authoring/')), []);

@@ -601,11 +601,14 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
     expect(writes).toEqual([{ path: `${path}/remove`, body: remove }]);
   });
 
-  it('REQ-OPERATOR-243: renaming in Configure is independent of unsaved settings and schedule consent', async () => {
+  it.each([['Primary', ''], ['Synthetic', 'Synthetic']])('REQ-OPERATOR-243: renaming in Configure is independent of unsaved settings and schedule consent when filtering by %s', async (query, remaining) => {
     const { card, copy } = await personal('private', () => {
       copy.installationName = label;
       return json({ id: 'copy', revision: 4, installationName: label });
     });
+    const search = screen.getByRole('searchbox');
+    await fireEvent.input(search, { target: { value: query } });
+    if (query === 'Primary') expect(screen.queryByRole('article', { name: 'Secondary' })).toBeNull();
     await fireEvent.click(card.getByRole('button', { name: 'Configure' }));
     await fireEvent.input(await card.findByDisplayValue('acme/current'), { target: { value: 'acme/unsaved' } });
     const field = card.getByRole('textbox', { name: /copy name/i });
@@ -624,6 +627,7 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
     expect(renamed.getByRole('button', { name: 'Run once' })).toBeEnabled();
     expect(renamed.getByRole('button', { name: 'Stop schedule' })).toBeEnabled();
     expect(renamed.getByDisplayValue('acme/unsaved')).toBeVisible();
+    expect(search).toHaveValue(remaining);
     expect(renamed.getByRole('button', { name: 'Save settings' })).toBeEnabled();
     expect(renamed.queryByText(/save or revert the copy name/i)).toBeNull();
     await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'nightly' } });

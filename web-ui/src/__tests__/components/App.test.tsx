@@ -1,6 +1,6 @@
 import { watchAppReady } from '../../lib/app-ready';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup, fireEvent } from '@solidjs/testing-library';
+import { render, screen, waitFor, cleanup, fireEvent, within } from '@solidjs/testing-library';
 import { createSignal, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { ApiError } from '../../api/fetch-helper';
@@ -547,6 +547,14 @@ describe('REQ-AGENT-226 AC6: authenticated app portal recovery', () => {
     await screen.findByTestId('layout');
     await openActivity();
   }
+  async function openOwnerEvidence() {
+    await fireEvent.click(screen.getByRole('button', { name: 'View A-run' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'View diagnostics' }));
+    const diagnostics = within(await screen.findByRole('region', { name: 'Activity Diagnostics' }));
+    await fireEvent.click(await diagnostics.findByRole('button', { name: 'Technical details' }));
+    expect(await diagnostics.findByText('Evidence summary')).toBeVisible();
+    expect(diagnostics.getByText('A-private-revision')).toBeInTheDocument();
+  }
   async function switchToB() {
     listActivitiesMock.mockResolvedValue(page('B'));
     getUserMock.mockResolvedValue({ ...owner, email: 'B@example.com', role: 'admin', enterpriseMode: true });
@@ -560,9 +568,7 @@ describe('REQ-AGENT-226 AC6: authenticated app portal recovery', () => {
 
   it('REQ-OPERATOR-033 AC5/7: visibility resume retires A diagnostics before full owner reinitialization', async () => {
     await mountOwnerActivity();
-    await fireEvent.click(screen.getByRole('button', { name: 'View A-run' }));
-    await fireEvent.click(await screen.findByRole('button', { name: 'View diagnostics' }));
-    await screen.findByText('Evidence summary');
+    await openOwnerEvidence();
     const authentication = deferred<typeof owner & { enterpriseMode: boolean }>();
     changeVisibility('hidden');
     getUserMock.mockImplementationOnce(() => authentication.promise);
@@ -614,9 +620,7 @@ describe('REQ-AGENT-226 AC6: authenticated app portal recovery', () => {
 
   it('REQ-OPERATOR-033 AC7: same-owner resume retains the opened diagnostic snapshot without background refresh', async () => {
     await mountOwnerActivity();
-    await fireEvent.click(screen.getByRole('button', { name: 'View A-run' }));
-    await fireEvent.click(await screen.findByRole('button', { name: 'View diagnostics' }));
-    await screen.findByText('Evidence summary');
+    await openOwnerEvidence();
     const layout = screen.getByTestId('layout');
     listActivitiesMock.mockResolvedValue(page('unexpected-refresh'));
     diagnosticSummaryMock.mockRejectedValue(new ApiError('Forbidden', 403, 'Forbidden'));
@@ -626,6 +630,7 @@ describe('REQ-AGENT-226 AC6: authenticated app portal recovery', () => {
     await authentication.promise; await Promise.resolve();
     expect(screen.getByTestId('layout')).toBe(layout);
     expect(screen.getByText('Evidence summary')).toBeVisible();
+    expect(screen.getByText('A-private-revision')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hide diagnostics' })).toBeVisible();
     expect(screen.queryByText(/access or permission could not be confirmed/)).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Back to activities' }));
