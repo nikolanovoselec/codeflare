@@ -152,7 +152,7 @@ const SafetyReview: Component<{ report: CatalogAssessment }> = props => {
   const report = () => props.report;
   return <section class="operator-update-safety" aria-label="Codeflare safety review">
     <h4>Codeflare safety review</h4>
-    <p role="status">{recommendation[report().recommendation]}</p>
+    <p role="status" data-recommendation={report().recommendation}>{recommendation[report().recommendation]}</p>
     <dl class="operator-submission-facts">
       <dt>New permissions</dt><dd>{report().addedPermissions.join(' · ') || 'None'}</dd>
       <dt>New capabilities</dt><dd>{report().addedCapabilities.join(' · ') || 'None'}</dd>
@@ -220,8 +220,11 @@ const CatalogUpdatePreview: Component<{
       </dl>
     </details>
     <Show when={report()}>{result => <SafetyReview report={result()} />}</Show>
-    <Show when={failed()} fallback={<button type="button" class="admin-secondary-button" disabled={props.locked || checking()} onClick={() => void assess()}>
-      {checking() ? 'Reviewing safety…' : report() ? 'Review again' : 'Review safety with Codeflare'}</button>}>
+    <Show when={failed()} fallback={<div class="operator-actions">
+      <button type="button" class="admin-secondary-button" disabled={props.locked || checking()} onClick={() => void assess()}>
+        {report() ? 'Review again' : 'Review safety with Codeflare'}</button>
+      <Show when={checking()}><p role="status">Reviewing safety…</p></Show>
+    </div>}>
       <p role="alert">Codeflare could not verify this build. Check for updates again before approving.</p>
     </Show>
     <p class="admin-help-text">Approval does not publish this release or change installations. Choose its audience separately below.</p>

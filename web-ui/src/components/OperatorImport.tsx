@@ -1,4 +1,4 @@
-import { Show, createEffect, createSignal, onCleanup, onSettled, type Component } from 'solid-js';
+import { Show, createEffect, createSignal, createUniqueId, onCleanup, onSettled, type Component } from 'solid-js';
 import { mdiChevronLeft, mdiChevronRight, mdiGithub, mdiLockOutline, mdiUpload } from '@mdi/js';
 import { importPrivateGithub, installPrivatePackage } from '../api/operator-management';
 import { capabilityTitle, failure } from '../lib/operator-presentation';
@@ -12,6 +12,7 @@ interface Props {
 }
 
 const OperatorImport: Component<Props> = props => {
+  const id = createUniqueId();
   const [source, setSource] = createSignal<'github' | 'local'>();
   const [files, setFiles] = createSignal<File[]>([]);
   const [name, setName] = createSignal('');
@@ -63,16 +64,16 @@ const OperatorImport: Component<Props> = props => {
       ? 'Import build or ZIP' : 'Import a private Operator'}</h3>
     <Show when={source()} fallback={<>
       <p>Choose an existing Dispatcher package.</p>
-      <Show when={props.github}><button class="operator-import-choice" type="button" aria-label="Import from GitHub"
+      <Show when={props.github}><button class="operator-import-choice" type="button" aria-label="Import from GitHub" aria-describedby={`${id}-github`}
         onClick={() => { setSource('github'); heading?.focus(); }}>
         <Icon path={mdiGithub} size={22} aria-hidden="true" />
-        <span><strong>Import from GitHub</strong><small>Verify an immutable release and its build workflow.</small></span>
+        <span><strong>Import from GitHub</strong><small id={`${id}-github`}>Verify an immutable release and its build workflow.</small></span>
         <Icon path={mdiChevronRight} size={18} aria-hidden="true" />
       </button></Show>
-      <Show when={props.local}><button class="operator-import-choice" type="button" aria-label="Import build or ZIP"
+      <Show when={props.local}><button class="operator-import-choice" type="button" aria-label="Import build or ZIP" aria-describedby={`${id}-local`}
         onClick={() => { setSource('local'); heading?.focus(); }}>
         <Icon path={mdiUpload} size={22} aria-hidden="true" />
-        <span><strong>Import build or ZIP</strong><small>Use compiled files from your device. The publisher will not be verified.</small></span>
+        <span><strong>Import build or ZIP</strong><small id={`${id}-local`}>Use compiled files from your device. The publisher will not be verified.</small></span>
         <Icon path={mdiChevronRight} size={18} aria-hidden="true" />
       </button></Show>
       <p class="operator-import-notice"><Icon path={mdiLockOutline} size={17} aria-hidden="true" />Imported copies start disabled. Review access before enabling yours.</p>
@@ -80,24 +81,26 @@ const OperatorImport: Component<Props> = props => {
     </>}>
       <form class="operator-scheduling-fields" onSubmit={event => { event.preventDefault(); void install(); }}>
         <Show when={source() === 'github'} fallback={<>
-          <p>Choose the three compiled Operator JSON files together, or a ZIP containing only those files. Source archives won’t work.</p>
+          <p id={`${id}-source`}>Choose the three compiled Operator JSON files together, or a ZIP containing only those files. Source archives won’t work.</p>
           <input aria-label="Operator package" type="file" accept=".zip,.json" multiple disabled={busy()}
+            aria-describedby={`${id}-source ${id}-trust`} aria-invalid={files().length && !validFiles() ? 'true' : 'false'}
             onChange={event => { setError(''); setFiles(Array.from(event.currentTarget.files ?? [])); }} />
           <Show when={files().length && !validFiles()}><small role="alert">Select one ZIP or the manifest, bundle and provenance files together.</small></Show>
-          <small>Codeflare checks the build but cannot verify the publisher.</small>
+          <small id={`${id}-trust`}>Codeflare checks the build but cannot verify the publisher.</small>
         </>}>
           <label>GitHub repository URL<input type="url" required maxlength="2048" placeholder="https://github.com/owner/repository"
-            autocomplete="off" disabled={busy()} value={repository()} onInput={event => { setError(''); setRepository(event.currentTarget.value); }} /></label>
-          <p>Codeflare uses your GitHub connection to verify the newest release. It needs read access to Contents and Actions, even for public packages.</p>
-          <small>This does not grant the Operator access to the repository.</small>
+            aria-describedby={`${id}-source ${id}-trust`} autocomplete="off" disabled={busy()} value={repository()}
+            onInput={event => { setError(''); setRepository(event.currentTarget.value); }} /></label>
+          <p id={`${id}-source`}>Codeflare uses your GitHub connection to verify the newest release. It needs read access to Contents and Actions, even for public packages.</p>
+          <small id={`${id}-trust`}>This does not grant the Operator access to the repository.</small>
         </Show>
         <label>Copy name (optional)<input type="text" autocomplete="off" maxlength="256" placeholder="Use the package name"
           disabled={busy()} value={name()} onInput={event => { setError(''); setName(event.currentTarget.value); }} /></label>
-        <p class="operator-import-notice"><Icon path={mdiLockOutline} size={17} aria-hidden="true" />Your private copy starts disabled. Nothing will run.</p>
+        <p id={`${id}-install`} class="operator-import-notice"><Icon path={mdiLockOutline} size={17} aria-hidden="true" />Your private copy starts disabled. Nothing will run.</p>
         <Show when={error()}><p role="alert">{error()}</p></Show>
         <Show when={busy()}><p role="status">Verifying the package…</p></Show>
         <div class="operator-dropdown-actions"><button type="button" onClick={cancel}>Cancel</button>
-          <button type="submit" class="operator-primary-action" disabled={busy() || !valid()}>Install private copy</button></div>
+          <button type="submit" class="operator-primary-action" aria-describedby={`${id}-install`} disabled={busy() || !valid()}>Install private copy</button></div>
       </form>
     </Show>
   </section>;

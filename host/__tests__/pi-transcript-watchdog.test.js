@@ -65,13 +65,37 @@ test('REQ-MEM-028 AC1: size watchdog accepts an oversized resume, never a child,
   f.emit('session_start'); f.tick();
   delete f.header.parentSession;
   f.emit('session_start'); f.header.id = 'foreign'; f.tick();
-  f.header.id = 'live'; f.emit('session_before_switch'); f.tick();
+  f.header.id = 'live'; f.emit('session_before_switch'); f.emit('session_shutdown'); f.tick();
   assert.equal(f.launches().length, 0);
   f.emit('session_start', { reason: 'resume' }); f.tick();
   assert.equal(f.launches().length, 1);
   f.emit('session_shutdown'); f.tick();
   assert.equal(f.launches().length, 1);
 });
+
+for (const transition of ['switch', 'fork']) {
+  test(`REQ-MEM-028 AC1: cancelled ${transition} keeps the original parent armed without reviving cancelled delivery`, t => {
+    const f = watchdog(t);
+    f.emit('session_start');
+    f.emit(`session_before_${transition}`); // cancelled: no shutdown or replacement
+    f.resize(limit);
+    f.tick(); f.tick();
+    assert.equal(f.launches().length, 1);
+    f.emit(`session_before_${transition}`);
+    f.tick();
+    f.emit('turn_end', { message: { role: 'assistant', stopReason: 'toolUse' } });
+    assert.equal(f.launches().length, 1, 'same crossing must not create another request');
+    fs.truncateSync(f.file, limit - 1);
+    f.tick();
+    fs.appendFileSync(f.file, '\n');
+    f.emit('turn_end', { message: { role: 'assistant', stopReason: 'toolUse' } });
+    f.tick();
+    assert.equal(f.launches().length, 2, 'next crossing remains observable');
+    f.emit('session_start', { reason: 'resume' });
+    f.emit('session_shutdown'); f.tick();
+    assert.equal(f.launches().length, 2);
+  });
+}
 
 test('REQ-MEM-028 AC1: size watchdog delivers during tool use and does not duplicate manual work or undo abort', async t => {
   const f = watchdog(t);

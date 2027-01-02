@@ -1,11 +1,12 @@
-import { For, Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup, onSettled, type Component } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup, onSettled, untrack, type Component } from 'solid-js';
 import { createRequest } from '../hooks/createRequest';
 import OperatorImport from './OperatorImport';
 import OperatorCreate from './OperatorCreate';
 import OperatorActivityResult from './OperatorActivityResult';
 import OperatorSubmission from './OperatorSubmission';
 import OperatorUpdates, { UpdateSummary, type UpdateScope } from './OperatorUpdates';
-import { mdiChevronDown, mdiChevronLeft, mdiCogOutline, mdiMagnify, mdiPlay, mdiPlus, mdiRefresh, mdiSourceBranch, mdiTagOutline } from '@mdi/js';
+import { mdiChevronLeft, mdiCogOutline, mdiDeleteOutline, mdiMagnify, mdiMinusCircleOutline, mdiPlay,
+  mdiPlus, mdiRefresh, mdiSourceBranch, mdiTagOutline, mdiUpload } from '@mdi/js';
 import { formatOperatorTime } from '../lib/operator-time';
 import Icon from './Icon';
 import { formatRunInterval, runSettingsHelp, runSettingsSaved } from './OperatorRunSettings';
@@ -128,8 +129,8 @@ const Scheduling: Component<SettingsProps> = props => {
       <Show when={detailsFailed()}><p role="alert">Run settings unavailable. Refresh before saving.</p></Show>
       <Show when={definition()?.configurationSchema}>{schema => <fieldset disabled={props.blocked || pending() || saveUnconfirmed()}>
         <OperatorApplicationFields schema={schema()} value={configuration()} schedule={definition()?.schedule} onChange={setConfiguration} />
-        <Show when={dirty()}><small>{runSettingsHelp}</small>
-          <button type="submit">Save run settings</button>
+        <Show when={dirty()}><small id={`${configId}-help`}>{runSettingsHelp}</small>
+          <button type="submit" class="operator-primary-action" aria-describedby={`${configId}-help`}>Save run settings</button>
         </Show>
       </fieldset>}</Show>
       <Show when={message()}><p role="status">{message()}</p></Show>
@@ -142,9 +143,9 @@ type SettingsProps = { item: InstalledOperator; blocked: boolean; onPending: (pe
 const PersonalSettings: Component<SettingsProps & { configure?: boolean; error?: string;
   onError: (message: string) => void; renamed: (name: string) => void }> = props => {
   const id = createUniqueId();
-  const [expanded, setExpanded] = createSignal(!!props.configure && !!props.item.application?.configurationSchema);
+  const [expanded, setExpanded] = createSignal(untrack(() => !!props.configure && !!props.item.application?.configurationSchema));
   const [configuration, setConfiguration] = createSignal<Record<string, unknown>>({});
-  const [name, setName] = createSignal(props.item.installationName);
+  const [name, setName] = createSignal(untrack(() => props.item.installationName));
   let writing = false;
   const hasSettings = () => !!props.item.application?.configurationSchema;
   const { data: settings, loading, failed } = createRequest(() => expanded() && hasSettings() ? props.item.id : null, getPersonalSettings,
@@ -205,12 +206,13 @@ const PersonalSettings: Component<SettingsProps & { configure?: boolean; error?:
           onClick={() => { setName(props.item.installationName); setExpanded(value => !value); }}><Icon path={mdiCogOutline} size={16} aria-hidden="true" />Configure</button>
       </Show>
       <button type="button" title={props.item.enabled ? 'Deactivate this copy' : 'Enable manual runs'}
+        aria-describedby={props.item.enabled ? `${id}-disable` : undefined}
         disabled={locked() || !props.item.enabled && (!props.item.approved || !!props.item.restriction
         || !props.item.application || expanded())} onClick={() => void mutate(props.item.enabled ? 'disable' : 'enable')}>
         {props.item.enabled ? 'Disable' : 'Enable'}
       </button>
     </div>
-    <Show when={props.item.enabled}><small>Select Disable to deactivate manual and scheduled runs. Work already started may still finish.</small></Show>
+    <Show when={props.item.enabled}><small id={`${id}-disable`}>Select Disable to deactivate manual and scheduled runs. Work already started may still finish.</small></Show>
     <div id={id} hidden={!expanded()}>
       <Show when={expanded()}>
         <Show when={props.item.origin === 'private'}>
@@ -229,9 +231,10 @@ const PersonalSettings: Component<SettingsProps & { configure?: boolean; error?:
                 <fieldset disabled={locked()}>
                   <OperatorApplicationFields schema={props.item.application!.configurationSchema!} value={configuration()}
                     schedule={props.item.application?.schedule} onChange={setConfiguration} />
-                  <small class="operator-catalog-note">Saving disables this copy. It won’t start a run or schedule.</small>
-                  <Show when={changedName()}><small class="operator-catalog-note" role="status">Save or revert the copy name before saving settings.</small></Show>
-                  <button type="submit" class="operator-primary-action" disabled={changedName()}>Save settings</button>
+                  <small id={`${id}-save`}>Saving disables this copy. It won’t start a run or schedule.</small>
+                  <Show when={changedName()}><small id={`${id}-rename`} role="status">Save or revert the copy name before saving settings.</small></Show>
+                  <button type="submit" class="operator-primary-action" disabled={changedName()}
+                    aria-describedby={changedName() ? `${id}-rename ${id}-save` : `${id}-save`}>Save settings</button>
                 </fieldset>
               </form>
             </Show>
@@ -246,14 +249,15 @@ const PersonalSettings: Component<SettingsProps & { configure?: boolean; error?:
           <div class="operator-dropdown-heading">
             <span>Every {formatRunInterval(seconds())} · {status()}</span>
             <Show when={props.item.canActivateAutomaticRuns && status() !== 'unconfirmed'}>
-              <button type="button" disabled={locked()} onClick={() => void changeSchedule()}>
+              <button type="button" disabled={locked()} aria-describedby={`${id}-schedule${review() ? ` ${id}-delegation` : ''}`}
+                onClick={() => void changeSchedule()}>
                 {status() === 'active' ? 'Stop schedule' : review() ? 'Delegate review and activate'
                   : status() === 'expired' ? 'Reauthorize schedule' : 'Activate schedule'}
               </button>
             </Show>
           </div>
-          <Show when={review()}><small>Delegation lets this Operator approve submitted versions or flag concerns for an administrator. It cannot publish or install. Stop the schedule to revoke review access.</small></Show>
-          <small>{status() === 'unconfirmed' ? 'Refresh installations to check the schedule.'
+          <Show when={review()}><small id={`${id}-delegation`}>Delegation lets this Operator approve submitted versions or flag concerns for an administrator. It cannot publish or install. Stop the schedule to revoke review access.</small></Show>
+          <small id={`${id}-schedule`}>{status() === 'unconfirmed' ? 'Refresh installations to check the schedule.'
             : !props.item.enabled ? 'Enable manual runs before activating this schedule.'
             : !props.item.canActivateAutomaticRuns ? 'Scheduling requires permission and an approved automation policy.'
             : status() === 'expired' ? 'Your previous authorization expired. Reauthorize to resume automatic runs.'
@@ -283,6 +287,8 @@ const ManualRun: Component<Props & { item: InstalledOperator; back: () => void }
   const [message, setMessage] = createSignal('');
   const [preparedId, setPreparedId] = createSignal<string>();
   const [observed, setObserved] = createSignal<string>();
+  const effects = createUniqueId();
+  const schedule = createUniqueId();
   const review = createMemo(() => invocationReview(preview()));
   const valid = () => !!review() && preview()?.revision === props.item.revision;
   const inspect = async () => {
@@ -322,17 +328,20 @@ const ManualRun: Component<Props & { item: InstalledOperator; back: () => void }
     <p>Review one invocation. Automatic scheduling is a separate setting.</p>
     <Show when={!previewLoading()} fallback={<p role="status">Loading invocation…</p>}>
       <Show when={!previewFailed() && valid()} fallback={<p role="alert">Installation changed or invocation unavailable. Return to My Operators and refresh.</p>}>
-        <h4>{preview()?.name}</h4><p>{preview()?.version} · {props.item.installationName}</p>
-        <Show when={props.item.origin}><small>{props.item.origin === 'catalog' ? 'Catalog' : props.item.origin === 'private' ? 'Private' : 'Shared'}</small></Show>
-        <form ref={inputForm} onSubmit={event => { event.preventDefault(); void start(); }}>
+        <div class="operator-manual-target">
+          <h4>{preview()?.name}</h4><p>{preview()?.version} · {props.item.installationName}</p>
+          <Show when={props.item.origin}><small>{props.item.origin === 'catalog' ? 'Catalog' : props.item.origin === 'private' ? 'Private' : 'Shared'}</small></Show>
+        </div>
+        <form ref={inputForm} class="operator-scheduling-fields" onSubmit={event => { event.preventDefault(); void start(); }}>
           <OperatorInvocationFields review={review()!} value={invocation()}
             onChange={setInvocation} disabled={attempted()} />
         </form>
-        <p class="operator-effect-notice">{preview()?.description}</p>
-        <p>Automatic runs: {props.item.automaticRuns === true ? props.item.automaticRunStatus ?? 'unconfirmed' : props.item.automaticRuns === false ? 'off' : 'not configurable'} — unchanged by this run.</p>
-        <p>The current installation permissions and revision are checked again at preparation and start.</p>
+        <p id={effects} class="operator-effect-notice">{preview()?.description}</p>
+        <p id={schedule}>Automatic runs: {props.item.automaticRuns === true ? props.item.automaticRunStatus ?? 'unconfirmed' : props.item.automaticRuns === false ? 'off' : 'not configurable'} — unchanged by this run.</p>
+        <small>The current installation permissions and revision are checked again at preparation and start.</small>
         <div class="operator-dropdown-actions"><button type="button" disabled={pending() || !!preparedId() && !observed()} onClick={props.back}>Cancel</button>
-          <button type="button" class="operator-primary-action" disabled={attempted() || !valid()} onClick={() => void start()}>{pending() ? 'Starting…' : 'Start one run'}</button></div>
+          <button type="button" class="operator-primary-action" aria-describedby={`${effects} ${schedule}`} disabled={attempted() || !valid()}
+            onClick={() => void start()}><Icon path={mdiPlay} size={16} aria-hidden="true" />{pending() ? 'Starting…' : 'Start one run'}</button></div>
       </Show>
     </Show>
     <Show when={message()}><p role="status">{message()}</p></Show>
@@ -371,6 +380,7 @@ const PrivateTest: Component<{ activityId: string; operatorId: string; blocked: 
 const RemoveInstallation: Component<{ item: InstalledOperator; blocked: boolean; onPending: (value: boolean) => void;
   onConfirming: (value: boolean) => void; onError: (message: string) => void; removed: (message: string) => void }> = props => {
   const [target, setTarget] = createSignal<InstalledOperator>();
+  const id = createUniqueId();
   const shared = () => props.item.origin !== 'private' && props.item.origin !== 'catalog';
   let trigger: HTMLButtonElement | undefined;
   let writing = false;
@@ -397,17 +407,20 @@ const RemoveInstallation: Component<{ item: InstalledOperator; blocked: boolean;
   };
   return <>
     <button type="button" class="operator-remove" ref={trigger} disabled={props.blocked || !!target()}
-      aria-label={shared() ? 'Remove from My Operators' : undefined} aria-expanded={!!target()}
-      onClick={() => { setTarget(props.item); props.onConfirming(true); }}>{shared() ? 'Remove' : 'Remove copy'}</button>
-    <Show when={target()}>{item => <fieldset class="operator-scheduling-fields operator-remove-confirm" disabled={props.blocked}>
+      aria-label={shared() ? 'Remove from My Operators' : undefined} aria-expanded={target() ? 'true' : 'false'} aria-controls={target() ? id : undefined}
+      onClick={() => { setTarget(props.item); props.onConfirming(true); }}>
+      <Icon path={shared() ? mdiMinusCircleOutline : mdiDeleteOutline} size={16} aria-hidden="true" />{shared() ? 'Remove' : 'Remove copy'}
+    </button>
+    <Show when={target()}>{item => <fieldset id={id} class="operator-scheduling-fields operator-remove-confirm" disabled={props.blocked}>
       <legend>Remove {item().installationName}?</legend>
-      <p>{shared() ? 'Shared' : item().origin === 'catalog' ? 'Catalog' : 'Private'} · {item().name} · {item().version ?? 'Version unavailable'}
+      <p id={`${id}-source`}>{shared() ? 'Shared' : item().origin === 'catalog' ? 'Catalog' : 'Private'} · {item().name} · {item().version ?? 'Version unavailable'}
         {item().trust === 'local-build' ? ' · Local build' : item().repositoryUrl ? ` · ${item().repositoryUrl}` : ''}</p>
-      <p>{shared() ? 'This changes only your list. Shared schedules, access for others and run history stay unchanged.'
+      <p id={`${id}-effects`}>{shared() ? 'This changes only your list. Shared schedules, access for others and run history stay unchanged.'
         : 'This stops the schedule and removes this copy and its settings. Run history, other copies and Catalog releases stay intact.'}</p>
       <div class="operator-dropdown-actions">
         <button type="button" ref={el => queueMicrotask(() => el.focus())} onClick={close}>Cancel</button>
-        <button type="button" onClick={() => void confirm()}>Confirm removal</button>
+        <button type="button" class="operator-confirm-removal" aria-describedby={`${id}-source ${id}-effects`}
+          onClick={() => void confirm()}>Confirm removal</button>
       </div>
     </fieldset>}</Show>
   </>;
@@ -418,6 +431,7 @@ const OperatorInstalled: Component<Props> = props => {
   const [previous, setPrevious] = createSignal<Array<string | null>>([]);
   const [search, setSearch] = createSignal('');
   const [loadedAt, setLoadedAt] = createSignal<number>();
+  const searchHint = createUniqueId();
   const drafts = new Set<string>();
   const dirty = (id: string, value: boolean) => {
     if (value) drafts.add(id); else drafts.delete(id);
@@ -439,6 +453,7 @@ const OperatorInstalled: Component<Props> = props => {
     return [item.name, name, item.repository].some(value => value?.toLowerCase().includes(query));
   };
   const visible = () => (current()?.items ?? []).filter(item => matchesSearch(item, label(item)));
+  const searchDescription = () => search() || cursor() || current()?.cursor ? searchHint : undefined;
   const [pending, setPending] = createSignal(false);
   const changePending = (value: boolean) => { setPending(value); props.locked(value); };
   const refresh = () => { if (!pending()) void refetch(); };
@@ -486,15 +501,16 @@ const OperatorInstalled: Component<Props> = props => {
     </Show>}><>
     <Show when={!props.focusId} fallback={<button type="button" class="operator-back-action" disabled={pending()} onClick={props.back}>
       <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />My Operators</button>}>
-    <label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" /><input type="search" disabled={pending()} aria-label="Find an installed operator" placeholder="Find an installed operator…" value={search()}
-      onInput={event => setSearch(event.currentTarget.value)} /></label>
-    <Show when={search() || cursor() || current()?.cursor}><small class="operator-dropdown-muted">Search applies to the current page.</small></Show>
+    <label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" />
+      <input type="search" disabled={pending()} aria-label="Find an installed operator" aria-describedby={searchDescription()}
+        placeholder="Find an installed operator…" value={search()} onInput={event => setSearch(event.currentTarget.value)} /></label>
+    <Show when={searchDescription()}><small id={searchHint} class="operator-dropdown-muted">Search applies to the current page.</small></Show>
     <Show when={(current()?.canImportGithub || current()?.canImportLocal) && !error()}>
       <div class="operator-import-actions">
-        <button type="button" class="operator-primary-action" ref={createTrigger} disabled={pending() || loading()}
+        <button type="button" ref={createTrigger} disabled={pending() || loading()}
           onClick={() => { setNotice(''); setImporting('create'); }}><Icon path={mdiPlus} size={16} aria-hidden="true" />Create with Codeflare</button>
         <button type="button" ref={importTrigger} disabled={pending() || loading()}
-          onClick={() => { setNotice(''); setImporting('import'); }}><Icon path={mdiChevronDown} size={16} aria-hidden="true" />Import</button></div>
+          onClick={() => { setNotice(''); setImporting('import'); }}><Icon path={mdiUpload} size={16} aria-hidden="true" />Import</button></div>
     </Show>
     <div class="operator-dropdown-heading"><h3 aria-label="My Operators">Installed</h3>
       <Show when={!loading() && !error()}><small>{visible().length} {visible().length === 1 ? 'operator' : 'operators'} on this page</small></Show>
@@ -508,27 +524,33 @@ const OperatorInstalled: Component<Props> = props => {
           disabled={pending() || !!errors().size} review={() => reviewUpdate({ count: count() })} />}</Show>
         <Show when={visible().length} fallback={<p class="operator-activity-state" role="status">{current()?.items.length ? 'No matching installed operators on this page.' : 'No installed operators on this page.'}</p>}>
           <For each={visible()}>{item => {
+            const id = createUniqueId();
+            const runDescription = [`${id}-title`, `${id}-copy`, `${id}-status`,
+              item.restriction && `${id}-restriction`, !item.canInvoke && `${id}-permission`].filter(Boolean).join(' ');
             const [confirming, setConfirming] = createSignal(false);
             const blocked = () => pending() || confirming() || errors().has(item.id);
             const onError = (message: string) => setErrors(previous => new Map(previous).set(item.id, message));
             return <article class="operator-installed-item" aria-label={label(item)}>
             <header class="operator-installed-header">
               <Icon path={item.trust === 'github-release' ? mdiSourceBranch : mdiTagOutline} class="operator-catalog-mark" size={17} aria-hidden="true" />
-              <div class="operator-installed-identity"><div class="operator-dropdown-heading"><h4>{item.name}</h4><span>{item.version ?? 'Version unavailable'}</span></div>
-                <div class="operator-copy-context"><Show when={item.origin}><span>{item.origin === 'catalog' ? 'Catalog' : item.origin === 'private' ? 'Private' : 'Shared'}</span></Show>
-                  <Show when={label(item) !== item.name}><span>{label(item)}</span></Show><Show when={item.repository}><span>{item.repository}</span></Show></div>
-                <p class="operator-copy-status" data-enabled={!!(item.approved && item.enabled && !item.restriction)}>{!item.approved ? 'Approval required' : !item.enabled ? 'Disabled' : 'Enabled'}</p>
+              <div class="operator-installed-identity"><div id={`${id}-title`} class="operator-dropdown-heading"><h4>{item.name}</h4><span>{item.version ?? 'Version unavailable'}</span></div>
+                <div id={`${id}-copy`} class="operator-copy-context">
+                  <Show when={item.origin}><span>{item.origin === 'catalog' ? 'Catalog' : item.origin === 'private' ? 'Private' : 'Shared'}</span></Show>
+                  <Show when={label(item) !== item.name}><span class="operator-copy-name">{label(item)}</span></Show>
+                  <Show when={item.repository}><span>{item.repository}</span></Show>
+                </div>
+                <p id={`${id}-status`} class="operator-copy-status" data-enabled={!!(item.approved && item.enabled && !item.restriction)}>{!item.approved ? 'Approval required' : !item.enabled ? 'Disabled' : 'Enabled'}</p>
                 <Show when={item.trust === 'local-build'}><small>Local build · Publisher not verified</small></Show>
                 <Show when={item.trust === 'github-release'}><small>Verified GitHub release · {item.repositoryUrl}</small></Show>
                 <Show when={item.requestedCapabilities?.length}><small>Requests: {item.requestedCapabilities!.map(name => capabilityTitle[name] ?? name).join(', ')}</small></Show>
-                <Show when={item.restriction}><small>Blocked by Capability Limits: {item.restriction}</small></Show>
+                <Show when={item.restriction}><small id={`${id}-restriction`} class="operator-copy-restriction">Blocked by Capability Limits: {item.restriction}</small></Show>
               </div>
               <RoleHelp profile={item.profile} />
             </header>
             <Show when={item.origin === 'catalog' && item.approved && item.canInvoke && !item.restriction && item.update}>{update =>
               <div class="operator-update-summary">
-                <span><strong class="operator-update-badge">Update Available</strong> {update().version}</span>
-                <button type="button" data-update={item.id} disabled={blocked()} aria-label={`Review update for ${label(item)}`}
+                <span id={`${id}-update`}><strong class="operator-update-badge">Update Available</strong> {update().version}</span>
+                <button type="button" data-update={item.id} disabled={blocked()} aria-label={`Review update for ${label(item)}`} aria-describedby={`${id}-update`}
                   onClick={() => { if (!blocked()) reviewUpdate({ item }); }}>Review update</button>
               </div>}
             </Show>
@@ -563,13 +585,14 @@ const OperatorInstalled: Component<Props> = props => {
                 installationId={item.id} revision={item.revision} recovery={item.application!.recovery!}
                 blocked={blocked()} onPending={changePending} /></Show>
               <Show when={item.application?.controlVersion === 1}>
-                <button type="button" data-run-once={item.id} class="operator-primary-action" disabled={blocked() || !item.canInvoke || !item.enabled || !item.approved || !!item.restriction}
+                <button type="button" data-run-once={item.id} class="operator-primary-action" aria-describedby={runDescription}
+                  disabled={blocked() || !item.canInvoke || !item.enabled || !item.approved || !!item.restriction}
                   onClick={() => { if (!blocked() && item.canInvoke && item.enabled && item.approved && !item.restriction && item.application?.controlVersion === 1) setSelected(named(item)); }}><Icon path={mdiPlay} size={16} aria-hidden="true" />Run once</button>
               </Show>
               </div>
             </footer>
             <Show when={errors().get(item.id)}>{message => <p role="alert">{message()}</p>}</Show>
-            <Show when={!item.canInvoke}><small>Invocation permission required. Management access does not grant invocation.</small></Show>
+            <Show when={!item.canInvoke}><small id={`${id}-permission`}>Invocation permission required. Management access does not grant invocation.</small></Show>
             <Show when={item.origin !== 'private' && item.origin !== 'catalog' && !item.canManage && item.automaticRuns === null}><small>Management permission required to configure installations.</small></Show>
           </article>;
           }}</For>

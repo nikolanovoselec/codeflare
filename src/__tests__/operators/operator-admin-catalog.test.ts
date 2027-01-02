@@ -79,10 +79,17 @@ async function withCatalog(test: (request: RequestApi, registry: OperatorRegistr
       OPERATOR_ACTIVITY: {}, OPERATOR_REGISTRY: { getByName: (): OperatorRegistry => registry } } as unknown as Env;
     let registry = new OperatorRegistry(ctx, bindings);
     kv._set(`user:${admin}`, { subscriptionTier: 'standard', role: 'admin', onboardingComplete: true });
-    const token = onboarding && await signSessionJWT({ email: admin, sub: '123', ghLogin: 'admin', aud: SESSION_JWT_AUD }, bindings.OAUTH_JWT_SECRET!);
+    const sessions = new Map<string, string>();
+    if (onboarding) {
+      kv._set(`user:${manager}`, { subscriptionTier: 'standard', role: 'user', onboardingComplete: true });
+      for (const [email, sub, ghLogin] of [[admin, '123', 'admin'], [manager, '456', 'manager']] as const) {
+        sessions.set(email, await signSessionJWT({ email, sub, ghLogin, aud: SESSION_JWT_AUD }, bindings.OAUTH_JWT_SECRET!));
+      }
+    }
     const request: RequestApi = (path, body, csrf = true) => worker.fetch(new Request(`https://enterprise.example.test${path}`, {
       method: body === undefined ? 'GET' : 'POST', body: JSON.stringify(body), headers: {
-        'content-type': 'application/json', ...(token ? { cookie: `codeflare_session=${token}` } : { 'cf-access-authenticated-user-email': actor.email }),
+        'content-type': 'application/json', ...(onboarding ? { cookie: `codeflare_session=${sessions.get(actor.email) ?? ''}` }
+          : { 'cf-access-authenticated-user-email': actor.email }),
         ...(csrf && { 'x-requested-with': 'XMLHttpRequest' }),
       },
     }), bindings, { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext);

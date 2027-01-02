@@ -12,3 +12,16 @@
   padding-top: var(--space-2);
   border-top: 1px solid var(--color-border-subtle);
 }
+.operator-dropdown .operator-recovery-panel { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.operator-dropdown .operator-recovery-panel ul { display: grid; gap: var(--space-1); padding-inline-start: var(--space-4); }
+.operator-dropdown .operator-recovery-panel ul:empty { display: none; }
+.operator-dropdown .operator-recovery-panel .operator-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin: 0;
+}
+.operator-dropdown .operator-recovery-panel .admin-primary-button {
+  color: var(--color-warning); border-color: var(--color-warning); background: transparent;
+}
+.operator-dropdown .operator-recovery-panel .admin-primary-button:hover:not(:disabled) { background: var(--color-warning-muted); }
+.operator-dropdown .operator-recovery-trigger[aria-expanded="true"] {
+  background: var(--color-accent-muted); border-color: var(--color-accent); color: var(--operator-accent-ink);
+}

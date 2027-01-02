@@ -185,6 +185,23 @@ describe('REQ-OPERATOR-045/049/068/224: identity selection and permission switch
     expect(writes[0]).toHaveProperty('permissions.use.groups.length', 2);
   });
 
+  it('REQ-OPERATOR-224 AC3: describes the current selection count on each permission search as grants change', async () => {
+    serve = () => json(accessPolicy);
+    render(() => <ManagementAccessPanel />);
+    const use = within(await screen.findByRole('group', { name: 'Use operators' }));
+    const managers = within(screen.getByRole('group', { name: 'Manage shared operators' }));
+    fireEvent.change(use.getByRole('combobox', { name: 'Use operators' }), { target: { value: 'selected' } });
+    const search = use.getByRole('combobox', { name: /search users/i });
+    expect(search).toHaveAccessibleDescription(/0 selected/);
+    search.focus();
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(search).toHaveAccessibleDescription(/1 selected/);
+    tap(use.getByRole('button', { name: 'Remove manager@example.test' }));
+    expect(search).toHaveAccessibleDescription(/0 selected/);
+    expect(managers.getByRole('combobox', { name: /search users/i })).toHaveAccessibleDescription(/1 selected/);
+  });
+
   it('keeps onboarding user-only and saves the selected manager without creating a group or free-text grant', async () => {
     let saved: unknown;
     vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
@@ -348,6 +365,64 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
     await fireEvent.click(published.getByRole('button', { name: 'Choose audience' }));
     expect(published.getByRole('button', { name: 'Publish to Catalog' })).toBeDisabled();
     expect(pending.queryByRole('button', { name: 'Publish to Catalog' })).toBeNull();
+  });
+
+  it('REQ-OPERATOR-237 AC1/2/3: announces the pending decision and uncertain result on just the reviewed version', async () => {
+    const item = { operatorId: 'catalog-1', operatorRevision: 1, revision: 1, controlsRevision: 7,
+      name: 'CI watch', source: 'local-build', repositoryUrl: null, bundleDigest: release.bundleDigest,
+      manifestDigest: release.manifestDigest, valid: true, permissions: [], capabilities: [], description: 'Check CI.',
+      destinations: [], setup: [], changes: [], publication: null, status: 'pending' };
+    const items = [{ ...item, id: 'release-2', version: 'v2' }, { ...item, id: 'release-1', version: 'v1' }];
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    const writes: string[] = [];
+    serve = (url, init) => {
+      if (init?.method === 'POST') { writes.push(url.pathname); return pending; }
+      return json({ items, cursor: null });
+    };
+    window.history.replaceState({}, '', '/operators?view=submissions');
+    render(() => <OperatorManagement isAdmin />);
+    const target = within(await screen.findByRole('article', { name: 'Review CI watch v1' }));
+    const other = within(screen.getByRole('article', { name: 'Review CI watch v2' }));
+    fireEvent.input(target.getByRole('textbox', { name: 'Feedback for changes' }), { target: { value: 'Explain the change.' } });
+    fireEvent.click(target.getByRole('button', { name: 'Request changes' }));
+    expect(target.getByRole('status')).toHaveTextContent(/saving|sending/i);
+    expect(other.queryByRole('status')).toBeNull();
+    expect(other.getByRole('button', { name: 'Approve v2' })).toBeDisabled();
+    finish(json({ code: 'CONFLICT' }, 409));
+    expect(await target.findByRole('alert')).toHaveTextContent(/not confirmed.*refresh/i);
+    expect(other.queryByRole('alert')).toBeNull();
+    expect(target.getByRole('textbox')).toHaveValue('Explain the change.');
+    expect(target.getByRole('button', { name: 'Request changes' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh submissions' }));
+    expect(await screen.findByRole('button', { name: 'Approve v1' })).toBeEnabled();
+    expect(writes).toEqual(['/api/operator-management/submissions/release-1']);
+  });
+
+  it('REQ-OPERATOR-237 AC2: explains unavailable audience choices and recovers without repeating review', async () => {
+    const item = { id: 'release-1', operatorId: 'catalog-1', operatorRevision: 1, revision: 1, controlsRevision: 7,
+      name: 'CI watch', version: 'v1', source: 'local-build', repositoryUrl: null, bundleDigest: release.bundleDigest,
+      manifestDigest: release.manifestDigest, valid: true, permissions: [], capabilities: [], description: 'Check CI.',
+      destinations: [], setup: [], changes: [], publication: null, status: 'approved' };
+    let available = false;
+    const writes: string[] = [];
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const path = new URL(input, location.origin).pathname;
+      if (init?.method === 'POST') writes.push(path);
+      if (path.endsWith('/options')) return available ? json(choices) : json({}, 503);
+      return json({ items: [item], cursor: null });
+    });
+    window.history.replaceState({}, '', '/operators?view=submissions');
+    render(() => <OperatorManagement isAdmin />);
+    const card = within(await screen.findByRole('article', { name: 'Review CI watch v1' }));
+    const choose = card.getByRole('button', { name: 'Choose audience' });
+    expect(choose).toBeDisabled();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/choices.*unavailable/i);
+    available = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry choices' }));
+    await waitFor(() => expect(choose).toBeEnabled());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(writes).toEqual([]);
   });
 
   it('REQ-OPERATOR-045/046: reviews submissions separately from audience publication', async () => {
@@ -813,6 +888,20 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     await waitFor(() => expect(saved).toEqual({ ...controls, allowLocalBuilds: true, capabilityLimits: { private: { ...limits, githubRead: false },
       curated: controls.capabilityLimits.curated } }));
   });
+  it('REQ-OPERATOR-049 AC7: announces the pending access save beside the locked form before confirming success', async () => {
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    serve = (_url, init) => init?.method === 'POST' ? pending : json(accessPolicy);
+    render(() => <ManagementAccessPanel />);
+    const save = await screen.findByRole('button', { name: 'Save management access' });
+    fireEvent.click(save);
+    expect(save).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent(/saving management access/i);
+    finish(json({ ...accessPolicy, revision: 4 }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/management access saved/i));
+    expect(save).toBeEnabled();
+  });
+
   it('REQ-OPERATOR-049: administrators edit four independent audiences in Operators; managers cannot see the editor', async () => {
     const controls = { revision: 3, managers: grant, permissions, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] } };
     let saved: unknown;

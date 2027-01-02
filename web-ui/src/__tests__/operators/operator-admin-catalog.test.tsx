@@ -59,6 +59,31 @@ const checkButton = () => screen.findByRole('button', { name: 'Check for updates
 const approveUpdate = () => screen.findByRole('button', { name: 'Approve v0.3.2' });
 
 describe('REQ-OPERATOR-242: Catalog update inspection', () => {
+  it('REQ-OPERATOR-242 AC6: announces an in-progress safety review without enabling approval', async () => {
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    const commands: string[] = [];
+    serve = (url, init) => {
+      if (init.method === 'POST') {
+        const { action } = JSON.parse(String(init.body));
+        commands.push(action);
+        return action === 'check' ? json({ candidate }) : pending;
+      }
+      return url.pathname === base ? json({ items: [githubRow], cursor: null }) : json(githubDetail);
+    };
+    render(() => <OperatorManagement isAdmin />);
+    fireEvent.click(await inspect());
+    fireEvent.click(await checkButton());
+    fireEvent.click(await screen.findByRole('button', { name: 'Review safety with Codeflare' }));
+    const updates = within(screen.getByRole('region', { name: 'GitHub updates' }));
+    expect(updates.getAllByRole('status').some(status => /reviewing safety/i.test(status.textContent ?? ''))).toBe(true);
+    expect(await approveUpdate()).toBeDisabled();
+    finish(json({}, 503));
+    expect(await updates.findByRole('alert')).toHaveTextContent(/check for updates again/i);
+    expect(await approveUpdate()).toBeDisabled();
+    expect(commands).toEqual(['check', 'assess']);
+  });
+
   it('reviews the exact update without approval and refuses mismatched evidence', async () => {
     const actions: unknown[] = [];
     const report = { fingerprint: candidate.fingerprint, bundleDigest: candidate.bundleDigest, sourceCommit: candidate.sourceCommit,
@@ -272,6 +297,40 @@ describe('REQ-OPERATOR-242: administrator Catalog', () => {
     fireEvent.click(screen.getByRole('button', { name: /back to catalog/i }));
     expect(await inspect()).toBeVisible();
     expect(screen.getByRole('searchbox', { name: 'Search operators' })).toHaveValue('tagged');
+  });
+
+  it('REQ-OPERATOR-067 AC5: focuses the saved audience and returns to the editor trigger on cancel without publishing', async () => {
+    const writes: string[] = [];
+    serve = (url, init) => {
+      if (init.method === 'POST') writes.push(url.pathname);
+      return url.pathname === base ? json({ items: [githubRow], cursor: null }) : json(githubDetail);
+    };
+    render(() => <OperatorManagement isAdmin />);
+    fireEvent.click(await inspect());
+    const edit = await screen.findByRole('button', { name: 'Edit audience' });
+    edit.focus();
+    fireEvent.click(edit);
+    const saved = availability().getByRole('radio', { name: 'Selected users or groups' });
+    await waitFor(() => expect(saved).toHaveFocus());
+    expect(saved).toBeChecked();
+    fireEvent.click(availability().getByRole('radio', { name: 'Everyone with Operator access' }));
+    fireEvent.click(availability().getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(availability().getByRole('button', { name: 'Edit audience' })).toHaveFocus());
+    expect(availability().getByText(/user@example.test/)).toBeVisible();
+    expect(writes).toEqual([]);
+  });
+
+  it('REQ-OPERATOR-242 AC3: Back to catalog restores focus to the inspected row with the search intact', async () => {
+    window.history.replaceState({}, '', '/operators?query=brief');
+    serve = url => url.pathname === base ? json({ items: [central, submitted], cursor: null }) : json(submittedDetail);
+    render(() => <OperatorManagement isAdmin />);
+    const row = await inspect();
+    row.focus();
+    fireEvent.click(row);
+    await screen.findByRole('region', { name: 'Catalog availability' });
+    fireEvent.click(screen.getByRole('button', { name: 'Back to catalog' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /inspect.*release brief/i })).toHaveFocus());
+    expect(screen.getByRole('searchbox')).toHaveValue('brief');
   });
 
   it('keeps approval and audience separate through publication and withdrawal without an enabled installation', async () => {

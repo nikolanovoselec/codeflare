@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onSettled, type Component } from 'solid-js';
+import { For, Show, createMemo, createSignal, createUniqueId, onSettled, type Component } from 'solid-js';
 import { createRequest } from '../hooks/createRequest';
 import { Portal } from '@solidjs/web';
 import { mdiDeveloperBoard, mdiClose, mdiMagnify, mdiChevronLeft, mdiChevronRight, mdiRefresh, mdiTagOutline } from '@mdi/js';
@@ -46,6 +46,7 @@ const OperatorActivityButton: Component<Props> = props => {
   const [previous, setPrevious] = createSignal<Array<string | null>>([]);
   const [search, setSearch] = createSignal('');
   const [operator, setOperator] = createSignal('');
+  const filterHint = createUniqueId();
   const [detailAt, setDetailAt] = createSignal<number>();
   const { data: activities, loading: activitiesLoading, failed: loadError, refetch, invalidate: clearRuns } = createRequest(
     () => props.enabled ? { after: cursor() } : null,
@@ -102,6 +103,7 @@ const OperatorActivityButton: Component<Props> = props => {
     && [item.operatorName, item.operatorId, item.context, item.activityId].some(value => value?.toLowerCase().includes(search().trim().toLowerCase())))
     .sort((a, b) => Number(needsReview(b)) - Number(needsReview(a))));
   const operators = createMemo(() => [...new Map((activities()?.items ?? []).map(item => [item.operatorId, item.operatorName || item.operatorId])).entries()]);
+  const filterDescription = () => search() || operator() || cursor() || activities()?.nextCursor ? filterHint : undefined;
   const working = createMemo(() => activities()?.workingCount ?? 0);
   const unread = createMemo(() => activities()?.unreadCount ?? 0);
   let trigger: HTMLButtonElement | undefined;
@@ -242,27 +244,57 @@ const OperatorActivityButton: Component<Props> = props => {
           </div>
           <div id="operator-runs-panel" role="tabpanel" aria-labelledby="operator-runs-tab" hidden={segment() !== 'Runs'} class="operator-dropdown-view">
             <Show when={selected() || directDiagnostics()} fallback={<>
-              <div class="operator-run-filters"><label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" /><input type="search" aria-label="Find a run" placeholder="Find a run…" value={search()} onInput={event => setSearch(event.currentTarget.value)} /></label>
-                <div class="operator-dropdown-heading"><h3>Recent runs</h3><select aria-label="Filter runs by operator" value={operator()} onChange={event => setOperator(event.currentTarget.value)}><option value="">ALL OPERATORS</option><For each={operators()}>{entry => <option value={entry[0]}>{entry[1].toUpperCase()}</option>}</For></select></div>
-                <Show when={search() || operator() || cursor() || activities()?.nextCursor}><small class="operator-dropdown-muted">Search and filter apply to the current page.</small></Show></div>
+              <div class="operator-run-filters">
+                <label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" />
+                  <input type="search" aria-label="Find a run" aria-describedby={filterDescription()} placeholder="Find a run…"
+                    value={search()} onInput={event => setSearch(event.currentTarget.value)} /></label>
+                <div class="operator-dropdown-heading"><h3>Recent runs</h3>
+                  <select aria-label="Filter runs by operator" aria-describedby={filterDescription()} value={operator()} onChange={event => setOperator(event.currentTarget.value)}>
+                    <option value="">ALL OPERATORS</option><For each={operators()}>{entry => <option value={entry[0]}>{entry[1].toUpperCase()}</option>}</For>
+                  </select>
+                </div>
+                <Show when={filterDescription()}><small id={filterHint} class="operator-dropdown-muted">Search and filter apply to the current page.</small></Show>
+              </div>
               <Show when={!activitiesLoading() || !!activities()} fallback={<div class="operator-activity-state" role="status">Loading activity…</div>}>
                 <Show when={!loadError() || !!activities()} fallback={<div class="operator-activity-state" role="alert"><strong>Activity unavailable</strong><span>Last known state cannot be treated as current.</span><button type="button" onClick={() => void refetch()}>Retry</button><Show when={cursor()}><button type="button" onClick={() => { setPrevious([]); setCursor(null); }}>Return to newest</button></Show></div>}>
                   <div class="operator-activity-list"><Show when={visible().length} fallback={<p class="operator-activity-state" role="status">{activities()?.items.length ? 'No matching runs' : 'No activity'}</p>}>
-                    <For each={visible()}>{item => <article class="operator-activity-item">
-                      <div><strong>{item.operatorName || item.operatorId}</strong><span class="operator-run-status" data-status={runOutcome(item)}>{runOutcome(item)}</span></div>
-                      <Show when={item.resultSummary} fallback={<Show when={item.executionStatus === 'completed'}><small>Outcome details unavailable</small></Show>}>
-                        <OperatorImpact counts={item.resultSummary} />
-                      </Show>
-                      <Show when={item.authFailure}>{failure => <p>{piAuthFailureTitle(failure())}</p>}</Show>
-                      <div class="operator-run-context"><Show when={item.context || item.source}><span>{item.context || item.source}</span></Show><Show when={item.version}><span>{item.version}</span></Show>
-                        <time datetime={updatedDate(item.updatedAt).toJSON() ?? undefined}>Updated {formatOperatorTimestamp(updatedDate(item.updatedAt))}</time></div>
-                      <Show when={stale(item.updatedAt) && workingStates.has(item.executionStatus)}><small>Last observation may be stale</small></Show>
-                      <Show when={item.progress}><p>{item.progress}</p></Show><Show when={item.attention && !item.authFailure}><span class="operator-activity-attention">Needs attention</span></Show>
-                      <nav><button type="button" data-view={item.activityId} aria-label={`View ${item.activityId}`} onClick={() => select(item.activityId)}>View details<Icon path={mdiChevronRight} size={16} aria-hidden="true" /></button>
-                        <button type="button" data-diagnosis={item.activityId} aria-label={`Diagnostics for ${item.activityId}`} onClick={() => select(item.activityId, true)}>Diagnostics</button><Show when={item.sessionId}>{id => <a href={`/app?session=${encodeURIComponent(id())}`}>Open session</a>}</Show>
-                        <Show when={workingStates.has(item.executionStatus) && item.executionStatus !== 'unknown'
-                          && !(item.executionStatus === 'cancel-requested' && ['stopped', 'released'].includes(item.cleanupStatus))}><button type="button" disabled={loadError() || activitiesLoading() || cancelling() === item.activityId} aria-label={`Cancel ${item.activityId}`} onClick={() => void cancel(item.activityId)}>Cancel</button></Show></nav>
-                    </article>}</For>
+                    <For each={visible()}>{item => {
+                      const id = createUniqueId();
+                      const description = `${id}-name ${id}-status ${id}-context`;
+                      const label = `${id}-name ${id}-context`;
+                      return <article class="operator-activity-item" aria-labelledby={label}>
+                        <div>
+                          <h4 id={`${id}-name`}>{item.operatorName || item.operatorId}</h4>
+                          <span id={`${id}-status`} class="operator-run-status" data-status={runOutcome(item)}>{runOutcome(item)}</span>
+                        </div>
+                        <Show when={item.resultSummary} fallback={<Show when={item.executionStatus === 'completed'}><small>Outcome details unavailable</small></Show>}>
+                          <OperatorImpact counts={item.resultSummary} />
+                        </Show>
+                        <Show when={item.authFailure}>{failure => <p>{piAuthFailureTitle(failure())}</p>}</Show>
+                        <div id={`${id}-context`} class="operator-run-context">
+                          <Show when={item.context || item.source}><span>{item.context || item.source}</span></Show>
+                          <Show when={item.version}><span>{item.version}</span></Show>
+                          <time datetime={updatedDate(item.updatedAt).toJSON() ?? undefined}>Updated {formatOperatorTimestamp(updatedDate(item.updatedAt))}</time>
+                        </div>
+                        <Show when={stale(item.updatedAt) && workingStates.has(item.executionStatus)}><small>Last observation may be stale</small></Show>
+                        <Show when={item.progress}><p>{item.progress}</p></Show>
+                        <Show when={item.attention && !item.authFailure}><span class="operator-activity-attention">Needs attention</span></Show>
+                        <nav aria-labelledby={label}>
+                          <button type="button" data-view={item.activityId} aria-label={`View ${item.activityId}`} aria-describedby={description}
+                            onClick={() => select(item.activityId)}>View details<Icon path={mdiChevronRight} size={16} aria-hidden="true" /></button>
+                          <button type="button" data-diagnosis={item.activityId} aria-label={`Diagnostics for ${item.activityId}`} aria-describedby={description}
+                            onClick={() => select(item.activityId, true)}>Diagnostics</button>
+                          <Show when={item.sessionId}>{sessionId =>
+                            <a href={`/app?session=${encodeURIComponent(sessionId())}`} aria-describedby={description}>Open session</a>}
+                          </Show>
+                          <Show when={workingStates.has(item.executionStatus) && item.executionStatus !== 'unknown'
+                            && !(item.executionStatus === 'cancel-requested' && ['stopped', 'released'].includes(item.cleanupStatus))}>
+                            <button type="button" class="operator-cancel-run" disabled={loadError() || activitiesLoading() || cancelling() === item.activityId}
+                              aria-label={`Cancel ${item.activityId}`} aria-describedby={description} onClick={() => void cancel(item.activityId)}>Cancel</button>
+                          </Show>
+                        </nav>
+                      </article>;
+                    }}</For>
                   </Show></div>
                   <OperatorActivityPages label="Run pages" hasNewer={previous().length > 0} hasNext={!!activities()?.nextCursor}
                     onNewer={newerPage} onNext={nextPage} />

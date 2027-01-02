@@ -178,6 +178,8 @@ The compiler emits `operator-manifest.json`, `operator-bundle.json` and `operato
 <a id="historical-gate-1-distribution-and-installed-release-management"></a>
 ## Registry management and admission
 
+In **Administration → Operators**, use Left, Right, Home or End to focus another section without leaving your current work. Press Enter to open it. Escape closes Catalog search and returns focus to Search. When you return from a Catalog detail, focus goes back to the inspected row if it’s still available.
+
 ### What is shared and what stays private
 
 A definition describes the trusted source, policy and audience. An approved release identifies a specific version, manifest, bundle and provenance. Sharing that release never shares an installation. In particular, approval does not grant access to the publisher’s GitHub or inference connections.
@@ -197,11 +199,13 @@ In **My Operators**, check the [copy name](../../sdd/spec/operators.md#req-opera
 **Run once** reviews the [current saved work repository](../../sdd/spec/operators.md#req-operator-244-saved-repository-review) when the package declares a single target. You do not need to enter that optional repository again. To change it, save the new settings and enable the copy before reviewing another run. Required one-run fields remain separate. Opening the review starts nothing. If the installation changes, refresh and review it again before starting.
 
 - **Stop schedule** keeps manual runs available. **Disable** stops future manual and scheduled runs while keeping your saved settings. Neither undoes work already started. Inspect **Runs** for the outcome. **Enable** restores only manual use; activate the schedule separately.
-- **Remove copy** shows the name, source, version and effects. **Cancel** changes nothing. **Confirm removal** retires only this copy, its settings and its schedule. This works for personal Catalog, GitHub and local installs, including copies added through Codeflare.
-- On a **Shared** entry, **Remove** takes it out of your My Operators list across devices. The shared configuration, its schedules, run history and everyone else’s access stay intact. Disabled and incompatible entries can be removed too.
-- **Required by administrator** replaces Remove for an active, persistent shared assignment. In **Administration → Operators → Catalog → Manage**, assign runner users or groups under Permissions. In **Installed version**, select the configuration and turn **Persistent** on (default off). While active it appears for eligible runners even if they removed it earlier. Turning Persistent off honors previous removals. The switch does not activate the configuration, schedule runs, publish it, or affect personal copies.
-- For outstanding work or an unknown outcome, check **Runs** and refresh **My Operators**. Never retry an uncertain removal without checking first.
-- Removal does not delete run history, audit records, review decisions, published releases, other installations or outstanding claims. Reinstalling creates a new disabled copy with empty settings and no schedule.
+- **Remove copy** works for personal Catalog, GitHub and local installs, including copies added through Codeflare. Check the name, source, version and effects. **Confirm removal** retires only that copy, its settings and schedule. **Cancel** changes nothing.
+- On a **Shared** entry, select **Remove**, then **Confirm removal**. This hides it only from your list across devices. Shared settings, schedules, access and history stay intact. You can also remove disabled or incompatible entries.
+- **Required by administrator** replaces **Remove** for eligible runners while a persistent shared configuration is active. Management access alone doesn’t prevent removal.
+- Outstanding work can block removal. If work is unresolved or removal is unconfirmed, check **Runs** and refresh **My Operators**. Never repeat an uncertain removal.
+- Removal preserves run history, audit records, review decisions, published releases, other installations and outstanding claims. Reinstalling creates a new disabled copy with empty settings and no schedule.
+
+**Administrators:** Open **Administration → Operators → Catalog → Manage**. Under **Permissions**, assign users or verified Enterprise groups as runners. In **Installed version**, select the configuration and turn on **Persistent** (off by default). This [list setting](api-reference.md#shared-installation-visibility) overrides previous removals for current eligible runners while the configuration is enabled. Turning it off honors earlier removals. It doesn’t activate the configuration, grant access, publish a version, change schedules or consent, or affect personal copies.
 
 ### Activate a Catalog release
 
@@ -211,10 +215,12 @@ Select a card to check its purpose, repository, version, actions, possible desti
 
 **Update Available** marks your copy in **My Operators** and the newest eligible release in **Catalog**. Both versions must be available to you. Codeflare compares verified GitHub publication times, not version labels or approval order. Missing dates and ties don’t establish a newer version. Private and shared installations are never included.
 
-- **One copy:** Choose **Review update** in My Operators or open the marked Catalog release. Compare the versions, source, permissions and setup. Check **I reviewed the changes**, then **Switch to** the displayed version. A confirmed switch opens your copy’s settings. To choose another version or roll back, open that specific release in Catalog.
-- **All copies:** **Update All** opens a review across all pages, regardless of search. Expand **Source and access** and acknowledge each change, then choose **Confirm updates**. Each copy is updated independently. Check each result and refresh before retrying anything marked **Not confirmed**.
+- **One copy:** Choose **Review update** in My Operators or open the marked Catalog release. Compare versions, source, permissions and setup. Check **I reviewed the changes**, then **Switch to** the displayed version. A confirmed switch opens your settings.
+- **All copies:** Choose **Update All** to review every page, regardless of search. Expand **Source and access** for each copy, review the version and permission changes, and acknowledge each one. Choose **Confirm updates**.
 
-Updates preserve your copy’s name and saved settings. Review those settings before enabling the copy again. No run starts, and any schedule needs new consent.
+Each copy updates independently. Check every result. For a conflict or **Not confirmed**, refresh and inspect the copy in **My Operators**. Don’t repeat an uncertain switch. To choose another version or roll back, open that exact release in Catalog.
+
+Updates keep the name and saved settings but disable the copy. Review settings before enabling it again. No run starts, and any schedule needs new consent.
 
 ### Submit a private release for review
 
@@ -232,19 +238,25 @@ In **Administration → Operators → Submissions**, each version has its own ca
 
 A [scheduled reviewer](../../sdd/spec/operators.md#req-operator-247-delegated-scheduled-catalog-review) can approve an exact submitted version or leave a concern for an administrator. This applies to first submissions and submitted updates, not unsubmitted GitHub releases. No reviewer is provided or enabled by default.
 
-1. **Author:** Use a Dispatcher application with a declared schedule, `inference` and `catalog-review`. Default automatic runs to off. Read [pending versions](api-reference.md#delegated-catalog-review) in the application, not a model tool. Treat submission text as untrusted. After a confirmed answer, validate the evidence in application code and explicitly approve the same pin or flag a concern with a reason. An assessment never makes the decision.
-2. **Administrator:** In **Access & Permissions**, allow **Catalog submission review**, **Inference** and curated automatic runs. Grant the intended manager **Use**, **Schedule** and **Manage shared**, and assign them as a manager of the registered reviewer. Apply both capabilities to the Operator and its installation. Verify and enable the exact shared version with automatic runs off, then publish it to the intended manager. Private imports and approved submission definitions cannot act as reviewers.
-3. **Manager:** Activate the published version in **Catalog**. In **My Operators**, configure your copy, save the interval with automatic runs on, enable it, then choose **Delegate review and activate**. This authorizes review only for that scheduled copy until the original sign-in expires. A manual run cannot review. Choose **Stop schedule** to revoke access. Losing a grant, withdrawing publication or changing the copy invalidates the delegation.
+1. **Author:** Declare a schedule, `inference` and `catalog-review` in a Dispatcher application. Default automatic runs to off. Read [pending versions](api-reference.md#delegated-catalog-review) in application code, not a model tool. Treat submission text as untrusted.
+2. After a confirmed answer, validate the evidence in application code. Use the original pin to approve that exact version or flag a concern. Give a reason either way. An assessment never makes the decision.
+3. **Administrator:** In **Access & Permissions**, allow **Catalog submission review**, **Inference** and curated automatic runs. Grant the intended manager **Use**, **Schedule** and **Manage shared**. Assign them as a manager of the registered reviewer.
+4. Allow both capabilities on the Operator and its installation. Verify and enable the exact shared version with automatic runs off, then publish it to that manager. Private imports and approved submission definitions cannot act as reviewers.
+5. **Manager:** Activate the published version in **Catalog**. In **My Operators**, configure your copy, save the interval with automatic runs on and enable it. Choose **Delegate review and activate** to authorize decisions on that schedule alone.
+
+Manual runs cannot review. Choose **Stop schedule** to revoke review access. Delegation also ends when the original sign-in expires, a required grant is lost, publication is withdrawn or the copy changes. If activation or revocation is unconfirmed, refresh **My Operators** to check the schedule rather than repeating the request.
 
 The reviewer cannot decide its own package, other reviewer packages or the delegating manager’s submissions. In **Administration → Operators → Submissions**, **Administrator review needed** leaves the version pending. Check the reason and review details before approving or requesting changes. Another automated run cannot decide that flagged submission. **Approved by Operator** records the manager, reviewer release, run, time and reason. Approval never installs or publishes a version.
 
 ### Check approved submissions for updates
 
-To assess a proposed update, open **Review update → Review safety with Codeflare**, or give a direct instruction in a running Code or Vibe chat, for example, “Review the GitHub update for the Release Brief Operator in the Catalog and assess its safety.” The check uses your administrator GitHub connection and verifies the exact release again. Compare new access, destinations, setup and source indicators with the Operator’s purpose. A lower-risk result isn’t proof of safety: Codeflare checks the packaged JavaScript for common patterns, not the full repository or runtime behavior. If evidence changes, check for updates again. Review alone never approves, publishes, installs or runs a release.
-
 In **Administration → Operators → Catalog**, choose **Check for updates** to check the approved GitHub submissions on this page. Or open **Inspect** and check just that Operator. Use your own GitHub connection with read access to Contents and Actions. You do not need the creator’s account or a copy in My Operators. Shared registrations use **Manage → Versions & updates → Refresh releases** instead. Local builds have no GitHub update check.
 
 Choose **Review update** to compare the latest approval with the newer GitHub release. Check changed permissions, destinations and setup, then expand **Verified source and SHA-256 digests** for the exact build. A failed check is not an up-to-date result. If the build already has a review, inspect **Submissions**.
+
+Choose **Review safety with Codeflare** or [ask in a running Code or Vibe chat](../references/operator-admin-commands.md#assess-a-github-update): “Review the GitHub update for the Release Brief Operator in the Catalog and assess its safety.” Codeflare verifies the exact build again with your administrator GitHub connection.
+
+Compare new access, destinations, setup and source indicators with the Operator’s purpose. A low-risk result isn’t proof of safety: Codeflare checks packaged JavaScript for common patterns, not the full repository or runtime behavior. If evidence changes, check again. Assessment never approves, publishes, installs or runs a release.
 
 **Approve** verifies the release again and adds only that version to the approved history. For example, approving v0.3.2 leaves v0.3.1 available to its selected audience and v0.3.0 available to everyone with Operator access. The new version has no audience until [published separately](#publish-one-version-to-the-catalog). After an uncertain response, refresh and check the approval history before trying again.
 

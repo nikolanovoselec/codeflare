@@ -19,7 +19,7 @@ vi.mock('../../api/operator-activities', () => ({
   getOperatorActivity: async () => { throw new Error('No activity selected'); },
 }));
 vi.mock('../../api/operator-management', () => ({
-  listOperatorInstallations: vi.fn(),
+  listOperatorInstallations: vi.fn(), getManagedOperator: vi.fn(),
   getPersonalSettings: async () => ({ revision: 1, configuration: { delivery: { project: 'acme/web', automatic: false, interval: 300 } } }),
 }));
 
@@ -203,6 +203,27 @@ describe('REQ-OPERATOR-033 AC3/4 / 086 AC7: My Operators feedback', () => {
   });
 });
 
+it('REQ-OPERATOR-243/249: focuses Cancel and describes the exact scope of each removal before confirmation', async () => {
+  inventory.mockResolvedValueOnce({ items: [copy, { ...copy, id: 'shared', origin: 'shared', canManage: true, installationName: 'Team brief' }], cursor: null });
+  const installed = await openInstalled();
+  for (const [name, effects] of [
+    ['Weekly brief', /Catalog.*Release brief.*v1.*stops the schedule.*settings.*Run history/i],
+    ['Team brief', /Shared.*Release brief.*v1.*only your list.*Shared schedules.*unchanged/i],
+  ] as const) {
+    const row = within(await installed.findByRole('article', { name }));
+    const remove = row.getByRole('button', { name: /^Remove/ });
+    await fireEvent.click(remove);
+    const warning = within(row.getByRole('group', { name: `Remove ${name}?` }));
+    const cancel = warning.getByRole('button', { name: 'Cancel' });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    expect(warning.getByRole('button', { name: 'Confirm removal' })).toHaveAccessibleDescription(effects);
+    expect(row.getByRole('button', { name: 'Configure' })).toBeDisabled();
+    await fireEvent.click(cancel);
+    await waitFor(() => expect(remove).toHaveFocus());
+    expect(row.getByRole('button', { name: 'Configure' })).toBeEnabled();
+  }
+});
+
 it('REQ-OPERATOR-209 AC5/7: keeps package help with the grouped controls as the interval appears and hides', async () => {
   const installed = await openInstalled();
   await fireEvent.click(await installed.findByRole('button', { name: 'Configure' }));
@@ -215,6 +236,8 @@ it('REQ-OPERATOR-209 AC5/7: keeps package help with the grouped controls as the 
   expect(toggle).toHaveFocus();
   expect(toggle).toBeChecked();
   expect(delivery.getByRole('spinbutton', { name: 'Repeat interval' })).toHaveValue(5);
+  expect(delivery.getByRole('combobox', { name: 'Interval unit' })).toHaveAccessibleDescription(/Default: 1 hour/);
+  expect(button('Save settings')).toHaveAccessibleDescription(/Saving disables this copy.*won’t start a run/);
   expect(delivery.getByText('Repeat the brief at the selected interval.')).toBeVisible();
   expect(toggle).toHaveAccessibleDescription('Repeat the brief at the selected interval.');
   expect(project).toHaveAccessibleDescription('Repository to summarize.');

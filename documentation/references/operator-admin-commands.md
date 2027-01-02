@@ -8,11 +8,24 @@ Send one JSON object with `action` and only the fields listed below. `?` means o
 | --- | --- | --- |
 | `admin.list` | `query?`, `cursor?`, `profile?` (`dispatcher` or `conductor`), `realm?` (`internal` or `external`), `state?` (`enabled` or `disabled`) | Authorized registrations and approved definitions, next cursor. |
 | `admin.detail` | `operatorId` | Operator revision, release IDs, versions, approvals, publication revisions and shared installation IDs/revisions. |
+| `admin.assessUpdate` | `operatorId`, Operator `revision`, baseline `releaseId`, `fingerprint?` | [Read-only safety assessment](#assess-a-github-update) of one newer build. Admin only. |
 | `admin.options` | None | Registration and group availability, public capability names. |
 | `admin.access` | None | Global revision, permission modes and public limits. Admin only. |
 | `admin.submissions` | `cursor?` | Submitted versions, status, submission IDs and revisions. Admin only. |
 
 Use the cursor **sent for** a submission page when reviewing one of its rows, not its next cursor. Catalog-only definitions have no shared management controls. Delegated managers need global eligibility and assignment. Onboarding supports Dispatcher and individual identities only; verified issuer-bound groups and Conductor require Enterprise.
+
+## Assess a GitHub update
+
+For an approved GitHub submission (`catalogOnly: true`), copy `operatorId` and `revision` from `admin.detail`. Use `releases[0].releaseId` as the **baseline**: the latest approved build by GitHub publication time, regardless of audience. Don’t use the proposed update’s ID. Shared registrations and local builds are ineligible.
+
+Send `"action": "admin.assessUpdate"` with `operatorId`, `revision` and `releaseId`. Both IDs are strings of 1–128 ASCII letters, digits, underscores or hyphens. `revision` is a positive safe integer. To restrict the check to a known candidate, add its exact `fingerprint` (64 lowercase hexadecimal characters). No other fields are accepted, including `controlsRevision`, credentials or approval flags. <!-- @impl: web-ui/src/api/operator-admin-commands.ts::parseAdminCommand -->
+
+The browser reloads the Operator, checks its revision and matches the baseline and current controls revision to `operator.updatePin`. It checks for a newer release with the administrator’s GitHub connection, then revalidates that exact candidate by fingerprint for assessment. A missing candidate or mismatched repository, pin, fingerprint, source commit or bundle digest leaves the assessment unconfirmed. Refresh the details; never substitute another build. <!-- @impl: web-ui/src/api/operator-admin-proposals.ts::assessUpdate --> <!-- @impl: web-ui/src/api/operator-management.ts::assessCatalogUpdate -->
+
+Chat returns the candidate fingerprint, build evidence, added access, number of new setup requirements, static signals and a recommendation (`hold`, `review` or `low-risk`). It omits module text and release prose. This is not a safety guarantee or a decision.
+
+Assessment never approves, publishes, installs or runs a release. [Approve a GitHub update in Catalog](../lanes/operators.md#check-approved-submissions-for-updates) separately. `admin.review` decides a pending submission; `admin.publish` sets an approved version’s audience.
 
 ## Approve and publish one version
 

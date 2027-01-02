@@ -77,6 +77,27 @@ function snapshot(entry?: SessionEntry): Snapshot | undefined {
   const data = entry.data as Snapshot;
   if (Number.isSafeInteger(data?.nextId) && Array.isArray(data.tasks)) return data;
 }
+// A normal foreground result is also copied into every subsequent request.
+// Keep the full branch checkpoint, explicit reads and nested tool API intact.
+// A display-only result must not masquerade as a legacy replay checkpoint.
+function displayDetails(manager: Manager, details: Snapshot, input: Record<string, unknown>) {
+  if (!Array.isArray(details?.tasks) || input.includeDeleted || input.status === 'deleted'
+    || !details.tasks.some(task => task?.status === 'deleted')) return;
+  // Stay local to this call. On older sessions or uncertain ownership prefer
+  // the full result over scanning history or abbreviating the sole snapshot.
+  let entry = manager.getLeafEntry();
+  for (let remaining = 32; entry && remaining > 0; remaining--) {
+    if (entry.type === 'custom' && entry.customType === native) {
+      const saved = snapshot(entry);
+      if (!saved || saved.nextId !== details.nextId || !isDeepStrictEqual(saved.tasks, details.tasks)) return;
+      const { nextId: _nextId, ...display } = details;
+      return { ...display, tasks: details.tasks.map(task => task.status !== 'deleted' || task.id === input.id
+        ? task : { id: task.id, subject: task.subject, status: task.status }) };
+    }
+    entry = entry.parentId ? manager.getEntry(entry.parentId) : undefined;
+  }
+}
+
 function validRecord(data: RecordEntry) {
   if (!data || typeof data !== 'object') return false;
   if ('enabled' in data) return typeof data.enabled === 'boolean' && typeof data.activation === 'string';
@@ -796,8 +817,15 @@ export default function todoValidator(pi: ExtensionAPI) {
     if (event.toolName === 'todo') {
       owner?.endCall(event.toolCallId);
       await owner?.waitForVerdict(event.toolCallId, ctx.signal);
-      const text = owner?.todo(event.details as Snapshot);
-      if (text && !event.isError) return { content: [...event.content, { type: 'text' as const, text }] };
+      const full = event.details as Snapshot & { error?: string };
+      const text = owner?.todo(full);
+      if (event.isError || full?.error) return;
+      const details = owner?.manager === ctx.sessionManager && !event.parentToolCallId
+        ? displayDetails(ctx.sessionManager, full, event.input) : undefined;
+      if (text || details) return {
+        ...(text && { content: [...event.content, { type: 'text' as const, text }] }),
+        ...(details && { details }),
+      };
       return;
     }
     if (!event.isError) owner?.observe(event.toolCallId, event.toolName, event.input, event.details);

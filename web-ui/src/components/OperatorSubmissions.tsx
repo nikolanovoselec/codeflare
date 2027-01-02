@@ -6,17 +6,21 @@ import Icon from './Icon';
 import OperatorPublication, { SubmittedPackageFacts, type AudiencePicker } from './OperatorPublication';
 import OperatorActivityPages from './OperatorActivityPages';
 
-const OperatorSubmissions: Component<{ Picker: AudiencePicker; choices?: ManagementChoices; busy: boolean; setBusy: (busy: boolean) => void }> = props => {
+const OperatorSubmissions: Component<{
+  Picker: AudiencePicker; choices?: ManagementChoices; choicesError: boolean; retryChoices: () => void;
+  busy: boolean; setBusy: (busy: boolean) => void;
+}> = props => {
   const [cursor, setCursor] = createSignal<string | null>(null);
   const [previous, setPrevious] = createSignal<Array<string | null>>([]);
+  const [target, setTarget] = createSignal('');
   const [notice, setNotice] = createSignal('');
   const [uncertain, setUncertain] = createSignal(false);
   const { data: page, loading, failed, refetch } = createRequest(() => ({ cursor: cursor() }), value => listSubmissions(value.cursor),
     () => setUncertain(false));
   const locked = () => props.busy || loading() || uncertain();
-  const perform = async (action: () => Promise<unknown>, message: string) => {
+  const perform = async (id: string, action: () => Promise<unknown>, message: string) => {
     if (locked()) return;
-    props.setBusy(true); setNotice('');
+    setTarget(id); props.setBusy(true); setNotice('');
     try {
       await action();
       if (await refetch()) setNotice(message);
@@ -26,7 +30,7 @@ const OperatorSubmissions: Component<{ Picker: AudiencePicker; choices?: Managem
   const decide = (item: SubmissionReview, feedback?: string) => {
     const { id, revision, controlsRevision, bundleDigest, manifestDigest } = item;
     if (item.status !== 'pending' || (feedback === undefined ? !item.valid : !feedback.trim())) return;
-    void perform(async () => {
+    void perform(id, async () => {
       const response = await reviewSubmission(id, { revision, controlsRevision, bundleDigest, manifestDigest,
         ...(feedback === undefined ? { decision: 'approve' as const } : { decision: 'changes' as const, feedback: feedback.trim() }) });
       if (response.revision !== revision + 1) throw new Error('Review not confirmed');
@@ -36,11 +40,15 @@ const OperatorSubmissions: Component<{ Picker: AudiencePicker; choices?: Managem
     <div class="operator-section-heading"><h2>Submissions</h2>
       <button type="button" class="admin-secondary-button" disabled={props.busy || loading()} onClick={() => { setNotice(''); void refetch(); }}>Refresh submissions</button>
     </div>
-    <Show when={notice()}><p role="status">{notice()}</p></Show>
-    <Show when={uncertain()}><p role="alert">Change not confirmed. Refresh submissions before another decision.</p></Show>
+    <Show when={notice() && !page()?.items.some(item => item.id === target())}><p role="status">{notice()}</p></Show>
     <Show when={!loading()} fallback={<p class="operator-activity-state" role="status">Loading submissions…</p>}>
       <Show when={!failed()} fallback={<p class="operator-activity-state" role="alert">Submissions unavailable. Refresh to try again.</p>}>
         <Show when={!page()?.items.length}><p class="operator-activity-state" role="status">No submissions on this page.</p></Show>
+        <Show when={props.choicesError && page()?.items.some(item => item.status === 'approved' && item.valid)}>
+          <div class="operator-message" role="alert"><p>Audience choices are unavailable.</p>
+            <button type="button" class="admin-secondary-button" disabled={props.busy} onClick={() => void props.retryChoices()}>Retry choices</button>
+          </div>
+        </Show>
         <For each={page()?.items}>{item => {
           const [feedback, setFeedback] = createSignal('');
           const detail = { operator: { id: item.operatorId, revision: item.operatorRevision, name: item.name, repositoryUrl: item.repositoryUrl ?? '' },
@@ -54,7 +62,7 @@ const OperatorSubmissions: Component<{ Picker: AudiencePicker; choices?: Managem
             <Show when={item.valid} fallback={<p role="alert">Package or capability checks failed. This version cannot be published.</p>}>
               <p class="operator-submission-verified"><Icon path={mdiCheckCircleOutline} size={16} aria-hidden="true" />Package and capability checks passed</p>
             </Show>
-            <Show when={item.automaticReview}>{trace => <section aria-label="Scheduled review">
+            <Show when={item.automaticReview}>{trace => <section class="operator-scheduled-review" aria-label="Scheduled review">
               <strong>{trace().decision === 'approve' ? 'Approved by Operator'
                 : item.status === 'pending' ? 'Administrator review needed' : 'Flagged by Operator'}</strong>
               <p>{trace().reason}</p>
@@ -74,7 +82,13 @@ const OperatorSubmissions: Component<{ Picker: AudiencePicker; choices?: Managem
                   onClick={() => decide(item)}><Icon path={mdiCheck} size={16} aria-hidden="true" />Approve {item.version}</button></div>
             </Show>
             <Show when={item.status === 'approved' && (item.valid || item.publication)}>
-              <OperatorPublication Picker={props.Picker} detail={detail} choices={item.valid ? props.choices : undefined} locked={locked()} perform={perform} />
+              <OperatorPublication inSubmission Picker={props.Picker} detail={detail} choices={item.valid ? props.choices : undefined}
+                locked={locked()} perform={(action, message) => perform(item.id, action, message)} />
+            </Show>
+            <Show when={target() === item.id}>
+              <Show when={props.busy}><p role="status">Saving changes to {item.name} {item.version}…</p></Show>
+              <Show when={uncertain()}><p role="alert">Change not confirmed. Refresh submissions before another decision.</p></Show>
+              <Show when={notice()}><p class="operator-message" data-state="saved" role="status">{notice()}</p></Show>
             </Show>
           </article>;
         }}</For>

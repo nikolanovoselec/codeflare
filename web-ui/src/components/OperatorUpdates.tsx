@@ -1,4 +1,4 @@
-import { createSignal, flush, For, onCleanup, onSettled, Show, type Component } from 'solid-js';
+import { createSignal, createUniqueId, flush, For, onCleanup, onSettled, Show, untrack, type Component } from 'solid-js';
 import { mdiArrowRight, mdiAutoFix, mdiCheckCircleOutline, mdiChevronLeft, mdiCogOutline, mdiRefresh,
   mdiShieldCheckOutline, mdiShieldOutline, mdiUpdate } from '@mdi/js';
 import { listCatalogUpdates, listPublishedReleases, updateCatalogRelease, type CatalogCard, type InstalledOperator } from '../api/operator-management';
@@ -26,11 +26,13 @@ export const PermissionChanges: Component<{ item: CatalogCard }> = props => <>
   <p>Removed: {props.item.installed!.permissions.filter(value => !props.item.permissions.includes(value)).join(', ') || 'None'}</p>
 </>;
 
-export const UpdateSummary: Component<{ count: number; disabled?: boolean; review: () => void }> = props =>
-  <div class="operator-update-summary">
-    <span><Icon path={mdiUpdate} size={18} aria-hidden="true" /><span>{props.count} {props.count === 1 ? 'update' : 'updates'} · All pages</span></span>
-    <button type="button" data-update-all disabled={props.disabled} onClick={props.review}>Update All</button>
+export const UpdateSummary: Component<{ count: number; disabled?: boolean; review: () => void }> = props => {
+  const scope = createUniqueId();
+  return <div class="operator-update-summary">
+    <span id={scope}><Icon path={mdiUpdate} size={18} aria-hidden="true" /><span>{props.count} {props.count === 1 ? 'update' : 'updates'} · All pages</span></span>
+    <button type="button" data-update-all aria-describedby={scope} disabled={props.disabled} onClick={props.review}>Update All</button>
   </div>;
+};
 
 export type UpdateScope = { count: number } | { item: CatalogCard | InstalledOperator };
 
@@ -83,8 +85,11 @@ const OperatorUpdates: Component<{ scope: UpdateScope; source: 'Catalog' | 'inst
   let submitted = false;
   let heading: HTMLHeadingElement | undefined;
   let body: HTMLDivElement | undefined;
-  const single = 'item' in props.scope;
-  const copyName = 'item' in props.scope && 'installationName' in props.scope.item ? props.scope.item.installationName : undefined;
+  const notice = createUniqueId();
+  const progress = createUniqueId();
+  const scope = untrack(() => props.scope);
+  const single = 'item' in scope;
+  const copyName = single && 'installationName' in scope.item ? scope.item.installationName : undefined;
   const { data: updates, loading, failed } = createRequest(() => props.scope, scope => readUpdates(scope, () => alive));
   const [acknowledged, setAcknowledged] = createSignal(new Set<string>());
   const [pending, setPending] = createSignal(false);
@@ -136,15 +141,16 @@ const OperatorUpdates: Component<{ scope: UpdateScope; source: 'Catalog' | 'inst
               ? 'Review settings in My Operators before enabling.' : 'Check My Operators before retrying.'}</p>}>
             <p role="alert">Change not confirmed. Refresh before trying again.</p>
           </Show>}>
-            <p>{single ? 'Your copy will be disabled.' : 'Updated copies will be disabled.'} Saved settings are kept. Schedules need new consent.</p>
+            <p id={notice} class="operator-effect-notice">{single ? 'Your copy will be disabled.' : 'Updated copies will be disabled.'} Saved settings are kept. Schedules need new consent.</p>
           </Show>
           <For each={updates()}>{(item, index) => {
+            const id = createUniqueId();
             const checked = () => acknowledged().has(item.releaseId);
             const access = () => <>
               <CatalogAccess item={item} />
-              <PermissionChanges item={item} />
+              <div id={`${id}-changes`} class="operator-permission-changes"><PermissionChanges item={item} /></div>
               <label class="operator-update-consent"><input type="checkbox" checked={checked()} disabled={pending() || done()}
-                aria-label={`I reviewed the changes for ${item.name}`}
+                aria-label={`I reviewed the changes for ${item.name}`} aria-describedby={`${id}-versions ${id}-changes`}
                 onChange={event => {
                   const next = new Set(acknowledged());
                   if (event.currentTarget.checked) next.add(item.releaseId); else next.delete(item.releaseId);
@@ -152,7 +158,7 @@ const OperatorUpdates: Component<{ scope: UpdateScope; source: 'Catalog' | 'inst
                 }} />I reviewed the changes</label>
             </>;
             return <article class="operator-installed-item operator-update-item" aria-label={item.name}>
-              <div class="operator-dropdown-heading"><h4>{item.name}</h4><strong>{item.installed.version} → {item.version}</strong></div>
+              <div class="operator-dropdown-heading"><h4>{item.name}</h4><strong id={`${id}-versions`}>{item.installed.version} → {item.version}</strong></div>
               <small><Show when={copyName && copyName !== item.name}>{copyName} · </Show>{item.repositoryUrl.replace('https://github.com/', '')}</small>
               <Show when={single || !pending() && !done()} fallback={
                 <strong class="operator-update-result" data-confirmed={results()[index()]}>{results()[index()] === undefined
@@ -174,9 +180,10 @@ const OperatorUpdates: Component<{ scope: UpdateScope; source: 'Catalog' | 'inst
     </div>
     <Show when={!loading()}><div class="operator-dropdown-actions operator-update-actions">
       <Show when={(single || !done()) && updates()}>{items => <>
-        <small role="status">{pending() ? `Updating ${Math.min(results().length + 1, items().length)} of ${items().length}…`
+        <small id={progress} role="status">{pending() ? `Updating ${Math.min(results().length + 1, items().length)} of ${items().length}…`
           : `${acknowledged().size} of ${items().length} reviewed`}</small>
-        <button type="button" class="operator-primary-action" disabled={!ready() || pending() || done()} onClick={() => void apply()}>
+        <button type="button" class="operator-primary-action" aria-describedby={done() ? progress : `${notice} ${progress}`}
+          disabled={!ready() || pending() || done()} onClick={() => void apply()}>
           <Icon path={mdiUpdate} size={16} aria-hidden="true" />{single ? `Switch to ${items()[0].version}` : 'Confirm updates'}</button>
       </>}</Show>
       <Show when={failed() || done()}><button type="button" onClick={refresh}>

@@ -1178,7 +1178,10 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
     translatedCapture = undefined;
     cancelTrimming();
   };
-  for (const event of ["session_before_switch", "session_before_fork", "session_shutdown"]) pi.on(event, resetSessionTrimming);
+  // A later handler can veto the transition. Revoke pending work now, but
+  // keep this parent's watch and crossing latch until it actually leaves.
+  for (const event of ["session_before_switch", "session_before_fork"]) pi.on(event, () => cancelTrimming());
+  pi.on("session_shutdown", resetSessionTrimming);
 
   pi.on("session_start", (_event, ctx) => {
     resetSessionTrimming();

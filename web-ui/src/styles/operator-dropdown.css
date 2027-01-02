@@ -11,9 +11,21 @@ dialog.operator-proposal[open] { display: flex; flex-direction: column; gap: var
 .operator-proposal :is(header, section, fieldset) { display: grid; min-width: 0; gap: var(--space-2); }
 .operator-proposal :is(ul, fieldset) { margin: 0; padding: 0; list-style: none; border: 0; }
 .operator-proposal li { padding-block: var(--space-2); border-top: 1px solid var(--color-border-subtle); unicode-bidi: plaintext; }
-.operator-proposal label { display: flex; gap: var(--space-2); align-items: center; min-height: 40px; color: var(--color-text-primary); }
-.operator-proposal label:has(input:not([type=radio])) { flex-direction: column; align-items: stretch; }
-.operator-proposal input[type=radio] { margin: 0; accent-color: var(--color-accent); }
+dialog.operator-proposal label { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; color: var(--color-text-primary); }
+dialog.operator-proposal label:has(input:not([type=radio])) { flex-direction: column; align-items: stretch; }
+dialog.operator-proposal fieldset { gap: var(--space-1); }
+dialog.operator-proposal legend { padding: 0; color: var(--color-text-primary); font-weight: var(--font-semibold); }
+dialog.operator-proposal fieldset label { cursor: pointer; }
+dialog.operator-proposal fieldset small { padding-inline-start: calc(1.125rem + var(--space-2)); margin-bottom: var(--space-2); }
+dialog.operator-proposal fieldset input[type=radio] {
+  flex: none; width: 1.125rem; height: 1.125rem; min-height: 0; margin: 0; padding: 0; accent-color: var(--color-accent);
+}
+dialog.operator-proposal :is(header, footer) { min-width: 0; }
+dialog.operator-proposal footer { flex-wrap: wrap; }
+@media (max-height: 30rem) {
+  dialog.operator-proposal[open] { overflow-y: auto; overscroll-behavior: contain; }
+  dialog.operator-proposal .operator-dropdown-body { flex: none; overflow: visible; }
+}
 .operator-proposal .operator-dropdown-actions { padding-top: var(--space-3); border-top: 1px solid var(--color-border-default); }
 .operator-proposal .operator-dropdown-actions button[data-destructive=true] { border-color: var(--color-error-border); color: var(--color-error); background: var(--color-bg-surface); }
 
@@ -36,11 +48,14 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 }
 .operator-dropdown.operator-activity-panel {
   --operator-height: min(54rem, calc(100dvh - var(--operator-top, 0px) - var(--operator-bottom, 0px) - 16px));
+  --operator-control-height: 36px;
+  --operator-accent-ink: color-mix(in srgb, var(--color-accent) 60%, var(--color-text-primary));
   width: min(30rem, calc(100vw - 24px));
   height: auto; min-height: 0; max-height: var(--operator-height);
   padding: var(--space-4); overflow-y: auto; overscroll-behavior: contain;
   color: var(--color-text-secondary); font: var(--text-base)/var(--leading-normal) var(--font-mono);
   gap: var(--space-3); overflow-wrap: anywhere;
+  border-color: var(--color-border-strong);
 }
 .operator-dropdown.operator-activity-panel--active {
   width: min(42rem, calc(100vw - 24px)); height: var(--operator-height);
@@ -58,128 +73,142 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-dropdown h2, .operator-dropdown h3, .operator-dropdown h4, .operator-dropdown h5, .operator-dropdown p { margin: 0; }
 .operator-activity-trigger.header-icon-button[aria-expanded="true"] { background: var(--color-accent-muted); color: var(--color-accent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 32%, transparent); }
-.operator-dropdown h2 { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-base); }
-.operator-dropdown h2 svg, .operator-release-result svg { color: var(--color-accent); }
-.operator-dropdown h2, .operator-dropdown h3, .operator-dropdown h4 {
-  font-weight: var(--font-semibold); text-transform: uppercase; letter-spacing: 0.05em;
+.operator-dropdown h2 {
+  display: flex; align-items: center; gap: var(--space-2);
+  font-size: var(--text-lg); line-height: var(--leading-tight); text-transform: uppercase;
 }
-.operator-dropdown h2, .operator-dropdown h4, .operator-dropdown strong { color: var(--color-text-primary); }
-.operator-dropdown > header { margin-top: calc(-1 * var(--space-1)); padding-bottom: var(--space-1); border-bottom: 1px solid var(--color-border-subtle); }
-.operator-dropdown > header + .operator-dropdown-segments { margin-top: calc(-1 * var(--space-2)); }
+.operator-dropdown h2 svg, .operator-release-result svg { color: var(--color-accent); }
+.operator-dropdown :is(h2, h3, h4, h5, strong) { font-weight: var(--font-semibold); color: var(--color-text-primary); }
+.operator-dropdown > header { margin-block: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)); }
 .operator-dropdown > footer button, .operator-dropdown .operator-dropdown-actions button, .operator-installed-item button:has(> svg),
 .operator-release-result a { display: inline-flex; gap: var(--space-1); align-items: center; justify-content: center; }
 .operator-dropdown svg { flex-shrink: 0; }
 .operator-dropdown h3, .operator-dropdown h4 { font-size: var(--text-base); }
 .operator-dropdown h5, .operator-dropdown small { font-size: var(--text-sm); }
-.operator-dropdown .operator-activity-item > div > strong { font-size: var(--text-base); font-weight: var(--font-medium); }
+.operator-dropdown :is(.operator-activity-item, .operator-installed-item, .operator-catalog-title) { font-variant-numeric: tabular-nums; }
 .operator-dropdown button, .operator-dropdown input, .operator-dropdown select { font: inherit; }
 .operator-dropdown button, .operator-dropdown select, .operator-dropdown input:not([type="checkbox"]) {
-  min-height: 36px; min-width: 0; max-width: 100%; box-sizing: border-box;
+  min-height: var(--operator-control-height, 36px); min-width: 0; max-width: 100%; box-sizing: border-box;
   border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
-  padding: var(--space-1) var(--space-3); background: var(--color-bg-surface); color: var(--color-text-primary);
+  padding: var(--space-1) var(--space-3); background: var(--color-bg-tertiary); color: var(--color-text-primary);
 }
 .operator-dropdown button { cursor: pointer; font-weight: var(--font-medium); white-space: normal; overflow-wrap: anywhere; }
 .operator-dropdown :where(button:has(> svg)) { display: inline-flex; gap: var(--space-2); align-items: center; justify-content: center; }
-.operator-dropdown button, .operator-dropdown select { text-transform: uppercase; letter-spacing: 0.02em; }
+.operator-dropdown :is(.operator-activity-pages button, .operator-run-filters select) { text-transform: uppercase; letter-spacing: 0.02em; }
 .operator-dropdown button:hover:not(:disabled) { background: var(--color-bg-muted); }
 .operator-dropdown button:disabled { opacity: 0.55; cursor: not-allowed; }
-.operator-dropdown :is(button, input, select, summary, a):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.operator-dropdown .header-icon-button { min-width: 32px; min-height: 32px; padding: 0; border: 0; background: transparent;
+.operator-dropdown :is(button, input, textarea, select, summary, a, [tabindex="-1"]):focus-visible {
+  outline: 2px solid var(--color-text-primary); outline-offset: -2px;
+}
+.operator-dropdown .operator-primary-action:focus-visible { outline-color: var(--color-accent-contrast); }
+.operator-dropdown :is(h3, h4)[tabindex="-1"]:focus-visible { outline-offset: 0; }
+.operator-activity-panel > [role="alert"],
+.operator-dropdown :is(.operator-dropdown-view, .operator-installed-item, .operator-scheduling-fields, .operator-manual-review, .operator-submission) > [role="alert"],
+.operator-dropdown .operator-copy-restriction { color: var(--color-warning); }
+.operator-dropdown :is(input, textarea)::placeholder { color: var(--color-text-secondary); opacity: 1; }
+.operator-dropdown .header-icon-button { min-width: var(--operator-control-height); padding: 0; border: 0; background: transparent;
   color: var(--color-text-secondary); }
 .operator-dropdown .operator-dropdown-segments { display: flex; flex-shrink: 0; gap: var(--space-1);
   border-bottom: 1px solid var(--color-border-default); }
 .operator-dropdown .operator-dropdown-segments [role="tab"] { flex: 1; min-width: 0; border: 0; border-radius: 0;
-  position: relative; background: transparent; color: var(--color-text-secondary); }
-.operator-dropdown .operator-dropdown-segments [aria-selected="true"] { color: var(--color-accent); font-weight: var(--font-semibold); }
-.operator-dropdown .operator-dropdown-segments [role="tab"]:hover:not(:disabled) { background: var(--color-bg-tertiary); }
+  position: relative; padding-inline: var(--space-1); background: transparent; color: var(--color-text-secondary); }
+.operator-dropdown .operator-dropdown-segments [aria-selected="true"] { color: var(--operator-accent-ink); font-weight: var(--font-semibold); }
+.operator-dropdown .operator-dropdown-segments [role="tab"]:hover:not(:disabled) { background: var(--color-row-hover); }
 .operator-dropdown-segments [aria-selected="true"]::after { content: ''; position: absolute; height: 2px; bottom: 0;
   left: 0; right: 0; background: var(--color-accent); }
 .operator-dropdown-view { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; gap: var(--space-2); }
 .operator-dropdown-view[hidden] { display: none; }
-.operator-dropdown .operator-dropdown-view .operator-back-action { color: var(--color-accent); align-self: flex-start; }
+.operator-dropdown .operator-dropdown-view .operator-back-action { color: var(--operator-accent-ink); align-self: flex-start; }
 .operator-dropdown .operator-catalog-card, .operator-catalog-title { display: grid; align-items: start;
   grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-3); text-align: start; }
-.operator-dropdown .operator-catalog-card { width: 100%; padding: var(--space-3); text-transform: none; letter-spacing: normal;
-  line-height: var(--leading-normal); font-weight: normal; }
+.operator-dropdown .operator-catalog-card {
+  width: 100%; padding: var(--space-3); background: var(--color-bg-surface);
+  line-height: var(--leading-normal); font-weight: normal;
+}
+.operator-dropdown button.operator-catalog-card:hover:not(:disabled) {
+  background: var(--color-row-hover); border-color: var(--color-border-strong);
+}
 .operator-catalog-card > svg:last-child { align-self: center; color: var(--color-text-secondary); }
-.operator-catalog-card strong { text-transform: uppercase; margin-inline-end: var(--space-1); }
+.operator-catalog-card strong { margin-inline-end: var(--space-1); }
+.operator-catalog-card > span, .operator-catalog-title > div { min-width: 0; }
 .operator-catalog-purpose { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   color: var(--color-text-secondary); margin-top: var(--space-1); }
-.operator-catalog-mark { padding: var(--space-2); box-sizing: content-box; border-radius: var(--radius-md);
-  color: var(--color-accent); background: var(--color-accent-muted); border: 1px solid color-mix(in srgb, var(--color-accent) 36%, transparent); }
-.operator-catalog-badges { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
-.operator-catalog-badges small { padding-inline: var(--space-1); border-radius: var(--radius-sm); border: 1px solid var(--color-border-default);
-  background: var(--color-bg-tertiary); }
+.operator-catalog-mark { margin-top: var(--space-1); color: var(--color-text-secondary); }
+.operator-catalog-badges { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); }
+.operator-catalog-badges:empty { display: none; }
+.operator-catalog-badges small + small::before { content: '· '; color: var(--color-text-secondary); }
 .operator-dropdown .operator-catalog-title { align-items: center; }
-.operator-catalog-title h3, .operator-dropdown .operator-submission h3 { font-size: var(--text-base); color: var(--color-text-primary); }
+.operator-dropdown .operator-catalog-title h3 { font-size: var(--text-lg); }
 .operator-catalog-title h3 + :is(p, small) { display: block; margin-top: var(--space-1); }
 .operator-catalog-access dt { display: flex; gap: var(--space-2); align-items: start; }
+.operator-catalog-access dt svg { margin-block-start: calc((1lh - 16px) / 2); }
 .operator-dropdown .operator-catalog-access dt:not(:has(svg)) { padding-inline-start: calc(16px + var(--space-2)); }
 .operator-catalog-title > span { max-width: 10ch; }
 .operator-catalog h4 { border-top: 1px solid var(--color-border-default); padding-top: var(--space-3); margin-top: var(--space-1); }
 .operator-catalog-access { display: grid; grid-template-columns: minmax(0, 9fr) minmax(0, 11fr); gap: var(--space-1) var(--space-2); margin: 0;
   border-bottom: 1px solid var(--color-border-default); padding-block: var(--space-1) var(--space-3); }
-.operator-catalog-access dd { margin: 0; text-align: end; color: var(--color-text-primary); }
-.operator-catalog-trust, .operator-catalog-note, #operator-catalog-panel .operator-dropdown-actions button { display: inline-flex;
+.operator-catalog-access dd { margin: 0; text-align: end; color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+.operator-catalog-access :is(dt, dd) { min-width: 0; }
+.operator-catalog-trust, #operator-catalog-panel .operator-dropdown-actions button { display: inline-flex;
   align-items: center; gap: var(--space-2); justify-content: center; }
 .operator-catalog-trust { justify-self: start; }
 .operator-catalog-trust svg, .operator-catalog .operator-catalog-allowed { color: var(--color-success); }
-.operator-catalog-note { padding: var(--space-3); border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
-  background: var(--color-bg-surface); align-items: flex-start; }
-.operator-catalog-note > div { display: grid; gap: var(--space-2); }
+.operator-catalog-note, .operator-import .operator-import-notice {
+  display: flex; align-items: flex-start; justify-content: flex-start; gap: var(--space-2);
+  padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-bg-surface);
+}
+.operator-catalog-note > div { display: grid; min-width: 0; gap: var(--space-2); }
+.operator-catalog-note > svg, .operator-import-notice > svg { margin-top: 0.125em; }
 .operator-dropdown-body.operator-catalog:has(> .operator-catalog-recovery) { align-content: safe center; }
 .operator-catalog-recovery { display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-3); text-align: center; }
-.operator-catalog-recovery strong { font-size: var(--text-sm); }
+.operator-catalog-recovery strong { font-size: var(--text-base); }
 .operator-catalog-recovery p { margin-top: var(--space-1); text-wrap: balance; }
 .operator-catalog-recovery button { display: inline-flex; align-items: center; gap: var(--space-2); }
-.operator-submission .operator-catalog-title { border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
-  padding: var(--space-3); background: var(--color-bg-surface); }
+.operator-submission .operator-catalog-title { padding-block: var(--space-2); border-bottom: 1px solid var(--color-border-default); }
 .operator-submission label { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
 .operator-submission textarea { width: 100%; min-width: 0; box-sizing: border-box; resize: vertical; font: inherit; color: var(--color-text-primary);
   background: var(--color-bg-surface); border: 1px solid var(--color-border-default); border-radius: var(--radius-md); padding: var(--space-2); }
-.operator-submission textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
-.operator-submission .operator-dropdown-actions { border-top: 1px solid var(--color-border-default); padding-top: var(--space-2); }
-.operator-catalog-note input { vertical-align: middle; accent-color: var(--color-accent); }
+.operator-submission textarea:focus-visible { outline: 2px solid var(--color-text-primary); outline-offset: -2px; }
 /* Updates sit next to copy identity, not in the enable, run or removal controls. */
 .operator-update-summary { display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: space-between;
-  gap: var(--space-1) var(--space-2); padding: var(--space-2); background: var(--color-accent-muted); border-radius: var(--radius-md); }
+  gap: var(--space-1) var(--space-2); padding-bottom: var(--space-2); border-bottom: 1px solid var(--color-border-default); }
 .operator-update-summary > span { display: inline-flex; min-width: 0; flex: 1 1 8em; align-items: center; gap: var(--space-1) var(--space-2); }
+.operator-installed-item .operator-update-summary { padding-block: var(--space-2) 0; border-top: 1px solid var(--color-border-subtle); border-bottom: 0; }
 .operator-installed-item .operator-update-summary > span { flex-wrap: wrap; }
-.operator-dropdown .operator-update-badge, .operator-update-summary svg { color: var(--color-accent); font-weight: var(--font-semibold); }
-.operator-dropdown .operator-catalog-badges .operator-update-badge { border-color: transparent; background: var(--color-accent-muted); }
-.operator-dropdown .operator-update-summary button { margin-inline-start: auto; border-color: var(--color-accent); }
+.operator-dropdown .operator-update-badge, .operator-update-summary svg { color: var(--operator-accent-ink); font-weight: var(--font-semibold); }
+.operator-dropdown .operator-update-summary button { margin-inline-start: auto; color: var(--operator-accent-ink); }
 .operator-update-heading { flex-shrink: 0; }
-.operator-update-heading h3:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .operator-updates .operator-update-item h4 { border: 0; padding: 0; margin: 0; }
 .operator-update-item > .operator-dropdown-heading { align-items: baseline; gap: var(--space-1) var(--space-2); }
 .operator-update-item > small { margin-top: calc(-1 * var(--space-1)); }
 .operator-update-item details { min-width: 0; border-top: 1px solid var(--color-border-subtle); }
-.operator-update-item details[open] > :is(dl, p, label) { margin-top: var(--space-2); }
+.operator-update-item details[open] > :is(dl, .operator-permission-changes, label) { margin-top: var(--space-2); }
+.operator-permission-changes { display: grid; gap: var(--space-1); color: var(--color-text-primary); }
 .operator-update-item summary .operator-catalog-allowed { display: inline-flex; gap: var(--space-1); align-items: center;
   vertical-align: middle; margin-inline-start: var(--space-2); font-size: var(--text-sm); }
-.operator-dropdown .operator-update-consent { display: flex; align-items: center; gap: var(--space-2); min-height: 36px;
-  color: var(--color-text-primary); cursor: pointer; }
-.operator-update-consent input { flex-shrink: 0; margin: 0; width: 18px; height: 18px; }
+.operator-dropdown :is(.operator-update-consent, .operator-catalog-note label) {
+  display: flex; align-items: center; gap: var(--space-2); min-height: var(--operator-control-height);
+  color: var(--color-text-primary); cursor: pointer;
+}
+.operator-dropdown :is(.operator-update-consent, .operator-catalog-note) input[type="checkbox"] {
+  flex: none; margin: 0; padding: 0; width: 18px; height: 18px;
+}
+.operator-dropdown :is(.operator-update-consent, .operator-catalog-note) input:focus-visible { outline-offset: 2px; }
 .operator-dropdown .operator-update-result[data-confirmed="true"] { color: var(--color-success); }
 .operator-dropdown .operator-update-result[data-confirmed="false"] { color: var(--color-warning); }
 .operator-update-actions > button:only-child { margin-inline-start: auto; }
 @media (max-width: 640px) {
-  .operator-dropdown :is(.operator-update-actions, .operator-update-heading, .operator-update-summary) button,
-  .operator-dropdown .operator-update-consent, .operator-update-item summary { min-height: 44px; }
-  .operator-update-item summary { box-sizing: border-box; }
   .operator-dropdown .operator-update-actions button { flex: 1 1 auto; }
   .operator-update-summary > span { font-size: var(--text-sm); }
-  .operator-dropdown .operator-dropdown-segments [role="tab"] { padding-inline: var(--space-1); min-height: 44px; }
-  .operator-dropdown .operator-catalog-card { padding: var(--space-2); gap: var(--space-2); }
-  .operator-catalog-badges small { padding: 0; border: 0; background: transparent; }
-  .operator-catalog-badges small + small::before { content: '· '; }
-  #operator-catalog-panel :is(.operator-dropdown-actions, .operator-catalog-recovery) button { min-height: 44px; }
+  .operator-dropdown .operator-catalog-card, .operator-dropdown .operator-catalog-title { gap: var(--space-2); }
+  .operator-dropdown .operator-catalog-card { padding: var(--space-2); }
+  .operator-catalog-title > span { max-width: 8ch; }
 }
 .operator-dropdown-body { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; min-width: 0;
   overflow-y: auto; align-content: start; gap: var(--space-2); }
 .operator-dropdown-heading, .operator-dropdown-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
 .operator-run-filters { display: grid; flex-shrink: 0; min-width: 0; gap: var(--space-2); }
-.operator-dropdown .operator-run-search { display: flex; align-items: center; min-width: 0; min-height: 38.4px; box-sizing: border-box;
+.operator-dropdown .operator-run-search { display: flex; align-items: center; min-width: 0; min-height: max(38.4px, var(--operator-control-height)); box-sizing: border-box;
   gap: var(--space-2); border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
   padding: var(--space-1) var(--space-2); background: var(--color-bg-surface); color: var(--color-text-secondary); }
 .operator-dropdown .operator-run-search:focus-within { border-color: var(--color-accent); outline: 2px solid var(--color-accent); outline-offset: -2px; }
@@ -189,39 +218,51 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-dropdown-muted, .operator-dropdown small, .operator-run-metadata { color: var(--color-text-secondary); }
 .operator-dropdown .operator-activity-list { min-width: 0; grid-template-columns: minmax(0, 1fr); margin: 0; gap: var(--space-2); }
 .operator-dropdown :is(.operator-dropdown-body, .operator-activity-list) { overscroll-behavior: contain; scroll-padding-block: var(--space-2); }
-.operator-dropdown :is(.operator-dropdown-body, .operator-activity-list) :is(button, summary, a):focus-visible { outline-offset: -2px; }
 .operator-dropdown .operator-dropdown-view > :is(.operator-dropdown-actions, .operator-run-search, .operator-import-actions) { flex-shrink: 0; }
 .operator-dropdown .operator-activity-item, .operator-dropdown .operator-installed-item, .operator-dropdown .operator-result-item { min-width: 0;
   padding: var(--space-3); border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--color-bg-surface);
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); overflow-wrap: anywhere; }
 .operator-dropdown .operator-activity-item > div { min-width: 0; align-items: flex-start; }
-.operator-dropdown .operator-activity-item > div > strong { flex: 1; min-width: 0; }
-.operator-dropdown .operator-activity-item > div > small { flex-shrink: 0; max-width: 40%; text-align: end; }
-.operator-dropdown .operator-activity-item > div > p { min-width: 0; }
-.operator-dropdown .operator-activity-item { padding-block: var(--space-2) var(--space-1); gap: var(--space-1); }
-.operator-dropdown .operator-activity-item nav { border-top: 1px solid var(--color-border-subtle); flex-wrap: wrap; gap: 0 var(--space-2); }
-.operator-dropdown .operator-activity-item nav :is(button, a) { border: 0; background: transparent; padding-inline: var(--space-1);
-  display: inline-flex; gap: var(--space-1); align-items: center; min-height: 32px; color: var(--color-text-secondary); }
-.operator-dropdown .operator-activity-item nav button[data-view] { margin-inline: calc(-1 * var(--space-1)) auto; color: var(--color-accent); }
+.operator-dropdown .operator-activity-item > div > h4 { flex: 1; min-width: 0; }
+.operator-dropdown .operator-activity-item { padding-block: var(--space-3) var(--space-1); gap: var(--space-1); }
+.operator-dropdown .operator-activity-item nav {
+  margin-top: var(--space-1); border-top: 1px solid var(--color-border-subtle); flex-wrap: wrap; gap: 0 var(--space-2);
+}
+.operator-dropdown .operator-activity-item nav :is(button, a) {
+  display: inline-flex; gap: var(--space-1); align-items: center; min-height: var(--operator-control-height);
+  border: 0; background: transparent; padding-inline: var(--space-1); color: var(--color-text-secondary);
+}
+.operator-dropdown .operator-activity-item nav button[data-view] {
+  margin-inline: calc(-1 * var(--space-1)) auto; color: var(--operator-accent-ink); font-weight: var(--font-semibold);
+}
+.operator-dropdown .operator-activity-item nav :is(button, a):hover:not(:disabled) {
+  color: var(--color-text-primary); background: var(--color-row-hover);
+}
+.operator-dropdown .operator-activity-item nav button.operator-cancel-run:hover:not(:disabled) { background: var(--color-error-muted); }
+.operator-run-context { font-size: var(--text-sm); }
 .operator-dropdown .operator-activity-item .operator-run-context, .operator-copy-context { display: flex; flex-wrap: wrap;
   justify-content: flex-start; gap: 0 var(--space-1); align-items: baseline; }
 .operator-run-context > * + *::before, .operator-copy-context > * + *::before { content: '· '; }
 .operator-installed-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); }
-.operator-copy-status { display: flex; align-items: center; gap: var(--space-1); }
-.operator-copy-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.operator-copy-status { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: var(--font-medium); }
+.operator-copy-status::before { content: ''; flex: none; width: 0.5em; height: 0.5em; border-radius: var(--radius-full); background: currentColor; }
 .operator-copy-status[data-enabled="true"] { color: var(--color-success); }
 .operator-dropdown .operator-activity-detail > .operator-catalog-title { padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border-default); }
 .operator-release-result :is(h5, a) { text-transform: uppercase; }
 .operator-release-result blockquote { margin: 0; padding-inline-start: var(--space-2); border-inline-start: 2px solid var(--color-border-default);
   white-space: pre-wrap; color: var(--color-text-primary); }
 .operator-release-result a { justify-self: start; min-height: 32px; }
-.operator-installed-identity { display: grid; min-width: 0; gap: var(--space-1); }
+.operator-installed-identity { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+.operator-copy-context:empty { display: none; }
+.operator-copy-name { color: var(--color-text-primary); font-weight: var(--font-medium); }
 .operator-installed-identity .operator-dropdown-heading { align-items: baseline; justify-content: flex-start; gap: var(--space-1) var(--space-2); }
-.operator-installed-identity h4 { flex: 0 1 auto; }
-.operator-installed-identity .operator-dropdown-heading > span { flex: 0 1 auto; }
-.operator-dropdown .operator-role-button { display: grid; place-items: center; width: 32px; padding: 0;
-  background: var(--color-accent); color: var(--color-accent-contrast); border-color: var(--color-accent); font-weight: var(--font-semibold); }
-.operator-dropdown button.operator-role-button:hover:not(:disabled) { background: var(--color-accent-hover); }
+.operator-installed-identity .operator-dropdown-heading > span { font-size: var(--text-sm); }
+.operator-dropdown .operator-role-button {
+  display: grid; place-items: center; width: var(--operator-control-height); padding: 0; font-weight: var(--font-semibold);
+}
+.operator-dropdown :is(.operator-role-button, .operator-scheduling button, .operator-private-test button)[aria-expanded="true"] {
+  color: var(--operator-accent-ink); background: var(--color-accent-muted); border-color: var(--color-accent);
+}
 /* Viewport-fixed (no transformed ancestor): help stays anchored without being clipped by the panel's scrolling body. */
 .operator-role-help { position: fixed; z-index: 211; box-sizing: border-box; max-height: calc(100dvh - 24px); overflow-y: auto;
   padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
@@ -230,56 +271,77 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-dropdown :is(.operator-scheduling, .operator-private-test) { padding-top: var(--space-2); border-top: 1px solid var(--color-border-subtle); }
 .operator-private-test > div[id]:not([hidden]) { display: grid; gap: var(--space-2); padding-top: var(--space-2); }
 .operator-dropdown .operator-private-test > div > button { justify-self: start; color: var(--color-accent); background: transparent; border: 0; padding-inline: var(--space-1); }
-.operator-scheduling-fields { display: grid; min-width: 0; gap: var(--space-2); }
-.operator-dropdown .operator-scheduling-fields fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
-.operator-dropdown .operator-scheduling-fields fieldset label { gap: var(--space-2); color: var(--color-text-primary); }
-.operator-dropdown .operator-scheduling-fields fieldset :is(input:not([type="checkbox"]), select, textarea) { width: 100%; min-width: 0; }
+.operator-scheduling-fields { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-2); }
+.operator-dropdown .operator-scheduling-fields fieldset {
+  border: 0; padding: 0; margin: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3);
+}
+.operator-dropdown .operator-scheduling-fields + .operator-scheduling-fields {
+  padding-top: var(--space-3); margin-top: var(--space-3); border-top: 1px solid var(--color-border-subtle);
+}
+.operator-dropdown .operator-scheduling-fields label { gap: var(--space-1); color: var(--color-text-primary); }
+.operator-dropdown .operator-scheduling-fields :is(input:not([type="checkbox"]), select, textarea) { width: 100%; min-width: 0; }
 .operator-dropdown .operator-scheduling-fields .admin-help-text { color: var(--color-text-secondary); font-size: var(--text-sm); }
-.operator-dropdown .operator-scheduling-fields :is(input, select):focus-visible { outline-offset: -2px; }
-.operator-dropdown .operator-scheduling-fields input[type="file"] { max-width: 100%; min-width: 0; }
+.operator-dropdown .operator-scheduling-fields :is(input, select):focus-visible { outline: 2px solid var(--color-text-primary); outline-offset: -2px; }
+.operator-dropdown .operator-scheduling-fields input[type="file"] { padding: var(--space-1); }
+.operator-dropdown .operator-scheduling-fields input::file-selector-button {
+  font: inherit; margin-inline-end: var(--space-2); padding: var(--space-1) var(--space-2);
+  color: var(--color-text-primary); background: var(--color-bg-muted); border: 0; border-radius: var(--radius-sm); cursor: pointer;
+}
+.operator-dropdown .operator-scheduling-fields input[aria-invalid="true"] { border-color: var(--color-error); }
 .operator-import-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
-.operator-import-actions .operator-primary-action { flex: 1 1 auto; }
+.operator-dropdown .operator-import-actions > button:first-child {
+  flex: 1 1 auto; color: var(--operator-accent-ink); border-color: color-mix(in srgb, var(--color-accent) 48%, var(--color-border-default));
+}
 .operator-create h3 { display: flex; align-items: center; gap: var(--space-2); }
 .operator-create h3 svg { color: var(--color-accent); }
 .operator-dropdown-body.operator-create { grid-auto-rows: max-content; }
 .operator-create textarea { min-height: calc(5lh + 2 * var(--space-2) + 2px); line-height: var(--leading-normal); }
-.operator-create .operator-dropdown-actions { flex-wrap: wrap; }
 .operator-import-actions > button { display: inline-flex; gap: var(--space-2); align-items: center; justify-content: center; }
-.operator-dropdown .operator-import { gap: var(--space-3); }
-.operator-dropdown .operator-import > h3 { color: var(--color-text-primary); font-size: var(--text-sm); }
-.operator-dropdown .operator-import .operator-back-action { color: var(--color-accent); }
+.operator-dropdown :is(.operator-import, .operator-manual-review, .operator-submission) { gap: var(--space-3); }
+.operator-dropdown :is(.operator-import, .operator-manual-review, .operator-submission) > h3 { font-size: var(--text-lg); }
+.operator-manual-target { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+.operator-manual-target small { margin-inline-start: auto; }
 .operator-dropdown .operator-import .operator-import-choice { display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr) auto;
   text-align: start; padding: var(--space-4) var(--space-3); gap: var(--space-3); line-height: var(--leading-normal); }
-.operator-import-choice > svg:first-child { padding: var(--space-1); box-sizing: content-box; border-radius: var(--radius-md);
-  background: var(--color-accent-muted); color: var(--color-accent); border: 1px solid color-mix(in srgb, var(--color-accent) 32%, transparent); }
-.operator-import-choice > svg:last-child { color: var(--color-text-secondary); }
-.operator-import-choice small { display: block; margin-top: var(--space-1); text-transform: none; letter-spacing: normal; font-weight: normal; }
-.operator-import .operator-scheduling-fields label { display: grid; gap: var(--space-2); min-width: 0; }
-.operator-import .operator-import-notice { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-3);
-  color: var(--color-text-secondary); background: var(--color-bg-surface); border: 1px solid var(--color-border-default); border-radius: var(--radius-md); }
+.operator-import-choice > svg { color: var(--color-text-secondary); }
+.operator-import-choice small { display: block; margin-top: var(--space-1); font-weight: normal; }
 .operator-dropdown .operator-scheduling-fields > button { justify-self: start; }
 .operator-installed-manual { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2);
   padding-top: var(--space-2); border-top: 1px solid var(--color-border-subtle); }
 .operator-installed-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; }
 .operator-installed-actions > span { min-width: 0; }
 .operator-installed-manual :is(.operator-remove, .operator-required) { margin-inline-end: auto; }
-.operator-installed-manual .operator-required { color: var(--color-text-secondary); }
+.operator-dropdown .operator-installed-manual .operator-remove {
+  padding-inline: var(--space-1); border-color: transparent; background: transparent; color: var(--color-text-secondary);
+}
+.operator-dropdown button.operator-remove:hover:not(:disabled),
+.operator-dropdown button.operator-confirm-removal:hover:not(:disabled) {
+  background: var(--color-error-muted); color: var(--color-text-primary);
+}
 .operator-installed-manual .operator-remove-confirm {
   order: 1; flex: 1 0 100%; min-inline-size: 0; margin: 0; padding: var(--space-3);
-  border: 1px solid var(--color-border-subtle); border-radius: var(--radius-sm); overflow-wrap: anywhere;
+  border: 1px solid var(--color-error-border); border-radius: var(--radius-md); overflow-wrap: anywhere;
 }
-.operator-remove-confirm legend { max-width: 100%; color: var(--color-text-primary); font-weight: var(--font-semibold); }
+.operator-remove-confirm legend { max-width: 100%; padding-inline: var(--space-1); color: var(--color-text-primary); font-weight: var(--font-semibold); }
+.operator-dropdown .operator-remove-confirm .operator-dropdown-actions { border: 0; padding-top: 0; }
+.operator-dropdown .operator-confirm-removal {
+  border-color: var(--color-error-border); color: color-mix(in srgb, var(--color-error) 60%, var(--color-text-primary));
+}
 .operator-dropdown .operator-recovery-trigger { display: inline-grid; place-items: center; width: 44px; min-width: 44px; min-height: 44px; padding: 0; }
-.operator-run-status { flex-shrink: 0; max-width: 50%; font-size: var(--text-xs); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); background: var(--color-bg-muted); }
+.operator-run-status {
+  flex-shrink: 0; max-width: 50%; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm);
+  font-size: var(--text-sm); font-weight: var(--font-medium); line-height: var(--leading-tight);
+  color: var(--color-text-primary); background: var(--color-bg-muted);
+}
 .operator-run-status[data-status="Finished"] { color: var(--color-success); background: var(--color-success-muted); }
 .operator-run-status:is([data-status="Failed"], [data-status="Blocked"], [data-status="Partial success"])  { color: var(--color-warning); background: var(--color-warning-muted); }
-.operator-dropdown .operator-run-outcomes { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-3);
-  font-size: var(--text-xs); color: var(--color-text-primary); }
-.operator-run-status[data-status="In progress"] { color: var(--color-accent); background: var(--color-accent-muted); }
+.operator-dropdown .operator-run-outcomes { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-1) var(--space-3);
+  font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
+.operator-run-status[data-status="In progress"] { color: var(--operator-accent-ink, var(--color-accent)); background: var(--color-accent-muted); }
 .operator-activity-detail, .operator-run-metadata, .operator-scheduling { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-2); }
 .operator-dropdown .operator-activity-reports { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .operator-dropdown .operator-back-action { justify-self: start; display: inline-flex; align-items: center; gap: var(--space-1);
-  border: 0; padding-inline: 0; background: transparent; color: var(--color-text-secondary); }
+  border: 0; padding-inline: var(--space-1); background: transparent; color: var(--color-text-secondary); }
 .operator-dropdown .operator-activity-detail > button, .operator-dropdown .operator-run-metadata > button { justify-self: start; }
 .operator-dropdown .operator-dropdown-actions { padding-top: var(--space-2); border-top: 1px solid var(--color-border-default); }
 .operator-dropdown-actions .operator-primary-action { flex: 0 1 auto; margin-inline-start: auto; }
@@ -291,7 +353,8 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
   .operator-diagnostic-lineage) { display: grid; min-width: 0; gap: var(--space-2); }
 .operator-dropdown :is(.operator-diagnostic-retention, .operator-diagnostic-history, .operator-diagnostic-detail,
   .operator-diagnostic-coverage, .operator-diagnostic-export) { margin: 0; padding: var(--space-3) 0 0; border-top: 1px solid var(--color-border-default); }
-.operator-dropdown .operator-diagnostic-diagnosis { border-inline-start: 2px solid var(--color-accent); padding-inline-start: var(--space-3); }
+.operator-dropdown .operator-diagnostic-evidence { display: grid; min-width: 0; gap: var(--space-4); }
+.operator-dropdown .operator-diagnostic-diagnosis { padding-block-start: var(--space-3); border-top: 1px solid var(--color-border-subtle); }
 .operator-dropdown :is(.operator-diagnostic-timeline, .operator-diagnostic-operations, .operator-diagnostic-capabilities,
   .operator-diagnostic-downloads) { display: grid; min-width: 0; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
 .operator-dropdown :is(.operator-diagnostic-timeline, .operator-diagnostic-operations) > li {
@@ -299,8 +362,8 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
   border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--color-bg-surface); }
 .operator-dropdown :is(.operator-diagnostic-timeline, .operator-diagnostic-operations) > li > button { justify-self: start; }
 .operator-dropdown .operator-diagnostic-event-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
-.operator-dropdown .operator-diagnostic-facts { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2); margin: 0; }
+.operator-dropdown .operator-diagnostic-facts { display: grid; min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--space-3); margin: 0; }
 .operator-dropdown .operator-diagnostic-facts > div { min-width: 0; }
 .operator-dropdown .operator-diagnostic-facts dt, .operator-dropdown .operator-diagnostic-capabilities span { font: inherit; color: var(--color-text-secondary); }
 .operator-dropdown .operator-diagnostic-facts dd { margin: var(--space-1) 0 0; font: inherit; color: var(--color-text-primary); }
@@ -309,7 +372,10 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-dropdown .operator-diagnostic-sources { padding-inline-start: var(--space-4); margin: 0; }
 .operator-dropdown .operator-diagnostic-panel :is(h3, h4, h5) { margin: 0; }
 .operator-run-metadata { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--color-border-default); font-size: var(--text-sm); }
-.operator-dropdown details > summary { cursor: pointer; color: var(--color-accent); padding-block: var(--space-2); }
+.operator-dropdown details > summary {
+  cursor: pointer; color: var(--operator-accent-ink, var(--color-accent)); padding: var(--space-2) var(--space-1);
+  min-height: var(--operator-control-height, 36px); box-sizing: border-box;
+}
 .operator-dropdown .operator-diagnostic-panel > button { justify-self: start; }
 .operator-dropdown .operator-result-item { line-height: var(--leading-normal); }
 .operator-full-id { user-select: all; overflow-wrap: anywhere; }
@@ -324,32 +390,39 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-dropdown label, .operator-dropdown-heading > * { min-width: 0; }
 .operator-dropdown .operator-activity-pages { flex-wrap: wrap; }
 .operator-dropdown-body > .operator-activity-pages:empty { display: none; }
-.operator-manual-review input { width: 100%; min-width: 0; box-sizing: border-box; }
 .operator-effect-notice { padding: var(--space-2) var(--space-3); background: var(--color-warning-muted);
-  border-left: 2px solid var(--color-warning); color: var(--color-text-primary); border-radius: var(--radius-sm); }
-.operator-dropdown .operator-primary-action { background: var(--color-accent); color: var(--color-accent-contrast); border-color: var(--color-accent); }
+  color: var(--color-text-primary); border-radius: var(--radius-md); }
+.operator-dropdown .operator-primary-action {
+  background: var(--color-accent); color: var(--color-accent-contrast); border-color: var(--color-accent); font-weight: var(--font-semibold);
+}
+.operator-dropdown .operator-installed-actions .operator-primary-action:disabled {
+  background: var(--color-bg-muted); border-color: var(--color-border-default); color: var(--color-text-primary);
+}
 .operator-dropdown button.operator-primary-action:hover:not(:disabled) { background: var(--color-accent-hover); }
 .operator-dropdown > footer { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
   padding-top: var(--space-2); border-top: 1px solid var(--color-border-default); }
 .operator-dropdown .operator-dropdown-body > footer { padding-top: var(--space-2); border-top: 1px solid var(--color-border-default); }
-.operator-dropdown-notice { font-size: var(--text-sm); }
-/* On short viewports, scroll the whole panel instead of clipping its fixed controls. */
+.operator-dropdown-body > footer a { display: inline-flex; align-items: center; min-height: var(--operator-control-height); }
+.operator-dropdown-notice, .operator-dropdown-body > .operator-dropdown-muted { font-size: var(--text-sm); }
+.operator-dropdown-body > .operator-dropdown-muted { text-align: center; }
+/* Allow the panel to scroll when a keyboard leaves too little room for a scrollable list. */
+.operator-activity-panel--active .operator-dropdown-view { min-height: 16rem; }
 @media (max-height: 590px) {
-  .operator-dropdown.operator-activity-panel { overflow-y: auto; }
-  .operator-dropdown .operator-dropdown-view { flex: none; }
+  .operator-dropdown .operator-dropdown-view { flex: 1 0 auto; }
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .operator-dropdown.operator-activity-panel { --operator-control-height: 44px; }
 }
 @media (max-width: 640px) {
   .operator-dropdown.operator-activity-panel { width: auto; bottom: var(--operator-bottom, 0px); padding: var(--space-3);
     --operator-height: min(85dvh, calc(100dvh - var(--operator-bottom, 0px) - 16px));
     padding-bottom: max(var(--space-3), env(safe-area-inset-bottom, 0px)); }
-  .operator-dropdown button, .operator-dropdown select, .operator-dropdown input:not([type="checkbox"]), .operator-dropdown .operator-run-search { min-height: 36px; }
-  .operator-dropdown .operator-run-search { min-height: 43.2px; }
-  .operator-dropdown .operator-run-search input { min-height: 0; }
-  .operator-dropdown .header-icon-button { min-width: 36px; }
-  .operator-dropdown .operator-role-button { width: 36px; }
   .operator-dropdown .operator-activity-item, .operator-dropdown .operator-installed-item { padding-inline: var(--space-2); }
-  .operator-dropdown .operator-activity-item nav :is(button, a) { min-height: 36px; }
-  .operator-dropdown .operator-import-actions button { padding-inline: var(--space-2); }
-  .operator-dropdown .operator-catalog-purpose { -webkit-line-clamp: 1; }
-  .operator-dropdown .operator-dropdown-segments [role="tab"] { font-size: var(--text-sm); }
+  .operator-dropdown :is(.operator-import-actions, .operator-installed-manual, .operator-dropdown-actions) button { padding-inline: var(--space-2); }
+  .operator-dropdown .operator-dropdown-segments [role="tab"] { flex: 1 1 auto; font-size: var(--text-sm); }
+  .operator-dropdown .operator-activity-item nav { justify-content: flex-start; gap: 0 var(--space-1); }
+  .operator-dropdown .operator-activity-item nav .operator-cancel-run { margin-inline-start: auto; }
+  .operator-dropdown .operator-import .operator-import-choice { padding: var(--space-3) var(--space-2); gap: var(--space-2); }
+  .operator-dropdown .operator-remove-confirm { padding: var(--space-2); }
+  .operator-dropdown-view .operator-dropdown-actions > button:only-child { flex: 1; }
 }

@@ -204,6 +204,21 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
     expect(writes).toEqual([]);
   });
 
+  it('REQ-OPERATOR-049 AC7: announces the empty activity list after refresh without showing a stale result', async () => {
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    render(() => <OperatorManagementActivity onBackToCatalog={() => {}} />);
+    const activity = within(screen.getByRole('region', { name: 'My activity' }));
+    await activity.findByRole('button', { name: 'View activity-1' });
+    serve = () => pending;
+    fireEvent.click(activity.getByRole('button', { name: 'Refresh activities' }));
+    expect(activity.getByRole('status')).toHaveTextContent(/loading owned activities/i);
+    expect(activity.queryByRole('button', { name: 'View activity-1' })).toBeNull();
+    finish(json({ items: [] }));
+    await waitFor(() => expect(activity.getByRole('status')).toHaveTextContent(/no owned activity/i));
+    expect(activity.getByRole('button', { name: 'Refresh activities' })).toBeEnabled();
+  });
+
   it('shows execution independently of cleanup and reconciles an explicit cancellation', async () => {
     let cancelled = false;
     serve = (url, init) => {

@@ -116,6 +116,20 @@ function catalogMetadata(operator: api.ManagementSummary) {
     <Show when={operator.publication !== undefined}><span>{operator.approved ? 'Approved' : 'Requires approval'} · {catalogStatus(operator.publication ?? null)}</span></Show>
   </>;
 }
+/** Links and pressed buttons retain native Tab and activation. Moving focus must not discard a draft. */
+function navigateSections(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+    || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)
+    || !(event.currentTarget instanceof HTMLElement) || !(event.target instanceof HTMLElement)) return;
+  const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a[href]:not([aria-disabled="true"]), button:enabled'));
+  const index = controls.indexOf(event.target);
+  if (index < 0) return;
+  event.preventDefault();
+  const next = index + (event.key === 'ArrowRight' ? 1 : -1);
+  const target = event.key === 'Home' ? 0 : event.key === 'End' ? controls.length - 1 : (next + controls.length) % controls.length;
+  controls[target].focus();
+}
+
 /** One bounded catalog/detail flow. Authorization is exclusively enforced by the server. */
 const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   const initial = () => new URL(window.location.href);
@@ -168,6 +182,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   let heading: HTMLHeadingElement | undefined;
   let registerButton: HTMLButtonElement | undefined;
   let sourceInput: HTMLInputElement | undefined;
+  let searchButton: HTMLButtonElement | undefined;
   let searchInput: HTMLInputElement | undefined;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   const cancelSearch = () => { if (searchTimer) clearTimeout(searchTimer); searchTimer = undefined; };
@@ -195,7 +210,13 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     if (recoveryPending()) return;
     updates.stop();
     cancelSearch(); setRegistering(false); setPat(''); setError(''); setNotice(''); setStale(false);
-    setSelected(id); syncUrl(id, query()); queueMicrotask(() => heading?.focus());
+    const previous = selected();
+    setSelected(id); syncUrl(id, query());
+    queueMicrotask(() => {
+      if (!active) return;
+      const row = id ? null : document.getElementById(`operator-catalog-action-${previous}`);
+      (row ?? heading)?.focus();
+    });
   }
   const popstate = () => {
     updates.reset();
@@ -292,6 +313,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     cancelSearch();
     if (searchOpen()) {
       setSearchOpen(false); setSearch(''); changeQuery({ query: '', cursor: '', profile: '', state: '' }, false);
+      searchButton?.focus();
     } else { setSearchOpen(true); queueMicrotask(() => searchInput?.focus()); }
   };
   const register = () => { setRegistering(true); setPat(''); queueMicrotask(() => sourceInput?.focus()); };
@@ -324,7 +346,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   return <div class={['operator-management', { 'is-embedded': props.isAdmin }]} role={props.isAdmin ? undefined : 'main'}>
     <div class="admin-page">
       <header class="admin-page-header"><h1 ref={heading} tabindex="-1">Operators</h1>
-        <nav class="operator-sections" aria-label="Operators navigation"><Show when={!props.isAdmin}><a href="/app">Back to workspace</a></Show>
+        <nav class="operator-sections" aria-label="Operators navigation" onKeyDown={navigateSections}><Show when={!props.isAdmin}><a href="/app">Back to workspace</a></Show>
           <Show when={props.isAdmin}><a href="/operators?view=permissions" aria-disabled={navigationLocked()}
             aria-current={accessOpen() ? 'page' : undefined} onClick={event => showSection(event, 'permissions')}>Access &amp; Permissions</a></Show>
           <a href="/operators" aria-disabled={navigationLocked()} aria-current={catalogVisible() ? 'page' : undefined} onClick={event => showSection(event, 'catalog')}>Catalog</a>
@@ -335,7 +357,8 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
         </nav>
       </header>
       <Show when={!props.isAdmin || !accessOpen()} fallback={<ManagementAccessPanel pending={setBusy} />}>
-      <Show when={!props.isAdmin || !submissions()} fallback={<OperatorSubmissions Picker={GrantFields} choices={choices()} busy={busy()} setBusy={setBusy} />}>
+      <Show when={!props.isAdmin || !submissions()} fallback={<OperatorSubmissions Picker={GrantFields} choices={choices()}
+        choicesError={choicesError()} retryChoices={loadChoices} busy={busy()} setBusy={setBusy} />}>
       <Show when={!activityView()} fallback={<OperatorManagementActivity installationId={invocationId() || undefined} onBackToCatalog={event => showSection(event, 'catalog')} />}>
       {feedback('')}
       <Show when={choicesError() && !catalogError()}><p role="alert" class="operator-message">Identity choices and limits are unavailable. <a href="/admin/environment/access">Manage identities in Environment</a> or <button type="button" class="admin-secondary-button" onClick={() => void loadChoices()}>Retry choices</button>.</p></Show>
@@ -361,14 +384,15 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
       </>}>
         <section class="admin-panel operator-panel" aria-label="Operator catalog">
           <div class="operator-section-heading"><h2>Available operators</h2><div class="operator-actions">
-            <button type="button" class="admin-icon-button" aria-label="Search operators" title="Search operators" aria-controls="operator-search" aria-expanded={searchOpen() ? 'true' : 'false'} onClick={toggleSearch}>
+            <button ref={searchButton} type="button" class="admin-icon-button" aria-label="Search operators" title="Search operators" aria-controls="operator-search" aria-expanded={searchOpen() ? 'true' : 'false'} onClick={toggleSearch}>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={mdiLayersSearch} /></svg></button>
             <Show when={!denied(catalogError()) && choices()?.canRegister !== false}><button ref={registerButton} class="admin-primary-button" disabled={busy()} onClick={register}>Register operator</button></Show>
           </div></div>
           <p>{props.isAdmin ? 'Manage shared registrations or inspect approved submissions. Each version has its own audience.'
             : 'Choose a verified operator. Installing a version does not enable new runs.'}</p>
           <Show when={searchOpen()}><div id="operator-search" class="admin-form-grid">
-            <label class="admin-form-field"><span>Search operators</span><input ref={searchInput} type="search" maxlength="256" value={search()} onInput={event => typeSearch(event.currentTarget.value)} /></label>
+            <label class="admin-form-field"><span>Search operators</span><input ref={searchInput} type="search" maxlength="256" value={search()} onInput={event => typeSearch(event.currentTarget.value)}
+              onKeyDown={event => { if (event.key === 'Escape' && !event.isComposing) { event.preventDefault(); toggleSearch(); } }} /></label>
             <label class="admin-form-field"><span>Category</span><select value={query().profile ?? ''} onChange={event => filter('profile', event.currentTarget.value)}>
               <option value="">All categories</option><option value="conductor">Conductor</option><option value="dispatcher">Dispatcher</option></select></label>
             <label class="admin-form-field"><span>Status</span><select value={query().state ?? ''} onChange={event => filter('state', event.currentTarget.value)}>
@@ -385,7 +409,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
                 <div><div class="operator-identity"><strong>{name(operator)}</strong><span class="settings-beta-badge operator-type-pill">{category(operator)}</span></div><p class="admin-help-text">{operator.description || 'Open this operator to review its verified versions and purpose.'}</p>
                   <div class="operator-catalog-meta"><Show when={props.isAdmin && !('catalogOnly' in operator)}><span>Shared registration</span></Show>{catalogMetadata(operator)}</div>
                   <Show when={props.isAdmin}><CatalogUpdateStatus operator={operator} updates={updates} /></Show></div>
-                <button class={rowAction(operator) === 'Review update' ? 'admin-primary-button' : 'admin-secondary-button'} disabled={busy()} aria-label={`${rowAction(operator)} ${name(operator)}`}
+                <button id={`operator-catalog-action-${operator.id}`} class={rowAction(operator) === 'Review update' ? 'admin-primary-button' : 'admin-secondary-button'} disabled={busy()} aria-label={`${rowAction(operator)} ${name(operator)}`}
                   onClick={() => navigate(operator.id)}>{rowAction(operator)}</button>
               </li>}</For></ul>
             </Show>
@@ -414,9 +438,11 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
               <GrantFields title="Initial invoker" value={registrationInvokers()} choices={choices()} onChange={setRegistrationInvokers} />
               <PolicyFields title="Operator" profile={profile()} routes={choices()?.managedRoutes} value={registrationPolicy()} sourceResponseMax={sourceBytes(choices()?.ceiling.sourceResponseBytes)} capabilities={choices()?.ceiling.capabilities ?? []} profiles={profile() === 'dispatcher' ? [] : choices()?.ceiling.resourceProfileIds ?? []} onChange={setRegistrationPolicy} />
               <p class="admin-help-text">Select initial capabilities and scope within Environment limits. Operator capabilities can be edited later; changing them disables enabled installations until explicitly re-enabled.</p>
-              <div class="operator-actions"><button class="admin-primary-button" type="submit" disabled={!canRegister()}>Register source</button></div>
               </fieldset>
-              <button class="admin-secondary-button" type="button" disabled={busy()} onClick={closeRegistration}>Cancel registration</button>
+              <div class="operator-actions">
+                <button class="admin-primary-button" type="submit" disabled={!canRegister()}>Register source</button>
+                <button class="admin-secondary-button" type="button" disabled={busy()} onClick={closeRegistration}>Cancel registration</button>
+              </div>
             </form>
           </section>
         </Show>
@@ -432,7 +458,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
 const LineField: Component<{ label: string; values: string[]; onChange: (values: string[]) => void; hint: string }> = props => {
   const [draft, setDraft] = createSignal('');
   createEffect(() => props.values.join('\n'), value => {
-    if (lines(draft()).join('\n') !== value) setDraft(value);
+    if (lines(untrack(draft)).join('\n') !== value) setDraft(value);
   });
   return <label class="admin-form-field"><span>{props.label}</span><textarea aria-label={props.label} rows="3" maxlength="32768" value={draft()} onInput={event => {
     const value = event.currentTarget.value; setDraft(value);
@@ -465,7 +491,12 @@ const OperatorSwitch: Component<{ label: string; name?: string; help?: string; c
     <label class="operator-automatic-field">
       <span>{props.label}</span>
       <input type="checkbox" role="switch" aria-label={props.name ?? props.label} aria-describedby={props.help ? helpId : undefined}
-        checked={props.checked} disabled={props.disabled} onChange={event => props.onChange(event.currentTarget.checked)} />
+        checked={props.checked} disabled={props.disabled} onChange={event => {
+          const input = event.currentTarget;
+          props.onChange(input.checked);
+          // Server-owned choices remain at the confirmed value while saving.
+          if (input.checked !== props.checked) input.checked = props.checked;
+        }} />
     </label>
     <Show when={props.help}><small id={helpId} class="admin-help-text">{props.help}</small></Show>
   </div>;
@@ -781,10 +812,10 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
         {props.feedback('publication')}
       </OperatorPublication>
     </Show>
-    <nav class="admin-routing-nav operator-section-nav" aria-label="Operator sections">
-      <button type="button" aria-pressed={section() === 'installed' ? 'true' : 'false'} onClick={() => openSection('installed')}>Installed version</button>
-      <button type="button" aria-pressed={section() === 'versions' ? 'true' : 'false'} onClick={() => openSection('versions')}>Versions &amp; updates</button>
-      <button type="button" aria-pressed={section() === 'permissions' ? 'true' : 'false'} onClick={() => openSection('permissions')}>Permissions</button>
+    <nav class="admin-routing-nav operator-section-nav" aria-label="Operator sections" onKeyDown={navigateSections}>
+      <button type="button" aria-controls="operator-installed" aria-pressed={section() === 'installed' ? 'true' : 'false'} onClick={() => openSection('installed')}>Installed version</button>
+      <button type="button" aria-controls="operator-versions" aria-pressed={section() === 'versions' ? 'true' : 'false'} onClick={() => openSection('versions')}>Versions &amp; updates</button>
+      <button type="button" aria-controls="operator-permissions" aria-pressed={section() === 'permissions' ? 'true' : 'false'} onClick={() => openSection('permissions')}>Permissions</button>
     </nav>
     <section id="operator-installed" hidden={section() !== 'installed'} class="admin-panel operator-panel admin-routing-pane" aria-label="Installed version">
       <h2>Installed version</h2>
@@ -1181,6 +1212,7 @@ export const ManagementAccessPanel: Component<{ pending?: (saving: boolean) => v
       <Show when={limitsConflict()}><p role="alert">Review the limits above. Turn off conflicting choices or restore their required actions before saving.</p></Show>
       <div class="operator-actions"><button type="submit" class="admin-primary-button" disabled={!canSave()}>Save management access</button></div>
     </fieldset></form></Show>
+    <Show when={busy()}><p class="operator-message" role="status">Saving management access…</p></Show>
     <Show when={error()}><div role="alert" class={['operator-message', { 'operator-activity-state': !current() }]}>
       <p class="admin-help-text">{error()}</p><button class="admin-secondary-button" disabled={busy()} onClick={() => void load()}>Refresh management access</button></div></Show>
     <Show when={notice()}><p class="operator-message" data-state="saved" role="status">{notice()}</p></Show>

@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onSettled, type Component } from 'solid-js';
+import { For, Show, createEffect, createSignal, createUniqueId, onSettled, type Component } from 'solid-js';
 import type { OperatorActivitySummary } from '../api/operator-activities';
 import { runOutcome, transientRunRead } from '../lib/operator-outcome';
 import OperatorImpact from './OperatorImpact';
@@ -100,6 +100,7 @@ function diagnosisOverview(snapshot: DiagnosticSummary, run?: OperatorActivitySu
 /** Manual metadata reads only. Component lifetime owns responses and download URLs. */
 const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?: boolean; run?: OperatorActivitySummary;
   embedded?: boolean; registerRefresh?: (refresh?: () => void) => void }> = props => {
+  const evidenceId = createUniqueId();
   const [technical, setTechnical] = createSignal(false);
   const [opened, setOpened] = createSignal(false);
   const [summary, setSummary] = createSignal<DiagnosticSummary>();
@@ -279,9 +280,11 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
           <Show when={info().logging}><p>{info().logging}</p></Show>
           <Show when={info().next}><p>Next: {info().next}</p></Show>
           <small>Verified <time datetime={new Date(value().capturedAt).toISOString()}>{formatOperatorTimestamp(value().capturedAt)}</time></small>
-          <button type="button" aria-expanded={technical() ? 'true' : 'false'} onClick={() => setTechnical(show => !show)}>Technical details</button>
+          <button type="button" id={`${evidenceId}-toggle`} aria-expanded={technical() ? 'true' : 'false'}
+            aria-controls={technical() ? evidenceId : undefined} onClick={() => setTechnical(show => !show)}>Technical details</button>
         </>}</Show>
         <Show when={!props.openOnMount || technical()}>
+        <section class="operator-diagnostic-evidence" id={evidenceId} aria-labelledby={props.openOnMount ? `${evidenceId}-toggle` : undefined}>
         <Show when={props.openOnMount}><p>Activity ID: <span class="operator-full-id">{props.activityId}</span></p></Show>
         <div class="operator-diagnostic-diagnosis">
           <h4>Evidence summary</h4>
@@ -447,6 +450,7 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
               : 'The download covers only retained records.'}</p>
             <Show when={download()}>{url => <a href={url()} download={`${props.activityId}-diagnostics.json`}>Save metadata (.json)</a>}</Show>
           </></Show>
+        </section>
         </section>
         </Show>
       </>}</Show>

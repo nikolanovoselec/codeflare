@@ -63,7 +63,7 @@ const OperatorGrantPicker: Component<{
     }
   }
   return <div class="operator-grant-picker">
-    <span class="admin-help-text" aria-live="polite">{selected().length} selected</span>
+    <span id={`${id}-count`} class="admin-help-text" aria-live="polite" aria-atomic="true">{selected().length} selected</span>
     <Show when={selected().length}><div class="operator-grant-chips"><For each={selected()}>{item =>
       <button type="button" disabled={!props.choices} aria-label={`Remove ${selectionLabel(item)}`} onClick={() => toggle(item)}>
         <span>{selectionLabel(item)}</span>
@@ -73,7 +73,7 @@ const OperatorGrantPicker: Component<{
     <div class="admin-form-field operator-grant-search">
       <Icon path={mdiMagnify} size={18} aria-hidden="true" />
       <input ref={input} type="text" role="combobox" autocomplete="off" spellcheck={false} aria-label={prompt()} placeholder={prompt()}
-        disabled={!props.choices} aria-expanded={open() ? 'true' : 'false'} aria-controls={open() ? id : undefined} aria-autocomplete="list"
+        disabled={!props.choices} aria-describedby={`${id}-count`} aria-expanded={open() ? 'true' : 'false'} aria-controls={open() ? id : undefined} aria-autocomplete="list"
         aria-activedescendant={open() && matches()[active()] !== undefined ? optionId(active()) : undefined}
         value={query()} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={close} onKeyDown={navigate}
         onInput={event => { setQuery(event.currentTarget.value); setActive(-1); setOpen(true); }} />

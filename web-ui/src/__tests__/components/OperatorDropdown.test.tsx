@@ -247,6 +247,54 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     name: 'Release brief', version: 'v2', description: 'Report the newest release.', repositoryUrl: 'https://github.com/acme/brief',
     bundleDigest: 'a'.repeat(64), permissions: ['GitHub read', 'Inference'], destinations: ['api.github.com'],
     setup: ['repository'], limits: { automatic: false, sourceResponseBytes: 1048576, operationLimit: 100 }, installed: null };
+  it('REQ-OPERATOR-235 AC2: describes each release before review and the disabled copy before activation', async () => {
+    server.catalog = [card, { ...card, releaseId: 'v1', version: 'v1', description: 'List older releases.', permissions: [] }];
+    await open('Catalog');
+    const latest = await screen.findByRole('button', { name: 'Review Release brief v2' });
+    expect(latest).toHaveAccessibleDescription(/Report the newest release.*GitHub read.*Inference/);
+    expect(screen.getByRole('button', { name: 'Review Release brief v1' })).toHaveAccessibleDescription(/List older releases/);
+    await fireEvent.click(latest);
+    expect(await screen.findByRole('button', { name: 'Activate' })).toHaveAccessibleDescription(/creates a disabled Catalog copy/i);
+    await fireEvent.click(screen.getByRole('button', { name: 'Catalog' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Review Release brief v2' })).toHaveFocus());
+    expect(server.mutations).toEqual([]);
+  });
+
+  it('REQ-OPERATOR-086 AC3/7: identifies same-name runs by context and describes page-local filters and outcomes', async () => {
+    server.page.push({ ...row('run-2'), context: 'acme/web', executionStatus: 'failed' });
+    server.nextCursor = 'run-2';
+    await open();
+    const view = await screen.findByRole('button', { name: 'View run-2' });
+    const failed = screen.getByRole('article', { name: /Renovate Dispatcher.*acme\/web/ });
+    expect(failed).toContainElement(view);
+    expect(view).toHaveAccessibleDescription(/Renovate Dispatcher.*Failed/);
+    expect(screen.getByRole('button', { name: 'View run-1' })).toHaveAccessibleDescription(/Renovate Dispatcher.*Finished/);
+    expect(screen.getByRole('searchbox', { name: 'Find a run' })).toHaveAccessibleDescription(/current page/i);
+    expect(screen.getByRole('combobox', { name: 'Filter runs by operator' })).toHaveAccessibleDescription(/current page/i);
+    await fireEvent.click(view);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Back to activities' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'View run-2' })).toHaveFocus());
+    expect(server.mutations).toEqual([]);
+  });
+
+  it('REQ-OPERATOR-099 AC3/5: distinguishes Run once targets and announces effects and scheduling before start', async () => {
+    server.installations = [installation(), installation({ id: 'other', installationName: 'Restricted', canInvoke: false })];
+    server.installCursor = 'older-installations';
+    await open('My Operators');
+    const allowed = within(await screen.findByRole('article', { name: 'Updates' }));
+    const restricted = within(screen.getByRole('article', { name: 'Restricted' }));
+    expect(screen.getByRole('searchbox', { name: 'Find an installed operator' })).toHaveAccessibleDescription(/current page/i);
+    const run = allowed.getByRole('button', { name: 'Run once' });
+    expect(run).toHaveAccessibleDescription(/Updates.*acme\/updates/);
+    const blocked = restricted.getByRole('button', { name: 'Run once' });
+    expect(blocked).toBeDisabled();
+    expect(blocked).toHaveAccessibleDescription(/Restricted.*Invocation permission required/);
+    await fireEvent.click(run);
+    expect(await screen.findByRole('button', { name: 'Start one run' })).toHaveAccessibleDescription(/Synthetic package effect disclosure.*Automatic runs: off.*unchanged/);
+    expect(server.prepared).toEqual({});
+    expect(server.mutations).toEqual([]);
+  });
+
   it('REQ-OPERATOR-099/226: reviews permissions by keyboard and activates once into the owner’s settings without running', async () => {
     server.catalog = [card];
     server.installations = [installation({ origin: 'catalog', canManage: false, enabled: false, revision: 1, version: card.version })];
@@ -437,6 +485,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await fireEvent.input(input, { target: { value: 'Summarize releases for owner/project.\nOperator source: acme/brief' } });
     await waitFor(() => expect(send).toBeEnabled());
     expect(screen.getByText(/Source: acme\/brief/)).toHaveTextContent('GitHub read: owner/project');
+    expect(send).toHaveAccessibleDescription(/Pi #1.*Source: acme\/brief.*GitHub read: owner\/project/);
     expect(screen.queryByText(/GitHub read: .*acme\/brief/)).toBeNull();
     expect(server.mutations).toEqual([]);
   });
@@ -462,6 +511,8 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await open('My Operators');
     await fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Import build or ZIP' }));
+    expect(screen.getByLabelText('Operator package')).toHaveAccessibleDescription(/ZIP.*cannot verify the publisher/i);
+    expect(screen.getByRole('button', { name: 'Install private copy' })).toHaveAccessibleDescription(/starts disabled/i);
     const file = new File(['fixture'], 'release.zip', { type: 'application/zip' });
     await fireEvent.change(screen.getByLabelText('Operator package'), { target: { files: [file] } });
     expect(server.mutations).toEqual([]);
@@ -498,6 +549,8 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await open('My Operators');
     await fireEvent.click(await screen.findByRole('button', { name: 'Submit to Catalog' }));
     expect(await screen.findByText('Describe the output.')).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Description for the Catalog' })).toHaveAccessibleDescription(/Describe the output/);
+    expect(screen.getByRole('button', { name: 'Submit for review' })).toHaveAccessibleDescription(/settings.*schedule.*stay private/i);
     expect(screen.queryByRole('button', { name: 'Check for a newer release' })).toBeNull();
     expect(screen.getByText('GitHub read')).toBeVisible();
     expect(server.mutations).toEqual([]);

@@ -62,6 +62,7 @@ describe('REQ-OPERATOR-049: operator task hierarchy', () => {
     expect(toggle).not.toBeChecked();
     expect(toggle).toHaveAccessibleDescription(/My Operators/);
     fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked(); // Never show an unconfirmed restriction as active.
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Persistent' })).toBeChecked());
     expect(changes).toEqual([['/api/operator-management/installations/installation-1/persistence', {
       revision: 2, operatorRevision: 3, persistenceRevision: 0, persistent: true }]]);
@@ -111,6 +112,62 @@ describe('REQ-OPERATOR-049: operator task hierarchy', () => {
         }
       }
     } finally { styles.remove(); }
+  });
+
+  it('REQ-OPERATOR-049 AC6/7: moves keyboard focus across available destinations without navigating or discarding edits', async () => {
+    render(() => <OperatorManagement isAdmin canUse={false} />);
+    const nav = within(screen.getByRole('navigation', { name: 'Operators navigation' }));
+    const catalog = nav.getByRole('link', { name: 'Catalog' });
+    const access = nav.getByRole('link', { name: 'Access & Permissions' });
+    const submissions = nav.getByRole('link', { name: 'Submissions' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Register operator' }));
+    const source = screen.getByRole('textbox', { name: 'GitHub repository URL' });
+    fireEvent.input(source, { target: { value: operator.repositoryUrl } });
+    catalog.focus();
+    fireEvent.keyDown(catalog, { key: 'ArrowRight' });
+    expect(submissions).toHaveFocus();
+    fireEvent.keyDown(submissions, { key: 'ArrowRight' });
+    expect(access).toHaveFocus();
+    fireEvent.keyDown(access, { key: 'End' });
+    expect(submissions).toHaveFocus();
+    fireEvent.keyDown(submissions, { key: 'Home' });
+    expect(access).toHaveFocus();
+    fireEvent.keyDown(access, { key: 'ArrowLeft', altKey: true });
+    expect(access).toHaveFocus();
+    expect(nav.getByRole('link', { current: 'page' })).toBe(catalog);
+    expect(source).toHaveValue(operator.repositoryUrl);
+    expect(location.search).toBe('');
+  });
+
+  it('REQ-OPERATOR-049 AC6/7: traverses installed sections by keyboard without selecting a version or leaving the active pane', async () => {
+    await open();
+    const nav = within(screen.getByRole('navigation', { name: 'Operator sections' }));
+    const installed = nav.getByRole('button', { name: 'Installed version' });
+    const permissions = nav.getByRole('button', { name: 'Permissions' });
+    installed.focus();
+    fireEvent.keyDown(installed, { key: 'ArrowLeft' });
+    expect(permissions).toHaveFocus();
+    expect(installed).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(permissions);
+    expect(screen.getByRole('region', { name: 'Access grants' })).toBeVisible();
+    expect(permissions).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('REQ-OPERATOR-067 AC3: Escape closes a pending search, clears filters and returns focus to Search', async () => {
+    render(() => <OperatorManagement isAdmin />);
+    const toggle = await screen.findByRole('button', { name: 'Search operators' });
+    fireEvent.click(toggle);
+    const input = screen.getByRole('searchbox', { name: 'Search operators' });
+    await waitFor(() => expect(input).toHaveFocus());
+    fireEvent.change(screen.getByRole('combobox', { name: 'Category' }), { target: { value: 'dispatcher' } });
+    fireEvent.input(input, { target: { value: 'draft' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(toggle).toHaveFocus();
+    expect(location.search).toBe('');
+    fireEvent.click(toggle);
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('');
   });
 
   it('keeps unavailable activity and retry inside the list panel and restores its empty state', async () => {

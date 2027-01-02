@@ -111,7 +111,7 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
         <Show when={!previewLoading() && preview()}>{value => <Show when={value().application?.controlVersion === 1}
           fallback={<p>This installed version does not expose the application control contract. Install a compatible release before starting {value().name}.</p>}>
           <Show when={review()} fallback={<p role="alert">Saved repository unavailable. Review the installation settings.</p>}>
-            <h2>Run {value().name}</h2><p>{value().version}</p>
+            <div class="operator-identity"><h2>Run {value().name}</h2><small>{value().version}</small></div>
             <p>{value().description}</p>
             <p>Uses the saved configuration, your invocation grant and the input below. Nothing runs until you start it.</p>
             <form onSubmit={event => { event.preventDefault(); if (event.currentTarget.checkValidity()) invoke(); }}><fieldset disabled={busy() || uncertain()}>
@@ -128,12 +128,12 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
       <p>Only activities initiated by your authenticated identity. Status reads do not drive work or renew authorization.</p>
       <Show when={listUnavailable()}><p class="operator-activity-state" role="alert">{error()}</p></Show>
       <Show when={loading()}><p class="operator-activity-state" role="status">Loading owned activities…</p></Show>
-      <Show when={!loading() && !error()}><Show when={items().length} fallback={<p class="operator-activity-state">No owned activity.</p>}>
-        <ul class="operator-list"><For each={items()}>{item => <li><strong>{item.operatorId}</strong><p>{item.activityId}</p>
+      <Show when={!loading() && !error()}><Show when={items().length} fallback={<p class="operator-activity-state" role="status">No owned activity.</p>}>
+        <ul class="operator-list operator-owned-activities"><For each={items()}>{item => <li><strong>{item.operatorId}</strong><p>{item.activityId}</p>
           <p>Execution: {item.executionStatus} · Cleanup: {item.cleanupStatus} · Collection: {item.collectionStatus}</p>
           <p>Updated {formatOperatorTimestamp(item.updatedAt)}{Date.now() - new Date(item.updatedAt).getTime() > 120000 ? ' · Stale observation — refresh before acting' : ''}</p>
-          <Show when={item.authFailure}>{failure => <p>{piAuthFailureTitle(failure())}</p>}</Show>
-          <Show when={item.attention && !item.authFailure}><p>Needs attention</p></Show>
+          <Show when={item.authFailure}>{failure => <p class="operator-activity-attention">{piAuthFailureTitle(failure())}</p>}</Show>
+          <Show when={item.attention && !item.authFailure}><p class="operator-activity-attention">Needs attention</p></Show>
           <div class="operator-actions"><button class="admin-secondary-button" disabled={busy()} onClick={() => void read(item.activityId)}>View {item.activityId}</button>
             <Show when={working.has(item.executionStatus)}><button class="admin-secondary-button" disabled={busy() || uncertain() || item.executionStatus === 'cancel-requested'} aria-label={`Cancel ${item.activityId}`} onClick={() => void perform(() => api.cancelOwnedActivity(item.activityId), 'Cancellation requested. Already-admitted effects cannot be undone.')}>Cancel activity</button></Show>
             <Show when={item.executionStatus === 'waiting'}><button class="admin-secondary-button" disabled={busy() || uncertain()} aria-label={`Continue ${item.activityId}`} onClick={() => void perform(() => api.continueOwnedActivity(item.activityId), 'Continuation requested with current authorization.')}>Continue activity</button></Show>
@@ -141,7 +141,7 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
         </li>}</For></ul>
       </Show></Show>
     </section>
-    <Show when={detailLoading()}><p role="status">Loading activity detail…</p></Show>
+    <Show when={detailLoading()}><p class="admin-status-text" role="status">Loading activity detail…</p></Show>
     <Show when={detail()}>{value => <section class="admin-panel operator-panel"><h2>Activity detail</h2><p>Activity ID: {value().activityId}</p>
       <p>Execution: {value().executionStatus} · Cleanup: {value().cleanupStatus}</p>
       <Show when={nativeSelection(value().inferenceSelection)}>{selection => <p>Inference: Pi built-in providers · {selection().provider} / {selection().model} · {nativeReasoningLabel(selection())}</p>}</Show>

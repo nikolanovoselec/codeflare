@@ -14,6 +14,41 @@ const trustSources = {
 
 const layouts = [
   {
+    path: 'src/ui/agent-widget.ts',
+    pristine: '1f7707a47f4e5cce1773ff7a9a9a3e55501699acbcbcb19c5598b3304bcdd700',
+    prepared: '36b7ef314972aa8b589217e975a5dda31f7e2d85d192651c1fd0c0eccc6fb4cc',
+    replacements: [
+      ['// ---- Widget manager ----',
+        `// Only painted rows need context usage. The child SDK computes the same
+// percentage directly without summing lifetime tokens or scanning other runs.
+const usageBySession = new WeakMap<object, {
+  id: string; leaf: string | null; model: unknown; window?: number; percent: number | null;
+}>();
+function widgetPercent(record: Subagent): number | null {
+  const session = record.subagentSession?.session;
+  if (!session) return null;
+  try {
+    const model = session.model;
+    // Virtual routes may change their effective limits without a new leaf.
+    if (!model || model.api === "pi-virtual") {
+      usageBySession.delete(session);
+      return session.getContextUsage()?.percent ?? null;
+    }
+    const id = session.sessionManager.getSessionId(), leaf = session.sessionManager.getLeafId();
+    const previous = usageBySession.get(session);
+    if (previous && previous.id === id && previous.leaf === leaf && previous.model === model
+        && previous.window === model.contextWindow) return previous.percent;
+    const percent = session.getContextUsage()?.percent ?? null;
+    usageBySession.set(session, { id, leaf, model, window: model.contextWindow, percent });
+    return percent;
+  } catch { return null; }
+}
+
+// ---- Widget manager ----`],
+      ['contextPercent: record.getContextPercent(),', 'get contextPercent() { return widgetPercent(record); },'],
+    ],
+  },
+  {
     path: 'src/index.ts',
     pristine: '5b838932b686e57ac5f14976de2153dde803968bf54b31fd0b31279a2d082084',
     prepared: '1441b88b37374b5e7cc8324c6ec7d4c21dc08c2a24c511f9a3a3f792c477c556',
@@ -263,7 +298,7 @@ function readRegular(path) {
 }
 
 export function patchPiSubagentsNotifications(root) {
-  for (const path of [root, join(root, 'src'), join(root, 'src/observation'), join(root, 'src/lifecycle')]) {
+  for (const path of [root, join(root, 'src'), join(root, 'src/observation'), join(root, 'src/lifecycle'), join(root, 'src/ui')]) {
     const info = lstatSync(path);
     if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`Unsafe subagents directory: ${path}`);
   }

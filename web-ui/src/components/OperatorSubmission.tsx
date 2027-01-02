@@ -1,4 +1,4 @@
-import { Show, createSignal, onSettled, type Component } from 'solid-js';
+import { Show, createSignal, createUniqueId, onSettled, type Component } from 'solid-js';
 import { mdiChevronLeft, mdiLockOutline, mdiSendOutline, mdiTagOutline } from '@mdi/js';
 import { checkGithubSubmission, getPrivateSubmission, submitGithubSubmission, submitPrivateRelease, type InstalledOperator } from '../api/operator-management';
 import { createRequest } from '../hooks/createRequest';
@@ -10,6 +10,8 @@ type Candidate = NonNullable<Awaited<ReturnType<typeof checkGithubSubmission>>['
 const pin = ({ releaseId, revision, submissionRevision, controlsRevision }: Draft) => ({ releaseId, revision, submissionRevision, controlsRevision });
 
 const OperatorSubmission: Component<{ item: InstalledOperator; pending: (value: boolean) => void; close: (message?: string) => void }> = props => {
+  const feedback = createUniqueId();
+  const disclosure = createUniqueId();
   const [description, setDescription] = createSignal('');
   const [operation, setOperation] = createSignal<'checking' | 'submitting'>();
   const pending = () => !!operation();
@@ -71,15 +73,16 @@ const OperatorSubmission: Component<{ item: InstalledOperator; pending: (value: 
             <Show when={preview() || props.item.version !== item().version && item().source === 'github-release'}>
               <p role="status">Your private copy stays on {props.item.version}.</p>
             </Show>
-            <Show when={!preview() && item().feedback}><div class="operator-catalog-note"><div><strong>Changes requested</strong><p>{item().feedback}</p></div></div></Show>
+            <Show when={!preview() && item().feedback}><div id={feedback} class="operator-catalog-note"><div><strong>Changes requested</strong><p>{item().feedback}</p></div></div></Show>
             <label>Description for the Catalog<textarea rows="4" maxlength="4096" required value={description()}
+              aria-describedby={!preview() && item().feedback ? feedback : undefined}
               disabled={!editable() || pending() || uncertain()} onInput={event => setDescription(event.currentTarget.value)} /></label>
             <div class="operator-dropdown-heading"><span>Access</span><strong>{displayed().permissions.join(' · ') || 'None'}</strong></div>
             <Show when={preview()}>{candidate => <>
               <div class="operator-dropdown-heading"><span>Destinations</span><strong>{candidate().destinations.join(' · ') || 'None'}</strong></div>
               <div class="operator-dropdown-heading"><span>Setup</span><strong>{candidate().setup.join(' · ') || 'None'}</strong></div>
             </>}</Show>
-            <p class="operator-catalog-note"><Icon path={mdiLockOutline} size={16} aria-hidden="true" />Only the build and description go to review. Your connections, settings, schedule and run history stay private.</p>
+            <p id={disclosure} class="operator-catalog-note"><Icon path={mdiLockOutline} size={16} aria-hidden="true" />Only the build and description go to review. Your connections, settings, schedule and run history stay private.</p>
             <Show when={!preview() && !item().valid}><p role="alert">This package no longer meets the Catalog policy.</p></Show>
             <Show when={uncertain()}><p role="alert">Submission not confirmed. Check its status before trying again.</p></Show>
             <Show when={!preview() && !uncertain() && item().source === 'github-release' && (item().status === 'approved' || item().status === 'changes')}>
@@ -95,7 +98,7 @@ const OperatorSubmission: Component<{ item: InstalledOperator; pending: (value: 
                   : item().status === 'approved' ? 'Approved · not published' : 'Not yet published'}</small>
               </Show>
               <Show when={editable() && !uncertain()} fallback={<button type="button" disabled={pending()} onClick={() => void refetch()}>Refresh status</button>}>
-                <button type="button" class="operator-primary-action" disabled={disabled()} onClick={() => void submit()}>
+                <button type="button" class="operator-primary-action" aria-describedby={disclosure} disabled={disabled()} onClick={() => void submit()}>
                   <Icon path={mdiSendOutline} size={16} aria-hidden="true" />{operation() === 'submitting' ? 'Submitting…' : 'Submit for review'}</button>
               </Show>
             </div>

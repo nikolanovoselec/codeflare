@@ -6,9 +6,13 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2027-01-02
 
+- [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface), [REQ-OPERATOR-086](operators.md#req-operator-086-dropdown-runs-and-installed-workspace): Operator screens follow your type size and accent, with larger touch targets and keyboard navigation. Review actions, permission changes and save results stay beside the copy or submission they affect.
+
+- [REQ-AGENT-367](agents.md#req-agent-367-pi-tool-turn-responsiveness), [REQ-AGENT-161](agents.md#req-agent-161-pi-startup-header-terminal-width-safety), [REQ-AGENT-267](agents.md#req-agent-267-repository-only-pi-session-status), [REQ-AGENT-081](agents.md#req-agent-081-rpiv-todo-session-isolation): Code skips repeated work when redrawing the header, showing agent progress and checking the current branch. Routine task results carry less deleted history without losing details from explicit reads.
+
 - [REQ-AGENT-369](agents.md#req-agent-369-approved-local-check-setup): Missing test imports now point to the owning check’s approval flow even in short output. Setup and test collection are reported separately.
 
-- [REQ-OPERATOR-247](operators.md#req-operator-247-delegated-scheduled-catalog-review): Assigned managers can explicitly delegate approval of exact submitted versions to a scheduled Catalog copy. Flagged concerns remain pending for an administrator. Approval never publishes or installs.
+- [REQ-OPERATOR-247](operators.md#req-operator-247-delegated-scheduled-catalog-review), [REQ-OPERATOR-251](operators.md#req-operator-251-scheduled-catalog-review-authority), [REQ-OPERATOR-252](operators.md#req-operator-252-administrator-review-of-scheduled-decisions): Assigned managers can explicitly delegate approval of exact submitted versions to a scheduled Catalog copy without authorizing publication or installation. Flagged submissions stay pending for an administrator.
 
 - [REQ-OPERATOR-246](operators.md#req-operator-246-read-only-catalog-update-safety-review): Ask for a read-only, build-specific safety assessment in Catalog, Vibe or Code before deciding whether to approve an update.
 
@@ -16,9 +20,9 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - [REQ-OPERATOR-237](operators.md#req-operator-237-administrator-submission-review): Separate submissions into individual review cards, each headed by its Operator and version and containing its own evidence and actions.
 
-- [REQ-OPERATOR-235](operators.md#req-operator-235-personal-catalog-activation): Catalog and My Operators flag newer eligible releases for personal Catalog copies. Review one update or use Update All across pages, confirm each permission change and check individual results. Updated copies retain their settings but require fresh enablement and schedule consent.
+- [REQ-OPERATOR-235](operators.md#req-operator-235-personal-catalog-activation), [REQ-OPERATOR-248](operators.md#req-operator-248-personal-catalog-updates): Catalog and My Operators flag newer eligible releases for personal copies so you can review one update or use Update All across pages, confirm each permission change and check individual results. Updated copies retain their settings but require fresh enablement and schedule consent.
 
-- [REQ-OPERATOR-243](operators.md#req-operator-243-personal-copy-identity-and-removal): Every My Operators row can be removed at the correct scope. Shared removals affect only the viewer. An administrator can require the active shared configuration for its assigned runners without changing personal copies, work or consent.
+- [REQ-OPERATOR-243](operators.md#req-operator-243-personal-copy-identity-and-removal), [REQ-OPERATOR-249](operators.md#req-operator-249-shared-installation-dismissal), [REQ-OPERATOR-250](operators.md#req-operator-250-persistent-shared-assignments): In My Operators, remove a personal copy or hide a shared entry from your list alone. Administrators can require an active shared configuration for assigned runners without changing personal copies, work or consent.
 
 - [REQ-AUTH-009](authentication.md#req-auth-009-logout-dispatches-by-mode), [REQ-AUTH-022](authentication.md#req-auth-022-session-expiry-on-resume-produces-a-clean-sign-in-redirect-never-a-blank-page), [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction): Distinguish a Cloudflare challenge from an expired login. A challenged catalog offers neither logout nor registration, and a challenged import keeps its files and copy name without replaying the upload.
 

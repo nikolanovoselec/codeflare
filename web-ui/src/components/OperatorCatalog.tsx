@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, flush, onCleanup, type Component } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId, flush, onCleanup, untrack, type Component } from 'solid-js';
 import { mdiCheckCircleOutline, mdiChevronLeft, mdiChevronRight, mdiCogOutline, mdiLockOutline, mdiMagnify,
   mdiPlus, mdiRefresh, mdiShieldCheckOutline, mdiTagOutline } from '@mdi/js';
 import { ApiError } from '../api/fetch-helper';
@@ -22,6 +22,8 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
   const [pending, setPending] = createSignal(false);
   const [conflict, setConflict] = createSignal(false);
   const [reviewed, setReviewed] = createSignal(false);
+  const activationNotice = createUniqueId();
+  const changes = createUniqueId();
   let alive = true;
   let heading: HTMLHeadingElement | undefined;
   let input: HTMLInputElement | undefined;
@@ -29,7 +31,7 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
   let recoveryButton: HTMLButtonElement | undefined;
   let list: HTMLDivElement | undefined;
   createEffect(query, value => {
-    if (!value && !search()) return;
+    if (!value && !untrack(search)) return;
     const timer = setTimeout(() => { setPrevious([]); setCursor(null); setSearch(value.trim()); }, 220);
     return () => clearTimeout(timer);
   });
@@ -46,7 +48,7 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
   const detail = () => page()?.items.find(item => item.releaseId === selected());
   createEffect(() => !loading() && page(), data => {
     if (!data) return;
-    if (selected()) heading?.focus();
+    if (untrack(selected)) heading?.focus();
     else if (lastRelease) {
       const button = list?.querySelector<HTMLButtonElement>(`[data-release="${lastRelease}"]`);
       (button ?? input)?.focus(); lastRelease = null;
@@ -139,22 +141,24 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
               <div class="operator-dropdown-heading"><span class="operator-catalog-trust"><Icon path={mdiShieldCheckOutline} size={16} aria-hidden="true" />Approved by your administrator</span>
                 <small>{page()?.total} {page()?.total === 1 ? 'release' : 'releases'}</small></div>
             </Show>
-            <For each={page()?.items}>{item =>
-              <button type="button" class="operator-catalog-card" aria-label={`Review ${item.name} ${item.version}${item.update ? ' · Update Available' : ''}`} data-release={item.releaseId}
+            <For each={page()?.items}>{item => {
+              const description = createUniqueId();
+              return <button type="button" class="operator-catalog-card" aria-label={`Review ${item.name} ${item.version}${item.update ? ' · Update Available' : ''}`}
+                aria-describedby={`${description}-purpose ${description}-access`} data-release={item.releaseId}
                 onClick={() => {
                   if (item.update) { reviewUpdate({ item }); return; }
                   setSelected(item.releaseId); setReviewed(false); setConflict(false);
                 }}>
                 <Icon path={mdiTagOutline} size={18} class="operator-catalog-mark" aria-hidden="true" />
                 <span><strong>{item.name}</strong> <small>{item.version}</small>
-                  <span class="operator-catalog-purpose">{item.description}</span>
-                  <span class="operator-catalog-badges">
+                  <span id={`${description}-purpose`} class="operator-catalog-purpose">{item.description}</span>
+                  <span id={`${description}-access`} class="operator-catalog-badges">
                     <Show when={item.update}><small class="operator-update-badge">Update Available</small></Show>
                     <For each={item.permissions}>{permission => <small>{permission}</small>}</For>
                     <Show when={item.installed?.releaseId === item.releaseId}><small>Your Catalog copy</small></Show></span>
                 </span><Icon path={mdiChevronRight} size={16} aria-hidden="true" />
-              </button>}
-            </For>
+              </button>;
+            }}</For>
             <OperatorActivityPages label="Catalog pages" hasNewer={previous().length > 0} hasNext={!!page()?.cursor}
               onNewer={() => { setCursor(previous()[previous().length - 1] ?? null); setPrevious(values => values.slice(0, -1)); }}
               onNext={() => { setPrevious(values => [...values, cursor()]); setCursor(page()!.cursor); }} />
@@ -168,13 +172,15 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
               <h4>Source and access</h4>
               <CatalogAccess item={item()} />
               <p class="operator-catalog-trust operator-catalog-allowed"><Icon path={mdiCheckCircleOutline} size={16} aria-hidden="true" />Allowed by your organization</p>
-              <Show when={replacing(item())} fallback={<p class="operator-catalog-note"><Icon path={mdiLockOutline} size={16} aria-hidden="true" />
+              <Show when={replacing(item())} fallback={<p id={activationNotice} class="operator-catalog-note"><Icon path={mdiLockOutline} size={16} aria-hidden="true" />
                 {item().installed ? 'Your Catalog copy is installed. Configure it in My Operators.' : 'Activation creates a disabled Catalog copy. Review its settings before enabling it.'}</p>}>
                 <div class="operator-catalog-note"><div>
-                  <strong>{item().installed!.version} → {item().version}</strong>
-                  <PermissionChanges item={item()} />
-                  <p>Only your Catalog copy changes. Review its saved settings before enabling this version. Any schedule will need new consent.</p>
-                  <label><input type="checkbox" checked={reviewed()} disabled={pending() || conflict()}
+                  <div id={changes} class="operator-permission-changes">
+                    <strong>{item().installed!.version} → {item().version}</strong>
+                    <PermissionChanges item={item()} />
+                  </div>
+                  <p id={activationNotice}>Only your Catalog copy changes. Review its saved settings before enabling this version. Any schedule will need new consent.</p>
+                  <label><input type="checkbox" aria-describedby={changes} checked={reviewed()} disabled={pending() || conflict()}
                     onChange={event => setReviewed(event.currentTarget.checked)} /> I reviewed the changes</label>
                 </div></div>
               </Show>
@@ -190,7 +196,7 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
         <button type="button" aria-label="Refresh Catalog" disabled={pending() || loading()} onClick={refresh}>
           <Icon path={mdiRefresh} size={16} aria-hidden="true" /> Refresh</button>
       </Show>
-      <Show when={!loading() && detail()}>{item => <button type="button" class="operator-primary-action"
+      <Show when={!loading() && detail()}>{item => <button type="button" class="operator-primary-action" aria-describedby={activationNotice}
         disabled={pending() || conflict() || (replacing(item()) && !reviewed())} onClick={() => void activate(item())}>
         <Icon path={item().installed ? mdiCogOutline : mdiPlus} size={16} aria-hidden="true" />
         {item().installed ? replacing(item()) ? `Switch to ${item().version}` : 'Configure' : 'Activate'}

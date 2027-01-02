@@ -218,8 +218,12 @@ describe('REQ-OPERATOR-245: browser review', () => {
     const abort = new AbortController();
     const decision = reviewOperatorProposal({ title: 'Review Alerts', audience: true, facts: ['Alerts v3'], confirm: 'Publish' }, prompt, abort.signal);
     expect(await screen.findByText('Who should have access to these Operators in the Catalog?')).toBeVisible();
+    expect(screen.getByRole('dialog', { name: 'Review Alerts' })).toHaveAccessibleDescription(prompt);
     expect(screen.getByLabelText('Allow access to all users')).not.toBeChecked();
+    expect(screen.getByLabelText('Allow access to all users')).toHaveAccessibleDescription('Only people who already have Operator access will be eligible.');
     expect(screen.getByLabelText('Configure individually in Operator Administration')).not.toBeChecked();
+    expect(screen.getByLabelText('Configure individually in Operator Administration')).toHaveAccessibleDescription('Keep current access unchanged. No new audience will be added.');
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled();
     await fireEvent.click(screen.getByLabelText('Allow access to all users'));
     await fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
     abort.abort(); expect(await decision).toBeNull(); expect(screen.queryByText('Alerts v3')).toBeNull();

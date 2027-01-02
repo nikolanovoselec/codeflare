@@ -68,6 +68,21 @@ async function open(diagnostic: DiagnosticSummary['diagnosis'], metadata: Partia
 }
 
 describe('REQ-OPERATOR-084/108/231: outcome, impact and one safe check', () => {
+  it('keeps keyboard focus on the disclosure and labels technical evidence for the current run', async () => {
+    const state = await open(finished);
+    const toggle = await expandTechnicalDetails(diagnosis());
+    const evidence = within(diagnosis()).getByRole('region', { name: 'Technical details' });
+    expect(toggle).toHaveAttribute('aria-controls', evidence.id);
+    expect(evidence).toHaveTextContent(id);
+    expect(toggle).toHaveFocus();
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).not.toHaveAttribute('aria-controls');
+    expect(evidence).not.toBeInTheDocument();
+    expect(state.unexpected).toEqual([]);
+  });
+
   it('keeps the mixed outcome first when a collected report contains a failed assessment', async () => {
     await open({ ...failure, executionStatus: 'completed', collection: 'collected' }, { resultSummary: impact, attention: true });
     const text = readingOrder(runs());

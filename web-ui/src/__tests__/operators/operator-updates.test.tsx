@@ -106,6 +106,25 @@ describe('REQ-OPERATOR-235: owner Catalog updates', () => {
     expect(writes).toEqual([write(1)]);
   });
 
+  it('REQ-OPERATOR-248: separates all-page review from copy actions and describes consent before confirmation', async () => {
+    await open();
+    const installed = within(await screen.findByRole('article', { name: 'Personal 1' }));
+    expect(button('Update All')).toHaveAccessibleDescription(/1 update.*All pages/i);
+    expect(installed.getByRole('button', { name: /Review update/ })).toHaveAccessibleDescription(/Update Available.*v10/i);
+    await click('Update All');
+    const confirm = await screen.findByRole('button', { name: 'Confirm updates' });
+    expect(confirm).toHaveAccessibleDescription(/disabled.*new consent.*0 of 1 reviewed/i);
+    await fireEvent.click(screen.getByText('Source and access'));
+    const check = screen.getByRole('checkbox', { name: /reviewed the changes for Brief 1/i });
+    expect(check).toHaveAccessibleDescription(/v9.*v10.*Added: Inference.*Removed: GitHub read/);
+    await fireEvent.click(check);
+    expect(confirm).toHaveAccessibleDescription(/1 of 1 reviewed/);
+    expect(confirm).toBeEnabled();
+    await click('Cancel');
+    await waitFor(() => expect(button('Update All')).toHaveFocus());
+    expect(writes).toEqual([]);
+  });
+
   it('protects settings drafts and the copy being removed from update actions', async () => {
     await open();
     const row = within(await screen.findByRole('article', { name: 'Personal 1' }));

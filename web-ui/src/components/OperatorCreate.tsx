@@ -1,4 +1,4 @@
-import { Show, createSignal, onCleanup, onSettled, type Component } from 'solid-js';
+import { Show, createSignal, createUniqueId, onCleanup, onSettled, type Component } from 'solid-js';
 import { mdiAutoFix, mdiChevronLeft, mdiLockOutline, mdiSendOutline } from '@mdi/js';
 import { sessionStore } from '../stores/session';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
@@ -19,6 +19,7 @@ export function activeChat() {
 }
 const key = (item?: SessionWithStatus) => item && `${item.id}:${item.generation}:${item.effectivePiSurface ?? item.piSurface ?? 'terminal'}`;
 const OperatorCreate: Component<{ local: boolean; github: boolean; pending: (busy: boolean) => void; close: (message?: string) => void }> = props => {
+  const id = createUniqueId();
   const [text, setText] = createSignal('');
   const [busy, setBusy] = createSignal(false);
   const [problem, setProblem] = createSignal('');
@@ -63,20 +64,22 @@ const OperatorCreate: Component<{ local: boolean; github: boolean; pending: (bus
       <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />My Operators</button>
     <h3><Icon path={mdiAutoFix} size={18} aria-hidden="true" /> Create with Codeflare</h3>
     <Show when={sent()} fallback={<>
-      <p>Describe your private Operator. Your active chat will receive the request.</p>
-      <Show when={props.github}><small>{props.local ? 'For a GitHub release, end' : 'A GitHub release is required. End'} with “Operator source: owner/repo”.</small></Show>
-      <textarea ref={input} rows="5" maxlength="4096" aria-label="Describe your Operator" placeholder="What should it do, and what can it access?" value={text()}
+      <p id={`${id}-request`}>Describe your private Operator. Your active chat will receive the request.</p>
+      <Show when={props.github}><small id={`${id}-source`}>{props.local ? 'For a GitHub release, end' : 'A GitHub release is required. End'} with “Operator source: owner/repo”.</small></Show>
+      <textarea ref={input} rows="5" maxlength="4096" aria-label="Describe your Operator" aria-describedby={`${id}-request${props.github ? ` ${id}-source` : ''} ${id}-privacy`}
+        placeholder="What should it do, and what can it access?" value={text()}
         disabled={busy()} onInput={event => setText(event.currentTarget.value)} />
       <Show when={!activeChat()}><p role="status">Open a running Pi chat or focus its pane before sending.</p></Show>
       <Show when={text().trim() && !scope()}><p role="status">For a build only or a narrower request, ask directly in Pi. No installation has started.</p></Show>
-      <Show when={scope()}>{value => <small>{value().githubSource ? `Source: ${value().githubSource} · ` : props.local ? 'Local build · ' : 'Add an Operator source · '}{value().through === 'test' ? 'Allows a test run' : `Through ${value().through}`}
+      <Show when={scope()}>{value => <small id={`${id}-scope`}>{value().githubSource ? `Source: ${value().githubSource} · ` : props.local ? 'Local build · ' : 'Add an Operator source · '}{value().through === 'test' ? 'Allows a test run' : `Through ${value().through}`}
         {value().inference ? ' · Inference if permitted' : ''}{value().repositories.length ? ` · GitHub read: ${value().repositories.join(', ')}` : ''}
         {value().writeRepositories.length ? ` · GitHub writes: ${value().writeRepositories.join(', ')}` : ''}
         {value().httpHosts.length ? ` · HTTPS: ${value().httpHosts.join(', ')}` : ''}{value().portalTools.length ? ` · Tools: ${value().portalTools.join(', ')}` : ''}</small>}</Show>
-      <p class="operator-catalog-note"><Icon path={mdiLockOutline} size={16} aria-hidden="true" />Private to you. No recurring runs or Catalog submission. Keep credentials out of your request.</p>
-      <div class="operator-dropdown-actions"><small>{activeChat()?.name}</small>
+      <p id={`${id}-privacy`} class="operator-catalog-note"><Icon path={mdiLockOutline} size={16} aria-hidden="true" />Private to you. No recurring runs or Catalog submission. Keep credentials out of your request.</p>
+      <div class="operator-dropdown-actions"><small id={`${id}-chat`}>{activeChat()?.name}</small>
         <Show when={busy()}><button type="button" onClick={() => sending?.abort()}>Cancel request</button></Show>
-        <button type="button" class="operator-primary-action" disabled={busy() || !scope() || !sourceAllowed() || !activeChat() || !!problem()} onClick={() => void send()}>
+        <button type="button" class="operator-primary-action" aria-describedby={`${id}-chat${scope() ? ` ${id}-scope` : ''}`}
+          disabled={busy() || !scope() || !sourceAllowed() || !activeChat() || !!problem()} onClick={() => void send()}>
           <Icon path={mdiSendOutline} size={16} aria-hidden="true" />{busy() ? 'Sending…' : 'Send to Codeflare'}</button></div>
     </>}>
       {request => <><p role="status">Saved in the {request().label} chat. Look there for the reply. This confirms delivery only.</p>

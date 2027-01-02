@@ -1090,7 +1090,7 @@ describe('REQ-OPERATOR-045: delegated management and invocation', () => {
     expect(options.status).toBe(200);
     expect(await options.json()).toMatchObject({ users: ['invoker@example.test', 'manager@example.test'],
       groups: [{ issuer: 'https://issuer.example.test', id: 'review-team' }], unresolvedGroups: ['Display Team', 'unverified-id'],
-      capabilities: ['session', 'pi', 'storage', 'inference', 'fetch'],
+      capabilities: ['session', 'pi', 'storage', 'inference', 'fetch', 'catalog-review'],
       ceiling: { capabilities: [], resourceProfileIds: [] } });
     actor.role = 'user';
     const managerOptions = await request('/api/operator-management/options');
