@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2027-01-02
 
+- [REQ-AGENT-369](agents.md#req-agent-369-approved-local-check-setup): Missing test imports now point to the owning check’s approval flow even in short output. Setup and test collection are reported separately.
+
 - [REQ-OPERATOR-247](operators.md#req-operator-247-delegated-scheduled-catalog-review): Assigned managers can explicitly delegate approval of exact submitted versions to a scheduled Catalog copy. Flagged concerns remain pending for an administrator. Approval never publishes or installs.
 
 - [REQ-OPERATOR-246](operators.md#req-operator-246-read-only-catalog-update-safety-review): Ask for a read-only, build-specific safety assessment in Catalog, Vibe or Code before deciding whether to approve an update.
