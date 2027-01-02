@@ -3,8 +3,8 @@ import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { createComponent } from 'solid-js';
 import OperatorActivityButton from '../../components/OperatorActivityButton';
 import { acknowledgeOperatorActivities, cancelOperatorActivity, getOperatorActivity, listOperatorActivities } from '../../api/operator-activities';
-import { listOperatorInstallations } from '../../api/operator-management';
-import { diagnosticRecordSchema } from '../../api/operator-diagnostics-wire';
+import { getOwnedActivity, listOperatorInstallations } from '../../api/operator-management';
+import { diagnosticRecordSchema, diagnosticSummarySchema } from '../../api/operator-diagnostics-wire';
 
 const detail = { activityId: 'activity-1', operatorId: 'reviewer', executionStatus: 'completed',
   cleanupStatus: 'stopped', collectionStatus: 'ready', attention: false, sessionId: null, source: null,
@@ -38,6 +38,45 @@ describe('REQ-OPERATOR-080/081: public SDK diagnostic browser wire', () => {
     }
     for (const invalid of [{ ...event, owner: 'sdk' }, { ...event, outcome: 'completed' }, { ...read, operationKind: 'source-mutation' },
       { ...read, cause: { ...cause, operationId: `o-1-${requestDigest}` } }]) expect(diagnosticRecordSchema.safeParse(invalid).success).toBe(false);
+  });
+  it('REQ-OPERATOR-084: accepts closed child failures only on matching host wrappers and preserves legacy status-only records', () => {
+    const error = { kind: 'Error', publicCode: null, transportStatus: 422, messageDigest: null, stackDigest: null,
+      causes: [], loss: [], fingerprintScope: 'unavailable' };
+    const legacy = { ...record, owner: 'host', boundary: 'tool', origin: 'catching', outcome: 'failed', code: 'tool-failed',
+      publicSdk: undefined, source: { ...record.source, package: 'codeflare', boundary: 'tool' }, correlation: { taskId: 7 }, error };
+    expect(diagnosticRecordSchema.parse(legacy)).toEqual(legacy);
+    const childFailure = { reason: 'result-serialization', status: 422, durationMs: 0 };
+    const event = { ...legacy, childFailure };
+    expect(diagnosticRecordSchema.parse(event)).toEqual(event);
+    const plan = { ...event, boundary: 'continuation', code: 'continuation-not-ready', step: { name: 'application-plan' },
+      source: { ...event.source, boundary: 'continuation' }, correlation: {} };
+    expect(diagnosticRecordSchema.parse(plan)).toEqual(plan);
+    for (const invalid of [{ owner: 'sdk' }, { origin: 'originating' }, { outcome: 'completed' }, { code: 'authority-denied' },
+      { correlation: { taskId: 7, logicalOrdinal: 0 } }, { error: { ...error, transportStatus: 403 } },
+      { error: { ...error, transportReason: 'policy-denied' } },
+      { childFailure: { ...childFailure, reason: 'source-incomplete' } }, { childFailure: { ...childFailure, status: 401 } },
+      { childFailure: { ...childFailure, durationMs: -1 } }, { childFailure: { ...childFailure, message: 'PRIVATE' } }]) {
+      expect(diagnosticRecordSchema.safeParse({ ...event, ...invalid }).success).toBe(false);
+    }
+  });
+  it('REQ-OPERATOR-084: separates child reports from transport authority in the summary and first failure', () => {
+    const childFailure = { reason: 'syntax-error', status: 422, durationMs: 21 };
+    const firstFailure = { generation: 1, code: 'tool-failed', boundary: 'tool', correlation: { taskId: 7 },
+      transportStatus: 422, childFailure };
+    const diagnosis = { state: 'observed-failure', code: 'tool-failed', lastConfirmedId: null, failedId: null,
+      nextCheck: 'inspect-failure', transportStatus: 422, childFailure, firstFailure };
+    const snapshot = { version: 2, activityId: 'example', capturedAt: 1, consistency: 'stable-binding',
+      binding: { generation: 1, artifactDigest: 'a'.repeat(64), inputDigest: 'b'.repeat(64) }, highWater: { events: 0, operations: 0 },
+      health: { status: 'available', sdkImport: 'host-persisted', gaps: ['logging-disabled'] },
+      retention: { epoch: 0, firstSequence: null, lastSequence: null, routineLimit: 1536, failureLimit: 64,
+        terminalLimit: 64, evictedRoutine: 0, droppedFailure: 0, droppedTerminal: 0, oversized: 0, rejected: 0 },
+      capture: 'disabled', fence: null, capabilities: [], sdkBinding: { status: 'unavailable' }, diagnosis,
+      provenance: { hostRevision: null, sdkBaseRuntime: null, sdkBaseAgents: null, patchSetDigest: null } };
+    expect(diagnosticSummarySchema.parse(snapshot)).toEqual(snapshot);
+    for (const invalid of [{ transportStatus: 403 }, { transportReason: 'policy-denied' }, { code: 'authority-denied' },
+      { firstFailure: { ...firstFailure, boundary: 'admission' } }, { firstFailure: { ...firstFailure, transportStatus: 400 } }]) {
+      expect(diagnosticSummarySchema.safeParse({ ...snapshot, diagnosis: { ...diagnosis, ...invalid } }).success).toBe(false);
+    }
   });
   it('rejects a public observation claiming an unrelated native attempt identity', () => {
     expect(diagnosticRecordSchema.safeParse({ ...record,
@@ -240,12 +279,35 @@ describe('REQ-OPERATOR-085: evidence-qualified cleanup wire', () => {
     status: 200, headers: { 'content-type': 'application/json' },
   });
 
+  it.each([
+    ['unknown', 'shared-flue-no-release-ack'], ['stopped', 'owned-session-stopped'],
+    ['stopped', 'assessment-aborted'], ['stopped', 'not-started'],
+  ])('REQ-OPERATOR-085: preserves %s cleanup with %s evidence on both owner detail paths', async (cleanupStatus, cleanupEvidence) => {
+    const run = { ...detail, cleanupStatus, cleanupEvidence,
+      ...(cleanupEvidence === 'not-started' || cleanupEvidence === 'assessment-aborted'
+        ? { executionStatus: 'cancel-requested', collectionStatus: 'unavailable', result: null } : {}) };
+    vi.stubGlobal('fetch', async () => response(run));
+    expect(await getOperatorActivity(run.activityId)).toEqual(run);
+    expect(await getOwnedActivity(run.activityId)).toEqual(run);
+  });
+
+  it.each([
+    ['unknown', 'PRIVATE_REASON'], ['stopped', 'shared-flue-no-release-ack'], ['pending', 'owned-session-stopped'],
+    ['released', 'assessment-aborted'], ['unknown', 'not-started'], ['unknown', 'shared-flue-no-release-ack'],
+  ])('REQ-OPERATOR-085: rejects %s cleanup with unsupported or contradictory %s evidence', async (cleanupStatus, cleanupEvidence) => {
+    const sdkCleanupReleased = cleanupStatus === 'released' || cleanupStatus === 'unknown' && cleanupEvidence === 'shared-flue-no-release-ack';
+    vi.stubGlobal('fetch', async () => response({ ...detail, cleanupStatus, cleanupEvidence, sdkCleanupReleased }));
+    await expect(getOperatorActivity(detail.activityId)).rejects.toBeDefined();
+    await expect(getOwnedActivity(detail.activityId)).rejects.toBeDefined();
+  });
+
   it('REQ-OPERATOR-085: accepts confirmed SDK release without claiming physical cessation', async () => {
     vi.stubGlobal('fetch', async () => response(releasedDetail));
     const value = await getOperatorActivity('activity-1');
     expect(value).toMatchObject({ executionStatus: 'completed', collectionStatus: 'consumed',
       cleanupStatus: 'released', sdkCleanupReleased: true });
     expect(value.result).toEqual(detail.result);
+    expect(await getOwnedActivity(detail.activityId)).toEqual(value);
   });
 
   it.each(['false', 'missing'])('REQ-OPERATOR-085: rejects %s SDK release confirmation', async fault => {
@@ -254,6 +316,7 @@ describe('REQ-OPERATOR-085: evidence-qualified cleanup wire', () => {
     else invalid.sdkCleanupReleased = false;
     vi.stubGlobal('fetch', async () => response(invalid));
     await expect(getOperatorActivity('activity-1')).rejects.toBeDefined();
+    await expect(getOwnedActivity('activity-1')).rejects.toBeDefined();
   });
 
   it('REQ-OPERATOR-085: accepts a server-confirmed released owner summary', async () => {

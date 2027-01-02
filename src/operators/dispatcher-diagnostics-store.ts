@@ -134,7 +134,12 @@ export async function appendDiagnostic(tx: DiagnosticTx, binding: DiagnosticBind
           sdk: observation.error?.journal && correlation.submissionDigest ? sdkCoordinates(correlation, 'unknown') : null,
           affectedOperations: options.affectedOperations ?? [], affectedOperationsOmitted: options.affectedOperationsOmitted ?? null,
           loss: [],
-          uncertainty: record.code === 'effect-unknown' ? 'prior-effect-uncertain' : 'evidence-incomplete' };
+          // This is coverage of the affected operations at capture, not of the
+          // entire run or its protected archive. Absent coverage is not zero.
+          uncertainty: record.code === 'effect-unknown' || options.affectedOperations?.some(op => op.effect === 'write' && op.status === 'unknown')
+            ? 'prior-effect-uncertain' : !terminal && record.evidence === 'observed' && record.code !== 'platform-evidence-required'
+              && options.affectedOperationsOmitted === 0 && options.affectedOperations?.every(op => op.status === 'completed' && op.effect !== 'unknown')
+              ? 'none-observed' : 'evidence-incomplete' };
         record.capsuleId = id;
       }
     }

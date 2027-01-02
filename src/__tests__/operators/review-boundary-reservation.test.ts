@@ -101,6 +101,42 @@ describe('REQ-OPERATOR-053: exact-context preparation is one durable Registry re
     if (!reservation.ok) throw Error('Expected reservation');
     return { registry, human, ownerKey, counts, activityId: reservation.value.activityId };
   }
+  it('marks the observed run notices across pages and restarts without suppressing new activity or a later failure', () => withRegistry(async (_, ctx) => {
+    const { registry, human, ownerKey, counts, activityId } = await interrupted(ctx);
+    const actor = { human, platformAdmin: false };
+    const snapshot = () => registry.operatorNotifications(actor, true);
+    const run = { operatorId: first.operatorId, executionStatus: 'running' as const, cleanupStatus: 'pending' as const,
+      collectionStatus: 'unavailable' as const, attention: false, sessionId: null, source: null, updatedAt: Date.now() };
+    for (let n = 0; n < 22; n++) await registry.upsertOwnedActivity(ownerKey, { ...run, activityId: `work-${n}` });
+    const failed = { ...run, activityId: 'work-3', attention: true, executionStatus: 'failed' as const };
+    await registry.upsertOwnedActivity(ownerKey, failed);
+    await registry.acknowledgeOwnedActivities(ownerKey, 22);
+    const before = await snapshot();
+    expect(before).toMatchObject({ runs: 23, runReceipt: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    const other = { ...human, email: 'elsewhere@example.test', subject: 'other' };
+    expect(await registry.markRunNotificationsRead(other, before!.runReceipt!)).toBe(false);
+    expect(await registry.markRunNotificationsRead(human, before!.runReceipt!)).toBe(true);
+    const reopened = new OperatorRegistry(ctx, { ...protectedEnv, ENTERPRISE_MODE: 'active' as const });
+    expect(await reopened.operatorNotifications(actor)).toMatchObject({ runs: 0 });
+    expect(await reopened.listOwnedActivityPage(ownerKey, null)).toMatchObject({ workingCount: 21, unreadCount: 0 });
+    expect(await reopened.listOwnedActivities(ownerKey)).toContainEqual(expect.objectContaining({ activityId, attention: true }));
+    await reopened.upsertOwnedActivity(ownerKey, { ...failed, updatedAt: failed.updatedAt + 1 });
+    expect(await counts()).toMatchObject({ runs: 0 });
+    await reopened.upsertOwnedActivity(ownerKey, { ...failed, activityId: 'work-4' });
+    expect(await counts()).toMatchObject({ runs: 1 });
+    const stale = await snapshot();
+    await reopened.upsertOwnedActivity(ownerKey, { ...run, activityId: 'later' });
+    expect(await registry.markRunNotificationsRead(human, stale!.runReceipt!)).toBe(false);
+    await reopened.upsertOwnedActivity(ownerKey, { ...run, activityId: 'work-0', executionStatus: 'completed' });
+    expect(await counts()).toMatchObject({ runs: 2 });
+    await registry.acknowledgeOwnedActivities(ownerKey, 23);
+    await reopened.upsertOwnedActivity(ownerKey, { ...run, activityId: 'later', executionStatus: 'completed' });
+    expect(await counts()).toMatchObject({ runs: 1 });
+    await reopened.upsertOwnedActivity(ownerKey, { ...run, activityId });
+    expect(await counts()).toMatchObject({ runs: 2 });
+    expect(await registry.markRunNotificationsRead(human, (await snapshot())!.runReceipt!)).toBe(true);
+    expect(await counts()).toMatchObject({ runs: 0 });
+  }));
   it('keeps an interrupted run visible and counted behind 100 claimed reservations', () => withRegistry(async (_, ctx) => {
     const { registry, ownerKey, counts, activityId } = await interrupted(ctx);
     for (let i = 1; i <= 100; i++) {

@@ -343,6 +343,48 @@ describe('REQ-OPERATOR-027: operator activity header control', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it('marks all run notices read without clearing other badges, filtering history or stopping work', async () => {
+    listMock.mockResolvedValue({ items: [active], nextCursor: 'older', unreadCount: 0 });
+    let runs = 9;
+    const receipt = 'b'.repeat(64);
+    const posts: string[] = [];
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const path = new URL(input, location.origin).pathname;
+      if (path.endsWith('/notifications/counts')) return Response.json({ runs, updates: 1, submissions: 2, changes: 0,
+        ...(runs && new Headers(init?.headers).get('X-Operator-Run-Receipt') === '1' ? { runReceipt: receipt } : {}) });
+      if (init?.method === 'POST') posts.push(path);
+      if (path.endsWith('/notifications/read') && init?.credentials === 'same-origin'
+        && new Headers(init.headers).get('X-Requested-With') === 'XMLHttpRequest' && init.body === JSON.stringify({ receipt })) {
+        if (posts.length === 1) return Response.json({ error: 'Changed' }, { status: 409 });
+        runs = 0;
+        return Response.json({ marked: true });
+      }
+      return Response.json({}, { status: 404 });
+    });
+    try {
+      render(() => <OperatorActivityButton enabled />);
+      const trigger = screen.getByRole('button', { name: 'Operator activity' });
+      await fireEvent.click(trigger);
+      const tab = screen.getByRole('tab', { name: 'Runs' });
+      const mark = await screen.findByRole('button', { name: 'Mark all as read' });
+      expect(tab).toHaveAccessibleDescription('9 notifications');
+      expect(mark).toHaveAccessibleDescription(/all run notifications.*pages/i);
+      await fireEvent.click(mark);
+      expect(await screen.findByRole('alert')).toHaveTextContent(/changed/i);
+      expect(trigger).toHaveAccessibleDescription('12 notifications');
+      mark.focus();
+      await fireEvent.click(mark);
+      await waitFor(() => expect(tab).not.toHaveAttribute('aria-description'));
+      expect(screen.queryByRole('button', { name: 'Mark all as read' })).toBeNull();
+      expect(trigger).toHaveAccessibleDescription('3 notifications');
+      expect(screen.getByRole('link', { name: /submissions/i })).toHaveTextContent('2');
+      expect(screen.getByText('In progress')).toBeVisible();
+      expect(screen.getByText('Run notifications marked as read.')).toBeVisible();
+      expect(tab).toHaveFocus();
+      expect(posts).toEqual(['/api/operator-activities/notifications/read', '/api/operator-activities/notifications/read']);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('clears counts on denied access instead of restoring a stale unread badge', async () => {
     vi.useFakeTimers();
     listMock.mockResolvedValue({ items: [active], unreadCount: 1 });
@@ -810,9 +852,11 @@ describe('REQ-OPERATOR-027: readable owned activity and bounded history', () => 
     expect(await screen.findByText('Conclusion: incomplete')).toBeVisible();
     const detail = within(screen.getByRole('dialog', { name: /operator activity/i }));
     expect(detail.getByText(/^Finished$/i)).toBeVisible();
-    expect(detail.getByText('Cleanup: unknown')).not.toBeVisible();
+    const cleanupGap = 'Cleanup: unconfirmed — this record has no stop or release acknowledgement. Check diagnostics for cleanup events without rerunning.';
+    expect(detail.getByText(cleanupGap)).not.toBeVisible();
     await expandTechnicalDetails(screen.getByRole('tabpanel', { name: 'Runs' }));
-    expect(detail.getByText('Cleanup: unknown')).toBeVisible();
+    expect(detail.getByText(cleanupGap)).toBeVisible();
+    expect(detail.queryByText(/shared Flue|SDK release confirmed/i)).toBeNull();
     expect(detail.getByText('Collection: ready')).toBeVisible();
     // This result has no result-owned links either: any anchor would invent navigation.
     expect(detail.queryAllByRole('link')).toHaveLength(0);
@@ -832,7 +876,7 @@ describe('REQ-OPERATOR-027: readable owned activity and bounded history', () => 
     await fireEvent.click(screen.getByRole('button', { name: 'View activity-1' }));
     await waitFor(() => expect(screen.getByText(/incomplete/)).toBeTruthy());
     expect(screen.getByText('Execution: completed')).toBeTruthy();
-    expect(screen.getByText('Cleanup: unknown')).toBeTruthy();
+    expect(screen.getByText('Cleanup: unconfirmed — this record has no stop or release acknowledgement. Check diagnostics for cleanup events without rerunning.')).toBeTruthy();
     expect(screen.getByText('Collection: consumed')).toBeTruthy();
     expect(screen.getByText(/checkpoint saved/i)).toBeTruthy();
     expect(readingOrder(screen.getByRole('tabpanel', { name: 'Runs' }))).not.toMatch(/work may still be in progress/i);
@@ -840,6 +884,27 @@ describe('REQ-OPERATOR-027: readable owned activity and bounded history', () => 
     expect(cancelMock).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole('button', { name: 'Back to activities' }));
     expect(screen.getByRole('button', { name: 'View activity-1' })).toBeTruthy();
+  });
+
+  it.each([
+    { cleanupStatus: 'unknown', cleanupEvidence: 'shared-flue-no-release-ack', label: /Cleanup: unconfirmed.*shared Flue.*per-run release.*assessment outcome in diagnostics without rerunning/i },
+    { cleanupStatus: 'stopped', cleanupEvidence: 'owned-session-stopped', label: /Cleanup: owned session stop confirmed/i },
+    { cleanupStatus: 'stopped', cleanupEvidence: 'assessment-aborted', label: /Cleanup: assessment abort confirmed.*physical stop unconfirmed/i },
+    { cleanupStatus: 'stopped', cleanupEvidence: 'not-started', label: /Cleanup: no runtime was started/i },
+  ])('REQ-OPERATOR-085: explains $cleanupEvidence without inferring SDK release from a result', async ({ cleanupStatus, cleanupEvidence, label }) => {
+    const cancelled = cleanupEvidence === 'assessment-aborted' || cleanupEvidence === 'not-started';
+    const item = { ...active, cleanupStatus, cleanupEvidence, executionStatus: cancelled ? 'cancel-requested' : 'completed',
+      collectionStatus: cancelled ? 'unavailable' : 'consumed', sessionId: null };
+    listMock.mockResolvedValue({ items: [item] });
+    detailMock.mockResolvedValue({ ...item, checkpoint: null, result: cancelled ? null : { verdict: 'reviewed' } });
+    render(() => <OperatorActivityButton enabled />);
+    await fireEvent.click(screen.getByRole('button', { name: /operator activity/i }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'View activity-1' }));
+    await screen.findByText(`Execution: ${item.executionStatus}`);
+    await expandTechnicalDetails(screen.getByRole('tabpanel', { name: 'Runs' }));
+    expect(screen.getByText(label)).toBeVisible();
+    expect(screen.getByText(`Collection: ${item.collectionStatus}`)).toBeVisible();
+    expect(screen.queryByText(/Cleanup: SDK release confirmed/i)).toBeNull();
   });
 
   it('REQ-OPERATOR-085: renders confirmed SDK release without an unknown or stopped cleanup label', async () => {
@@ -855,7 +920,7 @@ describe('REQ-OPERATOR-027: readable owned activity and bounded history', () => 
     expect(screen.getByText('Execution: completed')).toBeTruthy();
     expect(screen.getByText('Collection: consumed')).toBeTruthy();
     expect(screen.getByText(/completed assessment/)).toBeTruthy();
-    expect(screen.queryByText('Cleanup: unknown')).toBeNull();
+    expect(screen.queryByText(/Cleanup: (unknown|unconfirmed)/)).toBeNull();
     expect(screen.queryByText('Cleanup: stopped')).toBeNull();
   });
 

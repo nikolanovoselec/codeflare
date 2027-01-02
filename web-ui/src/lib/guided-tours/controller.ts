@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, type Accessor } from 'solid-js';
+import { createEffect, createMemo, createSignal, untrack, type Accessor } from 'solid-js';
 import { getTourProgress, updateTourProgress, type TourProgress, type TourUpdate } from '../../api/guided-tours';
 import { tourIds } from '../../../../src/lib/guided-tours';
 import { catalogue, type Capabilities, type TourId } from './catalogue';
@@ -27,10 +27,12 @@ function statusOf(step?: string): TourStatus {
 export function createGuidedTours(owner: Accessor<string | undefined>, caps: Accessor<Capabilities>) {
   const [progress, setProgress] = createSignal<TourProgress>();
   const [error, setError] = createSignal<string>();
-  const [request, setRequest] = createSignal<TourId>();
+  const [queued, setRequest] = createSignal<{ id: TourId; restart?: boolean }>();
+  const request = () => queued()?.id;
   const [reload, refresh] = createSignal(0);
   const [generation, invalidate] = createSignal(0);
   const [manual, setManual] = createSignal<TourId>();
+  const [operatorOpen, setOperatorOpen] = createSignal(false);
   let queue: TourUpdate[] = [];
   let saving = false;
 
@@ -59,7 +61,7 @@ export function createGuidedTours(owner: Accessor<string | undefined>, caps: Acc
   // Keep order for rapid Back/Next, discard unsent writes on owner change,
   // and retry only the latest desired state of each slot after a failure.
   async function saveQueue(retrying = false) {
-    if (saving || (!retrying && error())) return;
+    if (saving || (!retrying && untrack(error))) return;
     const pending = queue;
     saving = true;
     try {
@@ -93,7 +95,7 @@ export function createGuidedTours(owner: Accessor<string | undefined>, caps: Acc
     void saveQueue();
   }
   const eligible = (id: TourId) => catalogue[id].when?.(caps()) ?? true;
-  const items = createMemo(() => tourIds.filter(eligible).map(id => ({
+  const items = createMemo(() => tourIds.filter(id => !catalogue[id].contextual && eligible(id)).map(id => ({
     id, name: catalogue[id].name, hint: catalogue[id].hint, status: statusOf(progress()?.tours[id]),
   })));
   const automatic = () => progress()?.automatic ?? false;
@@ -114,13 +116,15 @@ export function createGuidedTours(owner: Accessor<string | undefined>, caps: Acc
     },
     start: id => {
       const tour = tourIds.find(key => key === id && eligible(key));
-      if (tour && progress()) setRequest(tour);
+      if (tour && progress()) setRequest({ id: tour });
     },
   };
   return {
-    ...controls, generation, caps, request, manual, eligible,
+    ...controls, generation, caps, request, manual, eligible, operatorOpen, setOperatorOpen,
+    restart: (id: TourId) => { if (eligible(id) && progress()) setRequest({ id, restart: true }); },
+    restarting: (id: TourId) => request() === id && queued()?.restart,
     saved: (id: TourId) => progress()?.tours[id],
-    allowed: (id: TourId) => eligible(id) && (manual() === id || request() === id || (!request() && automatic())),
+    allowed: (id: TourId) => eligible(id) && (manual() === id || request() === id || (!request() && automatic() && !catalogue[id].contextual)),
     enter: (id: TourId, step: string) => {
       setManual(id); cancelPending(); write({ tour: id, step });
     },

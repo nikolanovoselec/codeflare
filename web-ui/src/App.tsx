@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import type { SubscriptionTier, UserInfo } from './types';
 import { createRouter, useLocation, useNavigate } from '@solidjs/router';
 import Layout from './components/Layout';
+import { OperatorManagementTours } from './components/tours/OperatorTours';
 import SetupWizard from './components/setup/SetupWizard';
 import { getUser, getSetupStatus, getAuthProviders, getOnboardingConfig, getAuthStatus } from './api/client';
 import { ApiError, redirectExpiredSession } from './api/fetch-helper';
@@ -448,10 +449,12 @@ const OperatorManagementRoute: Component = () => {
         <button type="button" onClick={() => { void load(); }}>Retry</button></div>
     }>
       <Show when={user()} fallback={<PendingPage label="Loading operators..." />}>
-        {(current) => <Show when={current().role === 'admin'}
-          fallback={<OperatorManagement userEmail={current().email} canUse={current().operatorsAvailable} />}>
-          <AdministrationLayout><OperatorManagement userEmail={current().email} canUse={current().operatorsAvailable} isAdmin /></AdministrationLayout>
-        </Show>}
+        {(current) => <OperatorManagementTours owner={current().email} isAdmin={current().role === 'admin'} canUse={current().operatorsAvailable}>
+          <Show when={current().role === 'admin'}
+            fallback={<OperatorManagement userEmail={current().email} canUse={current().operatorsAvailable} />}>
+            <AdministrationLayout><OperatorManagement userEmail={current().email} canUse={current().operatorsAvailable} isAdmin /></AdministrationLayout>
+          </Show>
+        </OperatorManagementTours>}
       </Show>
     </Show>
   );

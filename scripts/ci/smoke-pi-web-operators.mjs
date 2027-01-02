@@ -29,7 +29,9 @@ const updates = ['Digest', 'Report'].map(name => ({ ...release, name, operatorId
   installed: { id: `copy-${name}`, revision: 1, releaseId: `old-${name}`, version: 'v1.0.0', permissions: release.permissions },
   update: { fromReleaseId: `old-${name}`, fromPublicationRevision: 1, releaseId: `new-${name}`, version: release.version } }));
 const writes = [];
+const tourProgress = { automatic: false, tours: {} };
 let approved = false;
+let marked = false;
 let catalogOffline = true;
 let installationsOffline = false;
 window.fetch = async (input, init) => {
@@ -38,13 +40,22 @@ window.fetch = async (input, init) => {
   const path = url.pathname;
   if (url.origin !== location.origin) throw Error('Unexpected origin');
   const json = value => Response.json(value);
+  if (path === '/api/preferences/tours') {
+    if (request.method === 'GET') return json(tourProgress);
+    const { tour, step, ...extra } = await request.json();
+    if (request.method !== 'PATCH' || !['operator-runs', 'operator-configure', 'operator-review'].includes(tour)
+      || typeof step !== 'string' || Object.keys(extra).length) throw Error('Unexpected tour command');
+    tourProgress.tours[tour] = step;
+    return new Response(null, { status: 204 });
+  }
   if (request.method === 'GET') {
     switch (path) {
       case '/api/sessions': return json({ sessions: [session] });
       case '/api/sessions/batch-status': return json({ statuses: { [session.id]: session } });
       case '/api/sessions/ancillary-status': return json({ maxSessions: 4 });
       case '/api/operator-activities': return json({ items: [run, test], nextCursor: null, workingCount: 0, unreadCount: 0, latestSequence: 2 });
-      case '/api/operator-activities/notifications/counts': return json({ runs: 0, updates: 0, changes: 0, submissions: approved ? 0 : 1 });
+      case '/api/operator-activities/notifications/counts': return json({ runs: marked ? 0 : 2, updates: 0, changes: 0,
+        ...(!marked && request.headers.get('X-Operator-Run-Receipt') === '1' && { runReceipt: 'a'.repeat(64) }), submissions: approved ? 0 : 1 });
       case '/api/operator-activities/run-1/result': return json({ ...run, checkpoint: null, result: { status: 'brief', repository: 'acme/web',
         tag: 'v3.4.0', source: 'https://api.github.com/repos/acme/web/releases/latest', summary: 'The new release adds passkey sign-in.', quote: 'Added passkeys.' } });
       case '/api/operator-activities/run-1/diagnostics/v2': return Response.json({ error: 'Denied' }, { status: 403 });
@@ -81,6 +92,10 @@ window.fetch = async (input, init) => {
     }
   } else {
     writes.push(`${request.method} ${path}`);
+    if (path === '/api/operator-activities/notifications/read' && (await request.json()).receipt === 'a'.repeat(64)) {
+      marked = true;
+      return json({ marked });
+    }
     if (path === '/api/operator-activities/catalog/new-Digest/activate') return json({ id: 'copy-Digest', operatorId: 'Digest',
       releaseId: 'new-Digest', revision: 2, enabled: false });
     if (path === '/api/operator-activities/catalog/new-Report/activate') return Response.json({}, { status: 409 });
@@ -102,6 +117,35 @@ const ui = within(document.body);
 const button = name => ui.findByRole('button', { name });
 const tab = name => ui.getByRole('tab', { name });
 const check = (condition, message) => { if (!condition) throw Error(message); };
+async function checkOperatorTour(id, name) {
+  const before = writes.length;
+  const launcher = await button('Tour this view');
+  await waitFor(() => check(!launcher.disabled, `${name}: tour not ready`));
+  launcher.focus();
+  launcher.click();
+  const progress = await ui.findByRole('progressbar', { name });
+  const card = progress.closest('[role=dialog]');
+  const steps = within(card);
+  await waitFor(() => {
+    const box = card.getBoundingClientRect();
+    const ring = document.querySelector('.tour-ring:not([hidden])')?.getBoundingClientRect();
+    check(card.contains(document.activeElement) && ring?.width > 0 && ring.height > 0, `${name}: no focused tour or visible target`);
+    check(box.left >= 0 && box.top >= 0 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1
+      && card.scrollWidth <= card.clientWidth + 1, `${name}: clipped tour`);
+    const close = steps.getByRole('button', { name: 'Close tour' });
+    const hit = close.getBoundingClientRect();
+    check(close.contains(document.elementFromPoint(hit.x + hit.width / 2, hit.y + hit.height / 2)), `${name}: close obscured`);
+  });
+  steps.getByRole('button', { name: 'Next' }).click();
+  await waitFor(() => check(progress.getAttribute('aria-valuenow') === '2', `${name}: no next step`));
+  steps.getByRole('button', { name: 'Back' }).click();
+  await waitFor(() => check(progress.getAttribute('aria-valuenow') === '1', `${name}: no previous step`));
+  await fireEvent.keyDown(card, { key: 'Escape' });
+  await waitFor(() => check(!card.isConnected && launcher === document.activeElement && tourProgress.tours[id] === 'dismissed',
+    `${name}: dismissal lost the view, progress or focus`));
+  check(writes.length === before, `${name}: tour performed an Operator action`);
+}
+
 async function checkEmptySearch(name, message) {
   const search = ui.getByRole('searchbox', { name });
   search.focus();
@@ -146,6 +190,35 @@ async function checkUpdateStates() {
   await button('Review Release brief v1.2.0');
 }
 
+async function checkInstalledControls() {
+  const card = within(ui.getByRole('article', { name: privateCopy.installationName }));
+  const toggle = card.getByRole('switch', { name: `Enabled for ${privateCopy.installationName}`, checked: true });
+  const schedule = card.getByText('Schedule off').getBoundingClientRect();
+  const state = toggle.getBoundingClientRect();
+  check(state.right < schedule.left && Math.abs(state.top + state.height / 2 - schedule.top - schedule.height / 2) <= 2,
+    'Enablement and schedule must share a status line');
+  check(!card.queryByRole('button', { name: /^(Enable|Disable)$/ }), 'Duplicate enablement action');
+  const actions = ['Remove copy', 'Configure', 'Run once'].map(name => card.getByRole('button', { name }));
+  const [remove, configure, run] = actions.map(action => action.getBoundingClientRect());
+  check(remove.right < configure.left && configure.right < run.left && [configure, run].every(box =>
+    Math.abs(box.top - remove.top) <= 1 && Math.abs(box.bottom - remove.bottom) <= 1), 'Installed actions do not share one aligned row');
+  for (const control of [toggle, ...actions]) {
+    control.focus();
+    control.scrollIntoView({ block: 'center' });
+    const rect = control.getBoundingClientRect();
+    check(innerWidth > 640 || rect.height >= 44 && rect.width >= 44, `Small installed touch target: ${control.textContent}`);
+    check(control.scrollWidth <= control.clientWidth + 1 && control.scrollHeight <= control.clientHeight + 1,
+      `Clipped installed action: ${control.textContent}`);
+    check(control.tabIndex === 0 && document.activeElement === control && control.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)),
+      `Cannot reach installed action: ${control.textContent}`);
+  }
+  actions[0].click();
+  const cancel = await card.findByRole('button', { name: 'Cancel' });
+  await waitFor(() => check(cancel === document.activeElement && toggle.disabled, 'Remove did not focus Cancel and lock enablement'));
+  cancel.click();
+  await waitFor(() => check(actions[0] === document.activeElement && !toggle.disabled, 'Cancel did not restore Remove and enablement'));
+}
+
 async function checkProposalStates() {
   const { reviewOperatorProposal } = await import('../../web-ui/src/components/OperatorProposalReview.tsx');
   const colors = [];
@@ -174,9 +247,27 @@ window.operators = async step => {
       const { default: Activity } = await import('../../web-ui/src/components/OperatorActivityButton.tsx');
       const host = document.getElementById('root');
       host.style.cssText = 'display:flex;justify-content:flex-end;align-items:flex-start;padding:12px 24px';
-      view = render(() => Activity({ enabled: true }), { container: host });
+      const { createGuidedTours } = await import('../../web-ui/src/lib/guided-tours/controller.ts');
+      const { OperatorTourContext } = await import('../../web-ui/src/components/tours/OperatorTours.tsx');
+      const { default: GuidedTourHost } = await import('../../web-ui/src/components/tours/GuidedTourHost.tsx');
+      view = render(() => {
+        const tours = createGuidedTours(() => 'owner', () => ({ operators: true }));
+        return OperatorTourContext({ value: tours, get children() {
+          return [GuidedTourHost({ tours, get surface() { return tours.operatorOpen() ? 'operator-runs' : 'dashboard'; } }),
+            Activity({ enabled: true })];
+        } });
+      }, { container: host });
       (await button('Operator activity')).click();
       await button('View run-1');
+      await checkOperatorTour('operator-runs', 'Operator runs');
+      const mark = await button('Mark all as read');
+      const bounds = mark.getBoundingClientRect();
+      check(bounds.height >= 44 && bounds.left >= 0 && bounds.right <= innerWidth && tab('Runs').textContent.includes('2'), 'Run acknowledgement must fit and be reachable');
+      mark.focus();
+      mark.click();
+      await ui.findByText('Run notifications marked as read.');
+      await waitFor(() => check(tab('Runs').textContent.trim() === 'Runs' && tab('Runs') === document.activeElement
+        && ui.getByRole('button', { name: 'Operator activity' }).textContent.includes('1'), 'Mark all must preserve review notifications and return focus'));
       await checkEmptySearch('Find a run', 'No matching runs');
       await button('View run-1');
       tab('Runs').focus();
@@ -228,9 +319,14 @@ window.operators = async step => {
       const compactWidth = ui.getByRole('dialog').offsetWidth;
       (await button('Activate')).click();
       const repository = await ui.findByDisplayValue('acme/web');
+      await checkOperatorTour('operator-configure', 'Operator settings');
+      check(repository.isConnected && repository.value === 'acme/web', 'Tour discarded the open configuration');
       const toggle = ui.getByRole('checkbox', { name: 'Automatic runs' });
       check(!toggle.checked, 'Activation armed a schedule');
-      const identity = within(repository.closest('article')).getByText('Disabled');
+      const card = within(repository.closest('article'));
+      const identity = card.getByText('Disabled');
+      const enable = card.getByRole('switch', { name: `Enabled for ${copy.installationName}`, checked: false });
+      check(enable.disabled && enable.contains(identity), 'Configure must keep the disabled copy off');
       disabledColor = getComputedStyle(identity).color;
       const status = identity.getBoundingClientRect(), field = repository.getBoundingClientRect();
       if (innerWidth >= 1024) {
@@ -274,6 +370,7 @@ window.operators = async step => {
       check(getComputedStyle(ui.getByText('Enabled')).color !== disabledColor, 'Enabled and disabled status look identical');
       await checkEmptySearch('Find an installed operator', 'No matching installed operators on this page.');
       await button('Review test');
+      await checkInstalledControls();
       break;
     }
     case 'create': {
@@ -333,7 +430,9 @@ window.operators = async step => {
       const shell = document.createElement('main');
       shell.className = 'admin-shell';
       document.body.append(shell);
-      view = render(() => Management({ isAdmin: true }), { container: shell });
+      const { OperatorManagementTours } = await import('../../web-ui/src/components/tours/OperatorTours.tsx');
+      view = render(() => OperatorManagementTours({ owner: 'owner', isAdmin: true,
+        get children() { return Management({ isAdmin: true }); } }), { container: shell });
       const card = await ui.findByRole('article', { name: submission.name });
       const adjacent = await ui.findByRole('article', { name: release.name });
       const first = card.getBoundingClientRect(), second = adjacent.getBoundingClientRect();
@@ -345,6 +444,7 @@ window.operators = async step => {
       review.click();
       const back = await button('Back to submissions');
       await button('Approve local-123456789abc');
+      await checkOperatorTour('operator-review', 'Version review');
       if (wide) {
         check(card.offsetWidth > 0 && card.getBoundingClientRect().right < back.getBoundingClientRect().left,
           'Review must open alongside the queue');
@@ -375,6 +475,7 @@ window.operators = async step => {
       await button(/Remove Engineering/);
       await waitFor(() => check(!ui.getByRole('button', { name: 'Publish to Catalog' }).disabled, 'Selected audience not accepted'));
       check(writes.join('|') === [
+        'POST /api/operator-activities/notifications/read',
         ...(innerWidth > 640 ? ['POST /api/operator-activities/catalog/new-Digest/activate', 'POST /api/operator-activities/catalog/new-Report/activate'] : []),
         'POST /api/operator-activities/catalog/release-1/activate',
         'POST /api/operator-activities/installations/copy-1/configure',

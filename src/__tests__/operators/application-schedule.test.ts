@@ -10,6 +10,7 @@ import { authorizeDispatcherPlan } from '../../operators/operator-runtime-capabi
 import { parseOperatorManifest } from '../../operators/distribution';
 import type { OperatorLoaderBinding } from '../../operators/loader';
 import { clientSource } from '../../../scripts/operator-package/dispatcher-runtime.mjs';
+import { diagnosticClientSource } from '../../operators/dispatcher-child';
 import { releaseBriefEntry, releaseBriefPackage } from './fixtures/release-brief';
 import type { Env } from '../../types';
 import { activateApplicationSchedule, applicationScheduleStatus, retirePersonalSchedule, runApplicationSchedules,
@@ -449,7 +450,8 @@ describe('application-only release brief', () => {
         const loader: OperatorLoaderBinding = { load: code => ({ getEntrypoint: () => ({ fetch: async (request: Request) => {
           received.push(await request.clone().json());
           expect(code.mainModule).toBe(f.bundle.mainModule);
-          expect(code.modules).toEqual({ ...f.bundle.modules, 'codeflare-dispatcher-v1.js': { js: clientSource } });
+          expect(code.modules).toEqual({ ...f.bundle.modules, 'codeflare-dispatcher-v1.js': { js: diagnosticClientSource },
+            'codeflare+dispatcher-v1.js': { js: clientSource } });
           const decision = await releaseBriefEntry(request);
           decisions.push(await decision.clone().json());
           return decision;

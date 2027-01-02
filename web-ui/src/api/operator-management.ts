@@ -1,7 +1,7 @@
 /** Dedicated management client; legacy endpoint administration remains unchanged. */
 import { z } from 'zod';
 import { baseFetch } from './fetch-helper';
-import { operatorActivitySummarySchema, safePiAuthFailureSchema, inferenceSelectionSchema } from './operator-activities';
+import { operatorActivitySummarySchema, safePiAuthFailureSchema, inferenceSelectionSchema, validCleanupRelease } from './operator-activities';
 import { dispatcherCapacityKeys, type DispatcherCapacityKey, type DispatcherCapacityPolicy } from '../../../src/operators/dispatcher-capacity-limits';
 export { dispatcherCapacityFields, dispatcherCapacityKeys, pickDispatcherCapacities, validDispatcherCapacities } from '../../../src/operators/dispatcher-capacity-limits';
 export type { DispatcherCapacityKey, DispatcherCapacityPolicy } from '../../../src/operators/dispatcher-capacity-limits';
@@ -49,7 +49,7 @@ const summarySchema = z.object({ id, displayName, name: z.string().optional(), d
   installedGithubReleaseId: z.number().int().positive().optional(), installedTagName: z.string().optional(), installedPublishedAt: z.string().datetime().optional(),
   installationCount: z.number().int().nonnegative().optional(), repositoryUrl: z.string().optional(), repositoryId: z.number().int().positive().optional(),
   profile: z.enum(['conductor', 'dispatcher']), realm: z.enum(['internal', 'external']), enabled: z.boolean() });
-const operatorSchema = summarySchema.extend({ revision, repositoryId: z.number().int().positive(),
+const operatorSchema = summarySchema.extend({ revision, catalogRemoved: z.literal(true).optional(), repositoryId: z.number().int().positive(),
   repositoryUrl: z.string(), managers: grantSchema, invokers: grantSchema,
   policy: policySchema.extend({ ...dispatcherCapacityShape, inferenceRequestBytes: z.number().int().positive().max(MAX_INFERENCE_REQUEST_BYTES).optional(),
     submissionAttemptLimit: z.number().int().positive().safe().optional(),
@@ -88,9 +88,11 @@ const detailSchema = z.object({ operator: operatorSchema, releases: z.array(rele
   catalog: catalogSchema.extend({ publications: z.array(publicationSchema).max(100) }).optional(),
   installations: z.array(installationSchema), grants: z.object({ managers: grantSchema, invokers: grantSchema }) });
 const withdrawal = z.strictObject({ revision, controlsRevision: revision, count: revision, fingerprint: digest });
-const registeredSummary = summarySchema.extend({ approved: z.boolean().optional(), publication: publicationSchema.nullable().optional(),
-  withdrawal: withdrawal.optional() });
-const approvedSummary = z.strictObject({ id, revision, displayName, withdrawal: withdrawal.optional(), catalogOnly: z.literal(true), profile: z.literal('dispatcher'),
+const listing = withdrawal.extend({ action: z.enum(['remove', 'restore']), count: z.number().int().nonnegative() });
+const catalogActions = { listing: listing.optional(), withdrawal: withdrawal.optional() };
+const registeredSummary = summarySchema.extend({ approved: z.boolean().optional(), publication: publicationSchema.nullable().optional(), ...catalogActions });
+const approvedSummary = z.strictObject({ id, revision, displayName, ...catalogActions, catalogRemoved: z.literal(true).optional(),
+  catalogOnly: z.literal(true), profile: z.literal('dispatcher'),
   name: z.string().max(256), description: z.string().max(4096), version: z.string().max(256), approved: z.literal(true).optional(),
   source: z.enum(['local-build', 'github-release']).optional(), repositoryUrl: z.string().max(2048).nullable().optional(),
   updatePin: z.strictObject({ releaseId: id, controlsRevision: revision, publishedAt: z.string().datetime() }).optional(),
@@ -98,7 +100,7 @@ const approvedSummary = z.strictObject({ id, revision, displayName, withdrawal: 
 export type ManagementSummary = z.infer<typeof registeredSummary> | z.infer<typeof approvedSummary>;
 export type ManagementRelease = z.infer<typeof releaseSchema>;
 export type ManagementDetail = z.infer<typeof detailSchema>;
-export interface CatalogQuery { cursor?: string; query?: string; profile?: string; realm?: string; state?: string }
+export interface CatalogQuery { cursor?: string; query?: string; profile?: string; realm?: string; state?: string; removed?: string }
 export interface RegistrationInput { repositoryUrl: string; githubPat: string; profile: 'conductor' | 'dispatcher';
   managers: ManagementGrant; invokers: ManagementGrant; policy: ManagementPolicy }
 const segment = (value: string) => encodeURIComponent(value);
@@ -146,6 +148,9 @@ export const saveManagementAccess = (input: ManagementAccess) => request('/acces
 export const getManagedOperator = (operatorId: string) => request(`/operators/${segment(operatorId)}`, detailSchema);
 export const setCatalogDisplayName = (operatorId: string, command: { revision: number; controlsRevision: number; displayName: string }) =>
   request(`/operators/${segment(operatorId)}/display-name`, z.strictObject({ revision }), command);
+export const setCatalogListing = (operatorId: string, command: z.infer<typeof listing>) =>
+  request(`/operators/${segment(operatorId)}/listing`, z.strictObject({ removed: z.literal(command.action === 'remove'),
+    withdrawn: z.literal(command.count) }), command);
 export const withdrawCatalogOperator = (operatorId: string, command: z.infer<typeof withdrawal>) =>
   request(`/operators/${segment(operatorId)}/withdraw`, z.strictObject({ withdrawn: revision }), command);
 export const setCatalogPublication = (operatorId: string, command: {
@@ -234,6 +239,7 @@ export const getCatalogOperator = (operatorId: string) => request(`/operators/${
 const submission = submissionFacts.extend({ releaseId: id, submissionRevision: z.number().int().nonnegative(),
   status: z.enum(['draft', 'pending', 'changes', 'approved']), published: z.boolean() });
 const review = submissionFacts.extend({ id, operatorId: id, operatorRevision: revision, changes: z.array(z.string()), catalogUpdate: z.literal(true).optional(),
+  catalogRemoved: z.literal(true).optional(),
   automaticReview: z.strictObject({ decision: z.enum(['approve', 'flag']), reason: z.string().min(1).max(2048),
     manager: z.string().max(320), at: z.string().datetime(), reviewerId: id, reviewerReleaseId: id, activityId: id }).optional(),
   status: z.enum(['pending', 'changes', 'approved']), publication: publicationSchema.nullable() });
@@ -368,8 +374,9 @@ export const prepareInstallationActivity = (installationId: string, invocation: 
   { installationId, invocation, revision });
 export const startInstallationActivity = (activityId: string, capability: string) =>
   activityRequest(`/${segment(activityId)}/start`, z.object({ ok: z.literal(true) }), { capability });
-const activityDetailSchema = operatorActivitySummarySchema.strip().extend({ checkpoint: z.unknown(), result: z.unknown(),
-  authFailure: safePiAuthFailureSchema.optional(), inferenceSelection: inferenceSelectionSchema.optional() });
+const activityDetailSchema = operatorActivitySummarySchema.strip().safeExtend({ checkpoint: z.unknown(), result: z.unknown(),
+  authFailure: safePiAuthFailureSchema.optional(), inferenceSelection: inferenceSelectionSchema.optional(), sdkCleanupReleased: z.boolean().optional() })
+  .refine(validCleanupRelease, 'Unconfirmed SDK release');
 export const getOwnedActivity = (activityId: string) => activityRequest(`/${segment(activityId)}`, activityDetailSchema);
 export const cancelOwnedActivity = (activityId: string) => activityRequest(`/${segment(activityId)}/cancel`, operatorActivitySummarySchema.strip(), {});
 export const continueOwnedActivity = (activityId: string) => activityRequest(`/${segment(activityId)}/continue`, z.object({ ok: z.literal(true) }), {});

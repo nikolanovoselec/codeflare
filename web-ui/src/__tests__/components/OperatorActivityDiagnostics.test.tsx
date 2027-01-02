@@ -112,6 +112,32 @@ describe('REQ-OPERATOR-084/108/231: outcome, impact and one safe check', () => {
       expect(readingOrder(diagnosis())).toContain('operation 5');
     });
 
+  it('explains a reported tool failure separately from the completed run and distinguishes measured from untimed collection', async () => {
+    const childFailure = { status: 422, reason: 'result-serialization' as const, durationMs: 43 };
+    await open({ ...finished, state: 'observed-failure', code: 'tool-failed', childFailure, transportStatus: 422,
+      firstFailure: { boundary: 'tool', code: 'tool-failed', generation: 1, transportStatus: 422, childFailure,
+        disposition: 'continued', correlation: { taskId: 7 } }, cleanup: 'unconfirmed',
+      stages: [null, 0].map((durationMs, index) => ({ name: 'collection', durationMs, outcome: 'completed',
+        id: `e-${index + 1}`, correlation: {}, causeId: null })) });
+    const text = readingOrder(diagnosis());
+    expect(text).toMatch(/finished.*continued.*operator reported.*encode.*result/i);
+    expect(text).not.toMatch(/run failed|vendor rejected|no concrete cause|unknown reason/i);
+    await expandTechnicalDetails(diagnosis());
+    const evidence = readingOrder(diagnosis());
+    expect(evidence).toMatch(/HTTP 422.*43 ms/);
+    expect(evidence).toMatch(/duration not recorded.*0 ms/);
+    expect(evidence).not.toMatch(/duration unknown|cleanup: unknown/i);
+  });
+
+  it('explains the limits of an older tool status without attributing it to a provider', async () => {
+    await open({ ...finished, state: 'observed-failure', code: 'tool-failed', transportStatus: 422,
+      firstFailure: { boundary: 'tool', generation: 1, code: 'tool-failed', disposition: 'continued',
+        transportStatus: 422, correlation: { taskId: 7 } } });
+    const text = readingOrder(diagnosis());
+    expect(text).toMatch(/continued.*tool.*HTTP 422.*handler.*encod/i);
+    expect(text).not.toMatch(/GitHub refused|run failed|no concrete cause|recovered/i);
+  });
+
   it('does not turn a recovered attempt into a failed run or a recovery task', async () => {
     await open({ ...finished, state: 'recovered-failure', code: 'provider-failed', settlement: 'answered',
       firstFailure: { boundary: 'model', generation: 1, code: 'provider-failed', disposition: 'recovered',

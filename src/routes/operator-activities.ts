@@ -135,7 +135,7 @@ app.get('/notifications/counts', async c => {
     || sessionJwt !== undefined && (controls.managers.groups.length || controls.boundaryActions?.length)) return c.notFound();
   const platformAdmin = user.role === 'admin';
   if (!platformAdmin && !c.get('rights').sharedUse) return c.notFound();
-  const counts = await c.get('registry').operatorNotifications({ human, platformAdmin });
+  const counts = await c.get('registry').operatorNotifications({ human, platformAdmin }, c.req.header('X-Operator-Run-Receipt') === '1');
   return counts ? c.json(counts) : c.notFound();
 });
 
@@ -182,6 +182,12 @@ app.get('/', async c => {
   if (limit !== undefined || after !== undefined) return c.json({ error: 'Invalid activity page' }, 400);
   const items = await c.get('registry').listOwnedActivities(c.get('ownerKey'));
   return c.json({ items: items.slice(0, 100).map(jsonSummary) });
+});
+const runReceipt = z.strictObject({ receipt: z.string().regex(/^[a-f0-9]{64}$/) });
+app.post('/notifications/read', async c => {
+  const { receipt } = await parseJsonBody(c, runReceipt);
+  const marked = await c.get('registry').markRunNotificationsRead(c.get('operatorHuman').human, receipt);
+  return marked ? c.json({ marked: true }) : c.json({ error: 'Run notifications changed' }, 409);
 });
 app.post('/read', async c => {
   const { through } = await parseJsonBody(c, readBody);

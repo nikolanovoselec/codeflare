@@ -533,8 +533,16 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
     });
     await fireEvent.click(card.getByRole('button', { name: 'Configure' }));
     await fireEvent.input(await card.findByDisplayValue('acme/current'), { target: { value: 'acme/unsaved' } });
-    await fireEvent.click(card.getByRole('button', { name: 'Disable' }));
-    await screen.findByRole('button', { name: 'Enable' });
+    const toggle = card.getByRole('switch', { name: 'Enabled for Primary', checked: true });
+    expect(toggle).toHaveAccessibleDescription(/manual and scheduled runs.*may finish.*Schedule active/i);
+    expect(card.getByText('Every 15 minutes')).toBeVisible();
+    expect(card.getByRole('button', { name: 'Stop schedule' })).toBeEnabled();
+    toggle.focus();
+    await fireEvent.click(toggle);
+    const updated = await screen.findByRole('switch', { name: 'Enabled for Primary', checked: false });
+    await waitFor(() => expect(updated).toHaveFocus());
+    expect(updated).toBeEnabled();
+    expect(updated).toHaveAccessibleDescription(/manual runs only.*Schedule inactive/i);
     const refreshed = within(screen.getByRole('article', { name: 'Primary' }));
     expect(refreshed.getByRole('button', { name: 'Run once' })).toBeDisabled();
     expect(refreshed.queryByRole('button', { name: 'Stop schedule' })).toBeNull();
@@ -547,15 +555,17 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
       if (fault === 'lost') throw new TypeError('Response lost');
       return json({ enabled: fault === 'still-enabled', revision: fault === 'wrong-revision' ? 7 : 5 });
     });
-    const disable = card.getByRole('button', { name: 'Disable' });
+    const disable = card.getByRole('switch', { name: 'Enabled for Primary', checked: true });
     disable.click(); disable.click();
     expect(await card.findByRole('alert')).toHaveTextContent(/refresh/i);
     expect(disable).toBeDisabled();
+    expect(disable).toBeChecked();
+    expect(card.getByRole('button', { name: 'Stop schedule' })).toBeDisabled();
     expect(card.getByRole('button', { name: 'Run once' })).toBeDisabled();
     expect(card.queryByRole('button', { name: 'Remove copy' })?.matches(':enabled')).not.toBe(true);
     Object.assign(copy, { enabled: false, revision: 5, automaticRunStatus: 'inactive', canActivateAutomaticRuns: false });
     await fireEvent.click(screen.getByRole('button', { name: 'Refresh installations' }));
-    expect(await screen.findByRole('button', { name: 'Enable' })).toBeEnabled();
+    expect(await screen.findByRole('switch', { name: 'Enabled for Primary', checked: false })).toBeEnabled();
     expect(writes).toEqual([{ path: `${path}/enable`, body: { revision: 4, enabled: false } }]);
   });
 
@@ -575,6 +585,8 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
       inventory.items = inventory.items.filter(value => value.id !== 'copy');
       return json({ id: 'copy', removed: true });
     }, undefined, state === 'legacy');
+    expect(card.queryByRole('switch')).toBeNull();
+    expect(card.getByText(state === 'legacy' ? 'Approval required' : 'Enabled')).toBeVisible();
     const button = card.getByRole('button', { name: /remove from my operators/i });
     await fireEvent.click(button);
     const warning = card.getByRole('group', { name: /remove.*primary/i });
@@ -599,7 +611,9 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
     let accept!: (response: Response) => void;
     const { card, inventory } = await personal(origin, () => new Promise<Response>(resolve => { accept = resolve; }));
     const trigger = card.getByRole('button', { name: 'Remove copy' });
+    const toggle = card.getByRole('switch', { name: 'Enabled for Primary', checked: true });
     await fireEvent.click(trigger);
+    expect(toggle).toBeDisabled();
     const warning = card.getByRole('group', { name: /remove.*primary/i });
     expect(warning).toHaveTextContent(origin === 'catalog' ? /catalog/i : /private/i);
     expect(warning).toHaveTextContent(/v1/);
@@ -608,6 +622,7 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
     expect(warning).toHaveTextContent(/history/i);
     await fireEvent.click(card.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(card.getByRole('button', { name: 'Remove copy' })).toHaveFocus());
+    expect(toggle).toBeEnabled();
     expect(writes).toEqual([]);
     await fireEvent.click(card.getByRole('button', { name: 'Remove copy' }));
     const confirm = card.getByRole('button', { name: 'Remove copy and settings' });
@@ -615,6 +630,7 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
     expect(writes).toEqual([]);
     confirm.click(); confirm.click();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh installations' })).toBeDisabled());
+    expect(screen.getByRole('switch', { name: 'Enabled for Secondary' })).toBeDisabled();
     inventory.items = inventory.items.filter(value => value.id !== 'copy');
     accept(json({ id: 'copy', removed: true }));
     await waitFor(() => expect(screen.queryByRole('article', { name: 'Primary' })).toBeNull());

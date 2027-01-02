@@ -105,7 +105,8 @@ describe('REQ-OPERATOR-057/086/212: reported impact before assessment detail', (
     render(() => <OperatorActivityResult result={{ repository, results: [{ ...deferred, reason: 'future-private-reason',
       url: 'https://other.invalid/private', commentId: -1 }] }} />);
     const row = item(12);
-    expect(readingOrder(row)).toMatch(/reason.*(?:unknown|unavailable|not (?:reported|provided))|unknown reason/i);
+    expect(readingOrder(row)).toMatch(/reason.*unrecognized.*diagnostics/i);
+    expect(readingOrder(row)).not.toMatch(/unknown reason/i);
     expect(row).not.toHaveTextContent(/future-private-reason|PRIVATE_FAILURE|credential|provider|other.invalid/i);
     expect(within(row).getAllByRole('link')).toHaveLength(1);
   });

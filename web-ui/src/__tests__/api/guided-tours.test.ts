@@ -17,6 +17,15 @@ describe('guided tour client', () => {
     }
   });
 
+  it('accepts Operator progress alongside workspace tours and rejects unrelated Operator slots', async () => {
+    const progress = { automatic: false, tours: { dashboard: 'completed', 'operator-review': 'approve',
+      'operator-installed': 'dismissed', 'operator-diagnostics': 'completed' } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(progress))
+      .mockResolvedValueOnce(Response.json({ automatic: false, tours: { 'operator-private-item': 'approve' } })));
+    await expect(getTourProgress()).resolves.toEqual(progress);
+    await expect(getTourProgress()).rejects.toThrow();
+  });
+
   it('patches one command at a time and propagates failures', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);

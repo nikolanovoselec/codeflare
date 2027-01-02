@@ -1,13 +1,14 @@
 import { For, Show, createEffect, createSignal, createUniqueId, onSettled, type Component } from 'solid-js';
 import type { OperatorActivitySummary } from '../api/operator-activities';
-import { runOutcome, transientRunRead } from '../lib/operator-outcome';
+import { cleanupLabel, runOutcome, transientRunRead } from '../lib/operator-outcome';
 import OperatorImpact from './OperatorImpact';
 import { ApiError } from '../api/fetch-helper';
 import { formatOperatorTimestamp } from '../lib/operator-time';
 import { exportOperatorActivityDiagnostics, getOperatorActivityDiagnosticHistory,
   getOperatorActivityDiagnosticRecord, getOperatorActivityDiagnostics } from '../api/operator-activities';
 import type { DiagnosticDetail, DiagnosticExport, DiagnosticHistory, DiagnosticRecord, DiagnosticSummary } from '../api/operator-diagnostics-wire';
-import OperatorDiagnosticRecord, { DiagnosticRecordMetadata, diagnosticWords, sdkServiceCause, sdkServiceNext, SourceReadEvidence, sourceReadCause } from './OperatorDiagnosticRecord';
+import OperatorDiagnosticRecord, { childFailureText, DiagnosticRecordMetadata, diagnosticWords, legacyToolFailure,
+  sdkServiceCause, sdkServiceNext, SourceReadEvidence, sourceReadCause } from './OperatorDiagnosticRecord';
 
 const reasons: Record<DiagnosticSummary['diagnosis']['code'], string> = {
   none: 'The retained records do not identify a failure.', unclassified: 'The retained records do not classify the failure.',
@@ -18,7 +19,8 @@ const reasons: Record<DiagnosticSummary['diagnosis']['code'], string> = {
   'sse-json-invalid': 'Provider stream JSON parsing failed.', 'provider-failed': 'The model provider failed.',
   'stream-failed': 'The response stream failed.', 'response-unusable': 'The inference response was unusable.',
   'canonical-append-failed': 'The response could not be saved to the execution journal; a durable save was not confirmed.',
-  'tool-failed': 'A tool attempt failed; no concrete cause was retained.', 'effect-unknown': 'The effect outcome is unknown; do not replay uncertain work.',
+  'tool-failed': 'The tool did not return a usable result. Check its failure record and the last confirmed operation.',
+  'effect-unknown': 'The destination did not confirm the outcome. Do not replay uncertain work.',
   'journal-unaccounted': 'The final result was received, but protected operations were not fully accounted for. Collection was refused; uncertain work must not be replayed.',
   'settlement-failed': 'The runtime did not finish with a confirmed final result.', 'continuation-not-ready': 'The run was not ready to continue.',
   cancelled: 'Cancellation was observed.', 'deadline-expired': 'The activity deadline expired.',
@@ -50,7 +52,7 @@ function diagnosticFailure(error: unknown): string {
 }
 const quantity = (value: number | null) => value === null ? 'Unknown / unavailable' : String(value);
 const Retention: Component<{ summary: DiagnosticSummary | DiagnosticHistory | DiagnosticExport; additionalGaps: string[]; expanded?: boolean }> = props => <div class="operator-diagnostic-retention">
-  <details open={props.expanded}><summary>Evidence availability technical details</summary>
+  <details open={props.expanded}><summary data-tour="operator-retention">Evidence availability technical details</summary>
   <p>{props.summary.health.status === 'loss' ? 'Some diagnostic metadata is missing. The retained records may not explain everything that happened.'
     : props.summary.health.status === 'unavailable' ? 'Diagnostic metadata availability is unknown. Missing records cannot rule out a failure.'
     : 'Only the metadata saved in this snapshot is shown; uncaptured failures cannot be ruled out.'} Protected runtime logs are stored separately; gaps here do not prove those logs were lost.</p>
@@ -64,6 +66,12 @@ const Retention: Component<{ summary: DiagnosticSummary | DiagnosticHistory | Di
   <Show when={props.additionalGaps.length}><p>Additional evidence gaps: {props.additionalGaps.map(diagnosticWords).join(', ')}</p></Show>
   </details>
 </div>;
+
+function responseCause(d: DiagnosticSummary['diagnosis']) {
+  if (d.childFailure) return childFailureText(d.childFailure);
+  if (d.code === 'tool-failed' && d.transportStatus === 422 && !d.transportReason && !d.publicCode
+    && d.firstFailure?.boundary === 'tool' && d.firstFailure.transportStatus === 422) return legacyToolFailure;
+}
 
 // Only confirmed outcomes determine status. An attempt number is neither a
 // failure count nor evidence that a later operation reconciled this one.
@@ -83,7 +91,7 @@ function diagnosisOverview(snapshot: DiagnosticSummary, run?: OperatorActivitySu
     ? 'The permission check timed out.' : d.sdkService ? sdkServiceCause(d.sdkService)
       : first?.cause && d.code === 'tool-failed' ? sourceReadCause(first.cause)
       : d.code === 'settlement-failed' && d.settlement === 'model_error' ? 'The model assessment failed.'
-        : d.code !== 'none' ? reasons[d.code] : '';
+        : responseCause(d) ?? (d.code !== 'none' ? reasons[d.code] : '');
   const logging = snapshot.capture === 'disabled' ? 'Optional logging was off.' : snapshot.capture === 'legacy'
     ? 'Optional evidence was not captured for this older run.' : '';
   if (uncertain) return { status, logging,
@@ -291,19 +299,19 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
           <Show when={value().diagnosis.firstFailure}>{first => <>
             <Show when={first().previousSuccess}>{previous => <p>Last confirmed before failure: {diagnosticWords(previous().boundary)}{previous().replayed ? ' (journal replay)' : ''}{previous().id ? ` (${previous().id})` : ''}.</p>}</Show>
             <p>First failure: {diagnosticWords(first().boundary)}{first().correlation.logicalOrdinal == null ? '' : ` · operation ${first().correlation.logicalOrdinal}`}
-              {first().correlation.taskId == null ? '' : ` · Pi task ${first().correlation.taskId}`}. {first().reason ?? (first().code === value().diagnosis.code ? '' : reasons[first().code])}</p>
+              {first().correlation.taskId == null ? '' : ` · Pi task ${first().correlation.taskId}`}. {first().childFailure ? childFailureText(first().childFailure!)
+                : first().reason ?? (first().code === value().diagnosis.code ? '' : reasons[first().code])}</p>
             <Show when={first().cause}>{cause => <SourceReadEvidence cause={cause()} />}</Show>
             <Show when={first().step}>{step => <p>Failed check: {diagnosticWords(step().name)}{step().reason ? ` · ${diagnosticWords(step().reason!)}` : ''}
               {step().status ? ` · HTTP ${step().status}` : ''}{step().durationMs == null ? '' : ` · ${step().durationMs} ms`}{step().elapsedMs == null ? '' : ` · ${step().elapsedMs} ms aggregate`}.</p>}</Show>
-            <Show when={first().transportStatus}>{status => <p>Original refusal: HTTP {status()}.</p>}</Show>
+            <Show when={!first().childFailure && first().transportStatus}>{status => <p>Original refusal: HTTP {status()}.</p>}</Show>
             <Show when={first().disposition}>{status => <p>{status() === 'recovered' ? 'The original operation was reconciled.'
               : status() === 'continued' ? 'Work continued on this assessment. Recovery is not confirmed.'
                 : status() === 'unrelated' ? 'Later progress belongs to a different attempt.' : 'No recovery is confirmed.'}</p>}</Show>
           </>}</Show>
           <Show when={value().diagnosis.missingHandoff}>{gap => <p>Missing handoff: {diagnosticWords(gap().boundary)}.
             <Show when={gap().previousSuccess}>{before => <> Last confirmed before the gap: {diagnosticWords(before().boundary)}{before().replayed ? ' (journal replay)' : ''}.</>}</Show> No outcome is inferred.</p>}</Show>
-          <Show when={value().diagnosis.platform}>{platform => {
-            const evidence = platform();
+          <Show when={value().diagnosis.platform} keyed>{evidence => {
             return evidence.status === 'matched' ? <p>{evidence.actor}: {evidence.outcome === 'exceededMemory' ? 'memory limit exceeded'
               : evidence.outcome === 'exceededCpu' ? 'CPU limit exceeded' : 'isolate reset'} ({evidence.eventId}).</p>
               : <p>Platform evidence: {diagnosticWords(evidence.gap)}. A crash is not confirmed.</p>;
@@ -311,7 +319,8 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
           <Show when={value().diagnosis.lastHandoff}>{last => <p>Latest confirmed handoff: {diagnosticWords(last().boundary)}{last().replayed ? ' (journal replay)' : ''}
             {last().correlation?.logicalOrdinal == null ? '' : ` · operation ${last().correlation?.logicalOrdinal}`}.</p>}</Show>
           <Show when={value().diagnosis.collection}>{status => <p>Report: {status()}. Cleanup: {value().diagnosis.cleanup === 'aborted'
-            ? 'assessment abort confirmed; physical stop unconfirmed' : 'unconfirmed'}.</p>}</Show>
+            ? 'assessment abort confirmed; physical stop unconfirmed.' : props.run?.cleanupEvidence ? cleanupLabel(props.run)
+              : 'this snapshot contains no per-run release confirmation.'}</p>}</Show>
           <Show when={value().diagnosis.settlement}>{status => <p>Assessment settlement: {diagnosticWords(status())}.</p>}</Show>
           <Show when={value().diagnosis.authFailure}>{auth => <p>Provider authentication {auth().reason} · {auth().provider}</p>}</Show>
           <Show when={value().diagnosis.unresolvedCount || value().diagnosis.unresolvedEffects?.length}>
@@ -321,7 +330,8 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
           </Show>
           <Show when={value().diagnosis.sdkService} fallback={<Show when={value().diagnosis.code !== 'none' && !(value().diagnosis.code === 'tool-failed' && value().diagnosis.firstFailure?.cause)}><p>{value().diagnosis.continuedId || value().diagnosis.state === 'recovered-failure' ? 'Earlier attempt: ' : ''}{value().diagnosis.transportStatus === 409 && value().diagnosis.transportReason === 'operation-conflict'
             ? 'The platform refused an inference request with HTTP 409 (operation-conflict). No additional vendor send was authorized for that refusal; the exact conflict condition is not retained.'
-            : value().diagnosis.code === 'tool-failed' && value().diagnosis.publicCode === 'citation-provenance' ? 'A citation did not match retained source evidence.' : reasons[value().diagnosis.code]}</p></Show>}>
+            : value().diagnosis.code === 'tool-failed' && value().diagnosis.publicCode === 'citation-provenance' ? 'A citation did not match retained source evidence.'
+              : responseCause(value().diagnosis) ?? reasons[value().diagnosis.code]}</p></Show>}>
             {cause => <p>{value().diagnosis.continuedId || value().diagnosis.state === 'recovered-failure' ? 'Earlier attempt: ' : ''}{sdkServiceCause(cause())}</p>}
           </Show>
           <Show when={value().diagnosis.journal}>{journal => <p>Root accounting gate: {diagnosticWords(journal().gate)} · Unaccounted operations: {journal().unresolved} · Observed phase: {journal().phase}. Inspect the linked failure and operation evidence; these diagnostics do not authorize replay.</p>}</Show>
@@ -354,13 +364,13 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
           <Show when={value().rawCapture}>{raw => <p>Protected capture: {raw().status}.
             <Show when={raw().status !== 'disabled' && raw().status !== 'unavailable'}> Verified: {quantity(raw().verified)} · Pending: {quantity(raw().pending)} · Unacknowledged: {quantity(raw().unacknowledged)} · {raw().missing === null ? 'Missing count not measured' : `Missing: ${raw().missing}`}</Show>
           </p>}</Show>
-          <Show when={value().diagnosis.stages?.length}><details open={props.openOnMount}><summary>Recorded stages</summary>
+          <Show when={value().diagnosis.stages?.length}><details open={props.openOnMount}><summary data-tour="operator-stages">Recorded stages</summary>
             <ol aria-label="Recorded stages"><For each={value().diagnosis.stages}>{step => <li>{diagnosticWords(step.name)} · {step.outcome}
               {step.reason ? ` · ${diagnosticWords(step.reason)}` : ''}{step.status ? ` · HTTP ${step.status}` : ''}
-              {step.durationMs === null ? ' · duration unknown' : ` · ${step.durationMs} ms`}
+              {step.durationMs === null ? ' · duration not recorded' : ` · ${step.durationMs} ms`}
               {step.elapsedMs === undefined ? '' : ` · ${step.elapsedMs} ms aggregate`} ({step.id})</li>}</For></ol>
           </details></Show>
-          <details><summary>Summary technical details</summary>
+          <details><summary data-tour="operator-summary">Summary technical details</summary>
           <p>Capture status: {value().capture}</p>
           <p>Last confirmed evidence: {value().diagnosis.lastConfirmedId ?? 'Unavailable; no last success is inferred.'}</p>
           <p>{value().diagnosis.failedId ? `Retained failed / unfulfilled handoff: ${value().diagnosis.failedId}`
@@ -422,7 +432,7 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
           <Show when={page().nextCursor}><div class="operator-actions"><button class="admin-secondary-button" disabled={disabled()} onClick={() => void nextHistory()}>Load next history page</button></div></Show>
           </details>
         </div>}</Show>
-        <details><summary>Capture and source technical details</summary>
+        <details><summary data-tour="operator-capture">Capture and source technical details</summary>
         <section aria-label="Capture capabilities" class="operator-diagnostic-coverage">
           <h4>Capture capabilities and provenance</h4>
           <p>Support describes this artifact’s capture capability, not identification of an earlier historical failure.</p>

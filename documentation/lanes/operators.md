@@ -15,6 +15,7 @@
 
 - [Identity and restrictive policy](#verified-human-context)
 - [Distribution and package formats](#distribution-validation)
+- [Operator guided tours](#operator-guided-tours)
 - [Registry management and admission](#registrationadmission-ordering)
 - [Manage Operators from chat](#manage-operators-from-chat)
 - [Private assessment qualification](#private-assessment-qualification-req-operator-229)
@@ -176,6 +177,24 @@ The compiler emits `operator-manifest.json`, `operator-bundle.json` and `operato
 <a id="registrationadmission-ordering"></a>
 <a id="enterprise-registration-backend"></a>
 <a id="historical-gate-1-distribution-and-installed-release-management"></a>
+## Operator guided tours
+
+Choose **Tour** beside **Operators** to walk through the current view from the beginning. Open an editor, version, result or confirmation yourself, then choose **Tour** again for that decision. The guide skips hidden and unavailable controls. You only see actions your account can use.
+
+**Next** and **Back** explain controls without activating them. Selecting the highlighted control performs its normal action. Use **Move tour** if the card covers what you need. **Close tour** or Escape dismisses the guide. Typing pauses guidance without discarding your draft. **Finish** records completion for this view.
+
+| Where to start | What to check |
+|---|---|
+| **Operators → Catalog** | Inspect the exact release, permissions and destinations. Review each proposed update before replacing an installed version. |
+| **My Operators** | Create in your current chat or import a private copy. Open **Configure** to review settings. Enabling manual runs, consenting to a schedule and starting a run are separate decisions. Review the effects of removal before confirming. |
+| **Runs** | Check whose notifications you’re clearing. Open a result or **Diagnostics** to compare earlier attempts, collection, cleanup and evidence gaps before retrying. |
+| **Administration → Operators → Access & Permissions** | Choose a permission to inspect its audience. Check the user or group, effective grants and capability limits before saving. |
+| **Administration → Operators → Catalog** | Inspect a submission or manage a registration. Review shared configurations, Persistent assignments, versions, policy, permissions and recovery. **Show removed** lets you restore a listing without republishing. |
+| **Submissions** | Choose a version and inspect changes and any delegated review. Approval and publication are separate. Open the audience editor to check who may activate that version. |
+| **My activity** | Inspect a prepared run, its saved progress and its outcome. Viewing a run does not continue it. |
+
+**Settings → Guided Tours** lets you resume or replay available dropdown tabs, even with automatic tours off. Management and nested views have their own **Tour** button. Progress follows your account, not a particular installation or run. See [Guided Tours](terminal-and-ide.md#guided-tours) for retry and reset controls. <!-- @impl: web-ui/src/components/tours/OperatorTours.tsx::OperatorTourButton -->
+
 ## Registry management and admission
 
 In **Administration → Operators**, use Left, Right, Home or End to focus another section without leaving your current work. Press Enter to open it. Escape closes Catalog search and returns focus to Search. When you return from a Catalog detail, focus goes back to the inspected row if it’s still available.
@@ -194,7 +213,9 @@ A personal checkpoint belongs to its installation across runs. When an applicati
 
 ### Manage your copy
 
-The square number on **Operators** counts your working runs, retained unread runs and runs needing attention, available updates and requested changes. Each run counts once even if it is both new and running. **Catalog** and **My Operators** show the same available updates; the total counts each update just once. **My Operators** also includes changes requested on your submissions. An interrupted PR review awaiting a run summary counts once for its owner ([REQ-OPERATOR-059 AC5](../../sdd/spec/operators.md#req-operator-059-new-activity-observation)). Opening **Runs** acknowledges new arrivals, not ongoing work or failures.
+The square number on **Operators** counts unread run notifications, available updates and requested changes. Each run counts once even if it is both new and running. **Catalog** and **My Operators** show the same available updates; the total counts each update just once. **My Operators** also includes changes requested on your submissions. An interrupted PR review awaiting a run summary counts once for its owner ([REQ-OPERATOR-059 AC5](../../sdd/spec/operators.md#req-operator-059-new-activity-observation)). Opening **Runs** acknowledges new arrivals, not ongoing work or failures.
+
+To clear the remaining run badge, choose **Mark all as read** beside **Recent runs** or in **Administration → Operators → My activity**. This applies across all pages, even with a filter. It doesn’t stop runs, delete history or clear updates and submissions. A new run or a later failure can bring the badge back. If the count changed while you were reading, check it and try again.
 
 Administrators also see **Submissions awaiting review**. It includes first releases, updates and flagged submissions, once per pending decision. Use the shortcut to open **Administration → Operators → Submissions**. Counts refresh while the page is visible, without replacing an open form, run or diagnostic view.
 
@@ -204,7 +225,7 @@ In **My Operators**, check the [copy name](../../sdd/spec/operators.md#req-opera
 
 **Run once** reviews the [current saved work repository](../../sdd/spec/operators.md#req-operator-244-saved-repository-review) when the package declares a single target. You do not need to enter that optional repository again. To change it, save the new settings and enable the copy before reviewing another run. Required one-run fields remain separate. Opening the review starts nothing. If the installation changes, refresh and review it again before starting.
 
-- **Stop schedule** keeps manual runs available. **Disable** stops future manual and scheduled runs while keeping your saved settings. Neither undoes work already started. Inspect **Runs** for the outcome. **Enable** restores only manual use; activate the schedule separately.
+- Check the **Enabled** switch beside the schedule on each personal copy. Turning it off blocks new manual and scheduled runs, but keeps your settings. Turning it back on restores only manual runs. To stop just the schedule, choose **Stop schedule**. Work already started may finish. Check **Runs** for the outcome.
 - Select **Remove** on the Operator card without opening Configure. For a personal Catalog, GitHub or local install, check the exact name, source and version. **Remove copy** retires only that copy, its settings and schedule. **Cancel** changes nothing.
 - On a **Shared** entry, select **Remove**, then **Remove from my list**. This hides it only from your list across devices. Shared settings, schedules, access and history stay intact. You can also remove disabled or incompatible entries.
 - **Required by administrator** replaces **Remove** for eligible runners while a persistent shared configuration is active. Management access alone doesn’t prevent removal.
@@ -276,7 +297,11 @@ Compare new access, destinations, setup and source indicators with the Operator�
 
 ### Remove an Operator from the Catalog
 
-In **Administration → Operators → Catalog**, choose **Remove from Catalog** on the Operator’s card. Check the name and number of published versions before confirming. This [withdraws **all** its published versions](api-reference.md#withdraw-all-published-versions), including older versions. Users can no longer activate them or start new runs of those Catalog copies. Shared workflows, private copies, settings and history remain. The registration or approved definition stays in Administration for inspection and later publication. If the audience or published versions have changed, refresh and check again.
+In **Administration → Operators → Catalog**, choose **Remove from Catalog** on any Operator card, including unpublished approvals and disabled registrations. Check the name, published version count and shared automation warning before confirming. If anything changed, refresh and check again.
+
+[Removal](api-reference.md#remove-or-restore-a-catalog-listing) hides the listing and withdraws every published version. Users cannot activate those versions or start new runs of those Catalog copies. Approvals, private copies, settings and history stay intact. **Enabled shared automation can still run.** Choose **Manage** to change its configurations separately.
+
+Choose **Show removed** to manage a registration, inspect an approval or **Restore listing**. Restoring returns the card to the administrator Catalog. It does not publish versions, enable configurations or change access. Choose **Show listed** to return, then publish the desired version separately.
 
 ### Publish one version to the Catalog
 
@@ -820,6 +845,12 @@ OFF evaluates no optional payload supplier. ON must preserve decisions, permissi
 <a id="actionable-bounded-diagnostics-and-one-action-export"></a>
 ### Interpret the handoff, not just the last message <!-- @impl: src/operators/activity.ts::getDispatcherDiagnosticsV2 -->
 
+In **Runs → Diagnostics**, compare the attempt with the final result. An Operator can report a handler error or fail to encode a result and still finish later work. An older tool response with HTTP 422 alone cannot distinguish those cases. It does not show that GitHub rejected the request. A protected read refused by Codeflare has separate evidence.
+
+**View failure evidence** shows reads linked to that tool call and any omissions. A completed journal entry can contain a refusal. Verified capture means the stored observations passed verification, not that every operation succeeded. Check the timeline and the destination before acting on an unconfirmed change.
+
+**Recorded stages** measures collection from terminal validation through commit separately from planning. A missing duration is not zero. A collected report also says nothing about cleanup. Shared Flue gives no per-run release acknowledgment. A confirmed assessment abort is not proof of a physical stop. For a Conductor session, only the matching owner’s stop record confirms cleanup.
+
 Start with Activity, original generation, artifact and input. Within that binding, match the assessment instance, delivery request and numeric submission together. A Pi task and a parent ordinal identify different work. Numeric submissions and provider tool IDs can repeat. The application step consuming a settlement can publish for that assessment, never for the next one. A reused response is marked as a journal replay. Later progress may be unrelated; only exact recovery evidence resolves the original operation.
 
 The Activity surface prioritizes a plain explanation of the observed failure or precise uncertainty, last confirmed success, failed/unfulfilled transition and a safe next evidence check. Technical identifiers, source/import status and retention details remain available in expandable details rather than substituting for the explanation. Missing source versions and empty correlation fields are not manufactured or repeated. <!-- @impl: web-ui/src/components/OperatorActivityDiagnostics.tsx::OperatorActivityDiagnostics --> Bounded metadata gaps or an unavailable SDK import do not establish that protected raw runtime logs were lost. Later model or tool activity shows only that work continued; cleanup or release does not. Recovery still requires correlated positive evidence. <!-- @impl: src/operators/dispatcher-diagnostics-read.ts::readActivityDiagnostics -->
@@ -951,7 +982,7 @@ Both supported deployments derive the signed human owner key, validate durable i
 
 Open **Operators → My Operators** to see your private copies alongside shared installations you can use. The label, pinned version, requested actions and enablement status apply to that copy only. A shared manager or administrator cannot open someone else’s private settings or run history.
 
-For a private copy, **Configure** edits the package’s settings. Saving leaves it disabled. **Enable** checks the release, required connections and your inference default when requested; it starts neither work nor a timer. **Run once** shows the inputs and effect description. **Start one run** uses that reviewed revision. If it changed, refresh and review again. **Disable** prevents future runs, without deleting prior results or undoing external writes. Use **Runs** to inspect your own results and diagnostics. If a response is lost, inspect the existing activity before considering another run.
+For a private copy, **Configure** edits the package’s settings. Saving leaves it disabled. Turning on **Enabled** checks the release, required connections and your inference default when requested. It starts neither work nor a timer. **Run once** shows the inputs and effect description. **Start one run** uses that reviewed revision. If it changed, refresh and review again. Turning the switch off prevents future runs without deleting prior results or undoing external writes. Use **Runs** to inspect your own results and diagnostics. If a response is lost, inspect the existing activity before considering another run.
 
 The header keeps the Operators control for eligible Enterprise and onboarding users even when the panel is empty. On the dashboard it sits between the account control and Settings; on terminal pages it sits between VS Code and Storage. When the header runs out of room, look for **Operators** in Profile instead. My Operators shows **Manage installations** only for manageable shared installations. The management route’s authorization is unchanged. <!-- @impl: web-ui/src/components/Header.tsx::Header -->
 
@@ -965,7 +996,9 @@ Installed cards put the version beside the title and a server-identified Dispatc
 
 Run overview/detail, refresh and diagnostic timestamps follow browser-preferred regional formatting and the saved IANA timezone. Native locale hour-cycle choices are retained: Swiss preferences display 24-hour time without imposing that choice on other regions. Missing timezone uses the browser default; ISO evidence attributes, instants, ordering and durations are unchanged. Explicitly UTC-labelled Administration timestamps remain UTC. <!-- @impl: web-ui/src/lib/operator-time.ts::formatOperatorTimestamp --> <!-- @impl: web-ui/src/lib/operator-time.ts::formatOperatorTime -->
 
-**Navigating Operators.** The same three tabs stay available above the cards on desktop and in the mobile bottom sheet. Check that **Configure** expands the desktop panel to place settings beside the copy and stacks settings below it on phones. Only enabled, approved and unrestricted copies should have the success indicator. Verify that update results distinguish **Updated · Disabled** from **Not confirmed** by text and color. In browser proposals, compare the warning treatment of a destructive confirmation with an ordinary one, then cancel both. In Catalog, check the version and origin before choosing **View release**. **Review update** shows the version you have alongside the proposed one. In Runs, check the Operator and target together before choosing **View result** for completed work or **Diagnose** on a failed run. With a tab focused, use Left/Right, Home or End. **Refresh** updates the open list, not the other tabs. Catalog searches approved releases; My Operators and Runs filter the current page.
+**Navigating Operators.** The same three tabs stay available above the cards on desktop and in the mobile bottom sheet. In Catalog, check the version and origin before choosing **View release**. **Review update** shows the version you have alongside the proposed one. In Runs, check the Operator and target together before choosing **View result** for completed work or **Diagnose** on a failed run. With a tab focused, use Left/Right, Home or End. **Refresh** updates the open list, not the other tabs. Catalog searches approved releases; My Operators and Runs filter the current page.
+
+**Visual checks.** Check that **Configure** expands the desktop panel to place settings beside the copy and stacks settings below it on phones. Only enabled, approved and unrestricted copies should have the success indicator. Verify that update results distinguish **Updated · Disabled** from **Not confirmed** by text and color. In browser proposals, compare the warning treatment of a destructive confirmation with an ordinary one, then cancel both.
 
 Open a run to see its reported result separately from execution status. For a supported release brief, **Open release notes** goes to the exact GitHub tag, not a package-provided URL. Use **Recent runs** to return to the same card.
 
@@ -973,6 +1006,8 @@ Escape closes an unlocked panel. With unsaved changes, **Keep editing** or Escap
 
 <a id="operator-dropdown-visual-acceptance"></a>
 **Operator dropdown visual acceptance.** In the existing Chromium job compare the `operators/` captures in `vibe-composer-layouts` with the approved overlay, Catalog, private creation/import, submission/publication and mobile views. Inspect the 1024px and 390px renders for anchor position, accent, wrapping, keyboard focus, separate refresh controls, source warnings, exact test results and consent. The 320px short view checks geometry without a screenshot. The fixture also exercises draft retention, adjacent submission card bounds, feedback cancellation and the pending count before and after approval. These are isolated synthetic accounts and responses, not evidence of deployment or execution.
+
+On desktop, tablet and phone, open **Configure** and increase text size. Verify that settings sit beside the copy when space permits and below it on phones. Focus an input and open the keyboard. Scroll to **Save settings** and **Cancel**. Both must remain reachable without horizontal scrolling.
 
 Use the existing integration-browser acceptance for [REQ-OPERATOR-099 AC5](../../sdd/spec/operators.md#req-operator-099-installed-review-invocation-and-presentation). Inspect Runs, detail, Installed and manual review on desktop, tablet, narrow and short viewports, including loading, empty, denied, stale, long-content and error states. Check search alignment, 20%-taller search fields, an inward focus outline with neither side clipped, general focus visibility, diagnostic section separation, adjacent record details and scrolling. Pass only when those controls remain usable and surrounding dashboard styling is unchanged.
 

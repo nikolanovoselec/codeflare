@@ -20,6 +20,21 @@ export function reportedImpact(run: OperatorActivityDetail) {
   return counts;
 }
 
+export function cleanupLabel(run: Pick<OperatorActivitySummary, 'cleanupStatus' | 'cleanupEvidence'>) {
+  switch (run.cleanupEvidence) {
+    case 'shared-flue-no-release-ack':
+      return 'unconfirmed — shared Flue provides no per-run release confirmation. Check the assessment outcome in diagnostics without rerunning.';
+    case 'owned-session-stopped': return 'Owned session stop confirmed';
+    case 'assessment-aborted': return 'Assessment abort confirmed; physical stop unconfirmed';
+    case 'not-started': return 'No runtime was started';
+    default:
+      if (run.cleanupStatus === 'unknown') {
+        return 'unconfirmed — this record has no stop or release acknowledgement. Check diagnostics for cleanup events without rerunning.';
+      }
+      return run.cleanupStatus === 'released' ? 'SDK release confirmed' : run.cleanupStatus;
+  }
+}
+
 export function runOutcome(run: Run, counts = run.resultSummary) {
   switch (run.executionStatus) {
     case 'unknown': return 'Blocked';

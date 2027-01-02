@@ -11,7 +11,7 @@ const empty = (): Audience => ({ mode: 'nobody', users: [], groups: [] });
 
 type ApprovedRelease = Exclude<CatalogDetail, ManagementDetail>['releases'][number];
 type PublicationRelease = ManagementRelease | ApprovedRelease | SubmissionReview;
-type PublicationDetail = { operator: Pick<ManagementDetail['operator'], 'id' | 'revision' | 'name'> & { repositoryUrl?: string | null };
+type PublicationDetail = { operator: Pick<ManagementDetail['operator'], 'id' | 'revision' | 'name' | 'catalogRemoved'> & { repositoryUrl?: string | null };
   catalog: ManagementDetail['catalog']; releases: PublicationRelease[] };
 const versionLabel = (item: PublicationRelease) => 'githubReleaseId' in item
   ? item.tagName ?? item.version ?? `Release #${item.githubReleaseId}` : item.version;
@@ -110,6 +110,7 @@ const OperatorPublication: Component<{
           </div>
         </Show>
         <Show when={facts()}>{item => <SubmittedPackageFacts item={item()} />}</Show>
+        <Show when={!props.detail.operator.catalogRemoved}>
         <Show when={!eligible()}><p role="alert" class="admin-help-text">This version is unavailable. Check package eligibility, capability limits and any required shared pin before publishing.</p></Show>
         <Show when={editing()} fallback={<>
           <p class="admin-help-text">{audienceLabel(publication()?.audience)}</p>
@@ -127,9 +128,9 @@ const OperatorPublication: Component<{
             </fieldset>
           </Show>
           <div class="operator-actions">
-            <Show when={published()}><button type="button" ref={withdrawTrigger} class="admin-secondary-button" disabled={props.locked || withdrawing()}
+            <Show when={published()}><button type="button" ref={withdrawTrigger} data-tour="operator-withdraw" class="admin-secondary-button" disabled={props.locked || withdrawing()}
               onClick={() => { setWithdrawing(true); queueMicrotask(() => keep?.focus()); }}>Disable availability</button></Show>
-            <button ref={trigger} type="button" class="admin-secondary-button" disabled={props.locked || withdrawing() || !props.choices || !eligible()}
+            <button ref={trigger} data-tour="operator-publish-audience" type="button" class="admin-secondary-button" disabled={props.locked || withdrawing() || !props.choices || !eligible()}
               onClick={edit}>
               {published() ? 'Edit audience' : 'Choose audience'}</button>
           </div>
@@ -153,6 +154,7 @@ const OperatorPublication: Component<{
                 <Icon path={mdiCheck} size={16} aria-hidden="true" />{published() ? 'Save audience' : 'Publish to Catalog'}</button>
             </div>
           </form>
+        </Show>
         </Show>
       </>}
     </Show>

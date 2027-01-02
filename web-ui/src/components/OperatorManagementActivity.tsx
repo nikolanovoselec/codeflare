@@ -2,9 +2,10 @@ import { For, Show, createEffect, createMemo, createSignal, createUniqueId, onCl
 import { mdiChevronLeft, mdiChevronRight, mdiPlay, mdiRefresh, mdiStopCircleOutline } from '@mdi/js';
 import Icon from './Icon';
 import OperatorImpact from './OperatorImpact';
+import { MarkRunsRead, type createOperatorNotifications } from './OperatorNotifications';
 import { OperatorMark } from './OperatorCardTitle';
 import OperatorActivityResult from './OperatorActivityResult';
-import { runOutcome } from '../lib/operator-outcome';
+import { cleanupLabel, runOutcome } from '../lib/operator-outcome';
 import * as api from '../api/operator-management';
 import { formatOperatorTimestamp } from '../lib/operator-time';
 import { piAuthFailureTitle, piLoginRecoveryCopy, type OperatorActivitySummary, type OperatorActivityDetail } from '../api/operator-activities';
@@ -48,7 +49,8 @@ const RunHeader: Component<{ run: OperatorActivitySummary; id?: string }> = prop
 };
 
 /** Reads never drive or renew activity authority. No background mutation or automatic retry. */
-const OperatorManagementActivity: Component<{ installationId?: string; onBackToCatalog: (event: MouseEvent) => void }> = props => {
+const OperatorManagementActivity: Component<{ installationId?: string; onBackToCatalog: (event: MouseEvent) => void;
+  notifications?: ReturnType<typeof createOperatorNotifications> }> = props => {
   const [items, setItems] = createSignal<OperatorActivitySummary[]>([]);
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal('');
@@ -171,7 +173,7 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
           <div class="operator-run-notice"><strong>Ready to continue</strong><p>Continuing uses your current permissions.</p></div>
         </Show>
         <Show when={run.progress}><p>{run.progress}</p></Show>
-        <p>Execution: {run.executionStatus} · Cleanup: {run.cleanupStatus}</p>
+        <p>Execution: {run.executionStatus} · Cleanup: {cleanupLabel(run)}</p>
         <small>Activity ID: {run.activityId}</small>
         <Show when={nativeSelection(run.inferenceSelection)}>{selection => <p>Inference: Pi built-in providers · {selection().provider} / {selection().model} · {nativeReasoningLabel(selection())}</p>}</Show>
         <Show when={run.authFailure}>{failure => <div role="alert"><p>{piAuthFailureTitle(failure())}</p><p>{piLoginRecoveryCopy}</p></div>}</Show>
@@ -184,9 +186,11 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
         </Show>
         <Show when={run.sessionId}><a href={`/app?session=${encodeURIComponent(run.sessionId!)}`}>Open owned session</a></Show>
       </div>
-      <OperatorActivityDiagnostics activityId={run.activityId} />
+      <OperatorActivityDiagnostics activityId={run.activityId} run={run} />
     </section>}</Show>
     <section class="admin-panel operator-panel" aria-label="My activity"><div class="operator-section-heading"><h2>My activity</h2>
+      <Show when={props.notifications}>{notices => <MarkRunsRead notifications={notices()} disabled={busy()}
+        returnFocus={() => refreshButton?.focus()} />}</Show>
       <button type="button" ref={refreshButton} class="admin-secondary-button" disabled={busy() || loading()} onClick={() => void refresh()}>
         <Icon path={mdiRefresh} size={17} aria-hidden="true" />Refresh activities</button></div>
       <p>Only your runs are shown. Refreshing does not renew access or continue a run.</p>
@@ -202,7 +206,7 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
             <small>Updated {formatOperatorTimestamp(item.updatedAt)}{Date.now() - new Date(item.updatedAt).getTime() > 120000 ? ' · Stale observation — refresh before acting' : ''}</small>
             <Show when={item.authFailure}>{failure => <p class="operator-activity-attention">{piAuthFailureTitle(failure())}</p>}</Show>
             <Show when={item.attention && !item.authFailure}><p class="operator-activity-attention">Needs attention</p></Show>
-            <p class="operator-run-state">Execution: {item.executionStatus} · Cleanup: {item.cleanupStatus} · Collection: {item.collectionStatus}</p>
+            <p class="operator-run-state">Execution: {item.executionStatus} · Cleanup: {cleanupLabel(item)} · Collection: {item.collectionStatus}</p>
             <footer class="operator-card-actions">
               <Show when={working.has(item.executionStatus)}>
                 <button type="button" class="admin-secondary-button operator-card-remove" disabled={busy() || uncertain() || item.executionStatus === 'cancel-requested'}

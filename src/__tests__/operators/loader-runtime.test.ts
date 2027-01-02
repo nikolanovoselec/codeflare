@@ -42,6 +42,17 @@ describe('REQ-OPERATOR-229: private shared Flue assessment', () => {
     expect(await (await child('acme/a', { kind: 'scoped' })).json()).toEqual({ kind: 'complete', result: { isolated: true }, checkpoint: null });
   });
 
+  it('REQ-OPERATOR-081: reports only a closed child handler or serialization failure without changing the response body', async () => {
+    for (const [phase, fault, reason] of [['tool', 'syntax', 'syntax-error'], ['tool', 'serialization', 'result-serialization'],
+      ['tool', 'throw', 'handler-error'], ['prepare', 'type', 'type-error'], ['settled', 'range', 'range-error']]) {
+      const result = await child('acme/a', { kind: 'handler-failure', phase, fault });
+      expect(result.status).toBe(422);
+      expect(result.headers.get('x-codeflare-dispatcher-failure')).toBe(reason);
+      expect(JSON.stringify([...result.headers])).not.toContain('PRIVATE_');
+      expect(await result.text()).toBe('');
+    }
+  });
+
   it('passes only declared data and a fresh scoped binding, never a parent request or sibling authority', async () => {
     const input = { kind: 'probe', repository: 'acme/a' };
     const probe = await child('acme/a', input);

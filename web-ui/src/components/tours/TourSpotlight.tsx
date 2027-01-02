@@ -1,5 +1,5 @@
 import { project } from '../../lib/guided-tours/project';
-import { createEffect, createMemo, createSignal, createUniqueId, onSettled, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, createUniqueId, onSettled, Show, untrack } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import { mdiArrowRight, mdiClose, mdiCompassOutline } from '@mdi/js';
 import Icon from '../Icon';
@@ -116,7 +116,7 @@ function SpotlightLayer(props: TourSpotlightProps) {
     const left = () => { if (card.isConnected) focused = false; };
     card.addEventListener('focusin', entered);
     card.addEventListener('focusout', left);
-    if (!previous || previous === document.body) card.focus({ preventScroll: true });
+    if (!previous || previous === document.body || previous.matches('.operator-tour-button')) card.focus({ preventScroll: true });
     return () => {
       card.removeEventListener('focusin', entered);
       card.removeEventListener('focusout', left);
@@ -132,10 +132,19 @@ function SpotlightLayer(props: TourSpotlightProps) {
   const stepIndex = createMemo(() => props.index);
   const stepLabel = () => `Step ${stepIndex() + 1} of ${props.count}`;
   createEffect(() => [targetElement(), stepIndex()] as const, ([target]) => {
+    // Step geometry is fixed until the measured target or index changes.
+    // Do not read the host's Show accessor from the effect or animation frame.
+    const { inset, preventScroll } = untrack(() => ({ inset: props.inset, preventScroll: props.preventScroll }));
     flipped = false;
     card.scrollTop = 0;
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+      // A picker or discard dialog can open between the last mutation and
+      // the next paint. Its Escape handler must win even during that frame.
+      if (target.closest('.operator-management,.operator-dropdown') && (
+        document.querySelector('.operator-discard[open], .operator-grant-picker [role=listbox]:not([hidden] *), .operator-role-help:not([hidden] *)')
+        || (event.target instanceof Element && event.target.closest('#operator-search input'))
+      )) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (!event.repeat) props.onClose();
@@ -163,7 +172,7 @@ function SpotlightLayer(props: TourSpotlightProps) {
         bottom: bottom - (parseFloat(style.paddingBottom) || 12),
       };
       let visible = project(target, view);
-      if (initial && !props.preventScroll && target.isConnected && (!visible || visible.clipped)) {
+      if (initial && !preventScroll && target.isConnected && (!visible || visible.clipped)) {
         target.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
         visible = project(target, view);
       }
@@ -175,7 +184,7 @@ function SpotlightLayer(props: TourSpotlightProps) {
       box(shields[3], hole.right, hole.top, right, hole.bottom);
       if (ring.hidden !== !visible) ring.hidden = !visible;
       // Keep adjacent task actions visually separate without shrinking their tap areas.
-      const padding = props.inset ? -Math.min(4, (hole.right - hole.left) / 8, (hole.bottom - hole.top) / 8) : 4;
+      const padding = inset ? -Math.min(4, (hole.right - hole.left) / 8, (hole.bottom - hole.top) / 8) : 4;
       const highlight = {
         left: Math.max(left + 2, hole.left - padding), top: Math.max(top + 2, hole.top - padding),
         right: Math.min(right - 2, hole.right + padding), bottom: Math.min(bottom - 2, hole.bottom + padding),

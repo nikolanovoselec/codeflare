@@ -282,8 +282,7 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-run-context > * + *::before, .operator-copy-context > * + *::before { content: '· '; }
 .operator-installed-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--space-3); }
 .operator-dropdown .operator-installed-header h4, .operator-dropdown .operator-copy-editor h4 { font-size: var(--text-lg); }
-.operator-dropdown .operator-copy-editor { display: grid; gap: var(--space-3); min-width: 0; align-content: start; }
-.operator-copy-editor .operator-scheduling > div:not([hidden]):not(.operator-dropdown-heading) { display: grid; gap: var(--space-3); }
+.operator-dropdown .operator-copy-editor:not([hidden]) { display: grid; gap: var(--space-3); min-width: 0; align-content: start; }
 .operator-dropdown .operator-installed-manual button[aria-expanded='true'] { background: var(--color-accent-muted); color: var(--operator-accent-ink); }
 .operator-dropdown.operator-activity-panel:has(#operator-installed-panel:not([hidden]) [data-editing='true']) {
   --operator-width: 57.5rem;
@@ -304,7 +303,18 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 }
 .operator-copy-status { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: var(--font-medium); }
 .operator-copy-status::before { content: ''; flex: none; width: 0.5em; height: 0.5em; border-radius: var(--radius-full); background: currentColor; }
-.operator-copy-status[data-enabled="true"] { color: var(--color-success); }
+.operator-copy-status[data-enabled="true"], .operator-enable-switch [data-enabled="true"] { color: var(--color-success); }
+.operator-personal-status { display: grid; min-width: 0; border-top: 1px solid var(--color-border-subtle); padding-top: var(--space-1); }
+.operator-dropdown .operator-enable-switch {
+  display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1);
+  border: 0; background: transparent; color: var(--color-text-secondary);
+}
+.operator-enable-switch .toggle { flex: none; pointer-events: none; outline: 1px solid var(--color-border-strong); }
+.operator-enable-switch .toggle-on .toggle-thumb { background: var(--color-accent-contrast); }
+@media (forced-colors: active) {
+  .operator-enable-switch .toggle { forced-color-adjust: none; background: ButtonFace; outline: 1px solid ButtonText; }
+  .operator-enable-switch .toggle .toggle-thumb { background: ButtonText; }
+}
 .operator-dropdown .operator-activity-detail > .operator-catalog-title { padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border-default); }
 .operator-release-result :is(h5, a) { text-transform: uppercase; }
 .operator-release-result blockquote { margin: 0; padding-inline-start: var(--space-2); border-inline-start: 2px solid var(--color-border-default);
@@ -409,6 +419,10 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-installed-manual .operator-primary-action { flex: 1 1 auto; }
 .operator-installed-manual .operator-required { margin-inline-end: auto; color: var(--color-text-secondary); }
 .operator-dropdown .operator-installed-manual > button { padding-inline: var(--space-2); }
+/* Icon sets display inline. Drop only the decoration, not the action names or touch targets. */
+@container (max-width: 23rem) {
+  .operator-installed-manual > button > svg, .operator-installed-actions > .operator-primary-action > svg { display: none !important; }
+}
 .operator-dropdown .operator-installed-manual .operator-remove {
   border-color: var(--color-error-border); background: var(--color-error-muted);
   color: color-mix(in srgb, var(--color-error) 58%, var(--color-text-primary));

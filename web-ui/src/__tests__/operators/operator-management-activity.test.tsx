@@ -62,6 +62,28 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
     expect(screen.getAllByText(/Execution: unknown/).length).toBeGreaterThan(0);
   });
 
+  it.each([
+    { source: 'shared Flue', cleanupEvidence: 'shared-flue-no-release-ack',
+      reason: /Cleanup: unconfirmed.*shared Flue.*per-run release.*assessment outcome in diagnostics without rerunning/i },
+    { source: 'legacy', cleanupEvidence: undefined,
+      reason: /Cleanup: unconfirmed.*no stop or release acknowledgement.*diagnostics for cleanup events without rerunning/i },
+  ])('REQ-OPERATOR-085: explains $source cleanup in management history and detail without fetching diagnostics', async ({ cleanupEvidence, reason }) => {
+    const run = { ...summary, executionStatus: 'completed', cleanupStatus: 'unknown', cleanupEvidence, collectionStatus: 'consumed' };
+    const requests: string[] = [];
+    serve = (url, init) => {
+      requests.push(`${init?.method ?? 'GET'} ${url.pathname}`);
+      return url.pathname.endsWith('/activity-1') ? json({ ...run, checkpoint: null, result: null }) : json({ items: [run] });
+    };
+    render(() => <OperatorManagementActivity onBackToCatalog={() => {}} />);
+    expect(await screen.findByText(reason)).toHaveTextContent(/Collection: consumed/);
+    await fireEvent.click(screen.getByRole('button', { name: 'View activity-1' }));
+    const details = within(await screen.findByRole('region', { name: 'Activity detail' }));
+    expect(details.getByText(reason)).toBeVisible();
+    expect(screen.queryByText(/Cleanup: unknown/i)).toBeNull();
+    if (!cleanupEvidence) expect(screen.queryByText(/shared Flue|SDK release confirmed/i)).toBeNull();
+    expect(requests).toEqual(['GET /api/operator-activities', 'GET /api/operator-activities/activity-1']);
+  });
+
   it('keeps each owned run with its target, progress and actions, and returns focus from the exact detail', async () => {
     const run = { ...summary, operatorName: 'CI Watch', version: 'v1.2.0', context: 'acme/site', progress: 'Checking deployment', executionStatus: 'waiting' };
     const other = { ...run, activityId: 'activity-2', context: 'acme/api', executionStatus: 'completed', progress: null,
@@ -754,6 +776,28 @@ describe('REQ-OPERATOR-081: AC6 retained Dispatcher diagnostics in Activity deta
     expect(rows[1]).toHaveTextContent(/charged.*23/i);
     expect(rows[1]).toHaveTextContent('b'.repeat(64));
     expect(panel.getByText('A host response does not prove that the runtime received or saved it, or that the work finished.')).toBeVisible();
+    expect(state.mutations).toEqual([]);
+  });
+
+  it.each([true, false])('distinguishes the tool response from archive and operation coverage, classified=%s', async classified => {
+    const { state } = ownedDiagnosticFixture();
+    const report = classified ? { childFailure: { reason: 'type-error', status: 422, durationMs: 38 } } : {};
+    Object.assign(state.summary.diagnosis, { code: 'tool-failed', transportStatus: 422, ...report });
+    Object.assign(state.detail.record, { owner: 'host', boundary: 'tool', code: 'tool-failed', origin: 'catching',
+      correlation: { taskId: 7 }, source: { package: 'codeflare', boundary: 'tool', baseVersion: null,
+        patchSetDigest: null, status: 'unavailable', frames: [] }, ...report });
+    Object.assign(state.detail.record.error, { transportStatus: 422, loss: [] });
+    Object.assign(state.detail.capsule, { code: 'tool-failed', error: state.detail.record.error, sdk: null, loss: [],
+      uncertainty: classified ? 'none-observed' : 'evidence-incomplete', affectedOperationsOmitted: classified ? 0 : null,
+      affectedOperations: classified ? [{ operationDigest: 'a'.repeat(64), effect: 'read', status: 'completed' }] : [] });
+    render(() => <OperatorManagement />);
+    await selectDiagnosticActivity();
+    const panel = await openDiagnostics();
+    fireEvent.click(panel.getByRole('button', { name: 'View failure evidence' }));
+    const detail = await panel.findByRole('region', { name: 'Record e-2' });
+    expect(detail).toHaveTextContent(classified ? /operator reported.*type error.*HTTP 422.*38 ms/i : /tool.*HTTP 422.*handler.*encod/i);
+    expect(detail).toHaveTextContent(classified ? /1 linked read.*completed/i : /did not track.*operations.*timeline/i);
+    expect(detail).not.toHaveTextContent(/no further reason|affected-effect|a failure was recorded at this step|GitHub refused/i);
     expect(state.mutations).toEqual([]);
   });
 

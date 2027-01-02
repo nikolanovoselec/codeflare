@@ -93,6 +93,7 @@ function fixture() {
       unreadCount: number; latestSequence: number }> =>
       ({ items: [summary], nextCursor: null, workingCount: 1, unreadCount: 1, latestSequence: 1 })),
     acknowledgeOwnedActivities: vi.fn(async () => ({ unreadCount: 0 })),
+    markRunNotificationsRead: async (owner: typeof claims, receipt: string) => owner.subject === claims.subject && receipt === 'a'.repeat(64),
     getOwnedActivity: vi.fn(async (_ownerId: string, activityId: string) => activityId === summary.activityId ? summary : null),
     resolveManagementExecution: vi.fn(async (_id: string): Promise<unknown> => ({ ok: false, reason: 'not-found' })),
   };
@@ -211,6 +212,19 @@ describe('REQ-OPERATOR-027: authenticated owned activity browser surfaces', () =
     expect(acknowledged.status).toBe(200);
     expect(await acknowledged.json()).toEqual({ unreadCount: 0 });
     expect(registry.acknowledgeOwnedActivities).toHaveBeenCalledWith(expect.stringMatching(/^[0-9a-f]{64}$/), 1);
+  });
+
+  it('requires CSRF and a current owner receipt to mark run notifications read', async () => {
+    const { request } = fixture();
+    const path = '/notifications/read';
+    const body = { receipt: 'a'.repeat(64) };
+    expect((await request(path, 'POST', body, false)).status).toBe(403);
+    expect((await request(path, 'POST', { ...body, ownerKey: 'b'.repeat(64) })).status).toBe(400);
+    expect((await request(path, 'POST', { receipt: 'b'.repeat(64) })).status).toBe(409);
+    const response = await request(path, 'POST', body);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ marked: true });
+    expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
   it('keeps the retired explicit activation route closed even for a current administrator', async () => {

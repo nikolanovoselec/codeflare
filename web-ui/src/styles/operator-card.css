@@ -34,7 +34,8 @@
 .operator-card .operator-release-status { display: inline-flex; gap: var(--space-1); align-items: center; }
 .operator-card .operator-release-status[data-published='true'] { color: var(--color-success); }
 .operator-card-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
-.operator-card-actions:has(.operator-card-remove) { padding-top: var(--space-3); border-top: 1px solid var(--color-border-default); }
+.operator-card-actions:has(.operator-card-remove, .operator-card-restore) { padding-top: var(--space-3); border-top: 1px solid var(--color-border-default); }
+.operator-card-restore { margin-inline-end: auto; }
 .operator-card-actions button { min-width: 0; max-width: 100%; white-space: normal; }
 .operator-card .operator-card-remove, .operator-card .operator-card-open, .operator-publication .operator-withdrawal .operator-card-remove {
   --tone: var(--color-accent); display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
@@ -48,9 +49,8 @@
   border: 1px solid var(--color-error-border); border-radius: var(--radius-md); background: var(--color-error-muted);
 }
 .operator-withdrawal legend { font-weight: var(--font-semibold); padding: var(--space-1); max-inline-size: 100%; }
-.operator-withdrawal :is(h4, dl, dd) { margin: 0; }
-.operator-withdrawal dl { display: grid; gap: var(--space-2); }
-.operator-withdrawal dd { color: var(--color-text-secondary); }
+.operator-card .operator-withdrawal[data-restore='true'] { border-color: var(--color-border-default); background: var(--color-bg-muted); }
+.operator-listing-effects { display: grid; gap: var(--space-2); }
 .operator-withdrawal .operator-actions { justify-content: space-between; }
 .operator-withdrawal .operator-card-remove, .operator-publication .operator-withdrawal .operator-card-remove { margin: 0; }
 .operator-management .operator-publication fieldset.operator-withdrawal { order: initial; }

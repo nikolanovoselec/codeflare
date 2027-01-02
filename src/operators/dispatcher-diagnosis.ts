@@ -72,7 +72,14 @@ export function explainHandoffs(records: DiagnosticEvent[]) {
   const last = lastDiagnostic(records, confirmedHandoff);
   const failures = records.filter(failedHandoff);
   // An outer catch describes the wrapper, not a second originating failure.
-  const failure = lastDiagnostic(failures, event => event.origin !== 'catching' || event.code !== 'settlement-failed') ?? failures.at(-1);
+  let failure = lastDiagnostic(failures, event => event.origin !== 'catching' || event.code !== 'settlement-failed') ?? failures.at(-1);
+  if (failure?.code === 'settlement-failed') {
+    const wrapper = failure;
+    const prior = lastDiagnostic(failures, event => event.sequence < wrapper.sequence);
+    if (prior && (prior.childFailure || prior.cause || prior.error?.transportReason) && prior.generation === wrapper.generation
+      && sameAssessment(prior.correlation, wrapper.correlation)
+      && !records.some(row => row.sequence > prior.sequence && row.sequence < wrapper.sequence && confirmedHandoff(row))) failure = prior;
+  }
   const recovered = first && records.some(event => recovers(first, event));
   const disposition = recovered ? 'recovered' : !first || !last || last.sequence <= first.sequence ? 'unresolved'
     : first.generation === last.generation && sameAssessment(first.correlation, last.correlation)
@@ -80,6 +87,8 @@ export function explainHandoffs(records: DiagnosticEvent[]) {
         || last.correlation[key] === undefined || last.correlation[key] === first.correlation[key]) ? 'continued' : 'unrelated';
   const firstFailure = first && { id: first.id, generation: first.generation, boundary: first.boundary, code: first.code,
     correlation: first.correlation, disposition, ...(first.cause ? { cause: first.cause } : {}),
+    ...(first.childFailure ? { childFailure: first.childFailure, transportStatus: first.childFailure.status,
+      ...(first.step ? { step: first.step } : {}) } : {}),
     ...(previous ? { previousSuccess: { id: previous.id, boundary: previous.boundary,
       correlation: previous.correlation } } : {}) };
   const stages = records.flatMap(row => row.step ? [{ id: row.id, ...row.step, durationMs: row.step.durationMs ?? null,

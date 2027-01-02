@@ -1,10 +1,11 @@
 import { catalogue, type Capabilities, type TourId } from './catalogue';
 import { project } from './project';
+import type { OperatorTourId } from './operators';
 
 const activeFrame = () => document.querySelector<HTMLIFrameElement>('.pi-web-chat--active iframe.pi-web-chat__frame');
 
 function presented(el: HTMLElement) {
-  if (!el.isConnected || el.closest('[inert], [hidden], [aria-hidden="true"], .layout-hidden-handoff-pane')
+  if (!el.isConnected || el.closest('[inert], [hidden], [aria-hidden="true"], .layout-hidden-handoff-pane, dialog:not([open]), details:not([open]) > :not(summary)')
     || el.matches(':disabled,[aria-disabled="true"]')) return false;
   const { width, height } = el.getBoundingClientRect();
   return width > 0 && height > 0 && el.ownerDocument.defaultView?.getComputedStyle(el).visibility !== 'hidden';
@@ -105,12 +106,60 @@ function settingsTarget(section: string, selector: string) {
   return { target: control, folded };
 }
 
+// Pick a single live workflow. In particular, My Operators keeps its drafts
+// mounted under hidden tabs, and My activity keeps the list below the detail.
+const operatorViews: [string, OperatorTourId][] = [
+  ['.operator-diagnostic-panel', 'operator-diagnostics'],
+  ['.operator-recovery-panel', 'operator-recovery'],
+  ['.operator-activity-detail, .operator-owned-detail', 'operator-result'],
+  ['.operator-update-heading', 'operator-updates'],
+  ['.operator-release-facts', 'operator-release'],
+  ['.operator-create', 'operator-create'],
+  ['.operator-import', 'operator-import'],
+  ['.operator-submission', 'operator-submit'],
+  ['.operator-manual-review', 'operator-run'],
+  ['.operator-remove-confirm', 'operator-remove'],
+  ['.operator-consent-card', 'operator-schedule'],
+  ['.operator-installed-item[data-editing="true"]', 'operator-configure'],
+  ['#operator-installed-panel', 'operator-installed'],
+  ['#operator-catalog-panel', 'operator-catalog'],
+  ['#operator-runs-panel', 'operator-runs'],
+  ['.operator-permission', 'operator-audience'],
+  ['.operator-access-content h3[tabindex]', 'operator-limits'],
+  ['.operator-access-content', 'operator-access'],
+  ['.operator-version-detail', 'operator-review'],
+  ['.operator-submissions', 'operator-submissions'],
+  ['[aria-label="My activity"]', 'operator-activity'],
+  ['[aria-label="Register operator"]', 'operator-register'],
+  ['section.operator-publication form, section.operator-publication .operator-withdrawal', 'operator-publication'],
+  ['#operator-versions', 'operator-versions'],
+  ['#operator-permissions', 'operator-permissions'],
+  ['#operator-installed .admin-profile-editor', 'operator-policy'],
+  ['#operator-installed', 'operator-shared'],
+  ['section.operator-publication, .operator-update-detail', 'operator-publication'],
+  ['[aria-label="Operator catalog"]', 'operator-management'],
+];
+
+export function operatorView() {
+  const root = find('.operator-dropdown, .operator-management');
+  if (!root) return;
+  for (const [selector, id] of operatorViews) {
+    const view = find(selector, root);
+    if (!view) continue;
+    // Never mix fields from different open copies or widen a result to the list.
+    return { id, root: id === 'operator-configure' || view.matches('.operator-owned-detail, .operator-consent-card, .operator-remove-confirm, .operator-recovery-panel') ? view : root };
+  }
+}
+
 export function visibleSteps(id: TourId, caps: Capabilities, editorSession?: string, includeFolded = false) {
   const tour = catalogue[id];
   if (tour.when && !tour.when(caps)) return [];
+  const operator = id.startsWith('operator-') ? operatorView() : undefined;
+  if (id.startsWith('operator-') && operator?.id !== id) return [];
   const chat = id === 'vibe' || id === 'tasks' ? chatTargets() : undefined;
   if ((id === 'vibe' || id === 'tasks') && (!chat?.editor || chat.blocked)) return [];
   const resolve = (key: string, browser?: 'github' | 'storage') => {
+    if (operator) return find(key, operator.root);
     const selector = controls[key] ?? `[data-tour="${key}"]`;
     if (browser) return browserTarget(browser, selector, includeFolded);
     if (key === 'events') return chat?.tabs ? find('button[aria-label="Events"]', chat.tabs) : undefined;
@@ -144,7 +193,11 @@ export function visibleSteps(id: TourId, caps: Capabilities, editorSession?: str
 }
 
 export function resolveTour(base?: TourId, context?: TourId): TourId | undefined {
-  if (!base || document.hidden || find('dialog[open], [role="alertdialog"], [role="dialog"]:not(.tour-card,.settings-panel,.storage-panel), .session-context-menu, .header-user-dropdown, .tiling-overlay')) return;
+  if (!base || document.hidden || find('dialog[open], [role="alertdialog"], [role="dialog"]:not(.tour-card,.settings-panel,.storage-panel,.operator-dropdown), .session-context-menu, .header-user-dropdown, .tiling-overlay, .operator-grant-picker [role=listbox], .operator-role-help')) return;
+  if (base === 'operator-management' || base === 'operator-runs' || document.querySelector('.operator-dropdown')) {
+    const view = operatorView();
+    if (view || base.startsWith('operator-')) return view?.id;
+  }
   if (base === 'settings' && find('[data-tour="reset-tours"][aria-expanded="true"]')) return;
   if (base === 'settings' || base === 'storage') return base;
   if (find('.session-dropdown')) return 'switcher';

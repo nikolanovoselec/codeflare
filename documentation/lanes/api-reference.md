@@ -288,7 +288,8 @@ These routes implement [REQ-OPERATOR-016](../../sdd/spec/operators.md#req-operat
 | Method | Path | Auth | Implements | Description |
 |---|---|---|---|---|
 | POST | `/api/operator-activities` | Verified Enterprise or onboarding session, CSRF | [REQ-OPERATOR-018](../../sdd/spec/operators.md#req-operator-018-request-attached-operator-orchestration) AC3 | Prepare an activity and issue its start capability. <!-- @impl: src/operators/orchestrator.ts::prepareOperatorActivity --> |
-| GET | `/api/operator-activities/notifications/counts` | Verified Enterprise or onboarding administrator or user with shared Use access | [REQ-OPERATOR-059](../../sdd/spec/operators.md#req-operator-059-new-activity-observation) | No-store counts of owned runs, available updates and requested changes. Only administrators receive pending submission counts. Enterprise retains legacy shared Use when grants are unconfigured. Ineligible callers receive 404, not zero counts. |
+| GET | `/api/operator-activities/notifications/counts` | Verified Enterprise or onboarding administrator or user with shared Use access | [REQ-OPERATOR-059](../../sdd/spec/operators.md#req-operator-059-new-activity-observation) | No-store counts of owned runs, available updates and requested changes. Only administrators receive pending submission counts. Enterprise retains legacy shared Use when grants are unconfigured. Ineligible callers receive 404, not zero counts. Set `X-Operator-Run-Receipt: 1` to receive `runReceipt` when the run count is nonzero. |
+| POST | `/api/operator-activities/notifications/read` | Verified owner with shared Use access, CSRF | [REQ-OPERATOR-059](../../sdd/spec/operators.md#req-operator-059-new-activity-observation) | Send `{receipt: runReceipt}` to acknowledge all current run notifications across pages. Returns `{marked: true}`. On 409, refresh counts and confirm again. History and other notification types are unchanged. |
 | GET | `/api/operator-activities` (`?limit=5[&after=<activityId>]`) | Verified Enterprise or onboarding session | [REQ-OPERATOR-027](../../sdd/spec/operators.md#req-operator-027-owned-activity-user-surface) | List owner-scoped activity summaries, optionally five per page. |
 | GET | `/api/operator-activities/installations/:installationId/submission` | Creator, Use and Create private | [REQ-OPERATOR-236](../../sdd/spec/operators.md#req-operator-236-private-creator-submission) | Review the immutable package and read private submission status, feedback and revision. |
 | POST | `/api/operator-activities/installations/:installationId/submission` | Same owner and rights, CSRF | [REQ-OPERATOR-236](../../sdd/spec/operators.md#req-operator-236-private-creator-submission) | [Submit for review](operators.md#submit-a-private-release-for-review) with `{releaseId, revision, controlsRevision, submissionRevision, bundleDigest, manifestDigest, description}`. Returns the new submission revision (201). Resubmit only after changes were requested. Correcting a follow-up GitHub proposal requires verified read access to the original repository. |
@@ -346,6 +347,10 @@ After approval or requested changes, the original creator can `POST /api/operato
 `404` means the submission is unavailable to this creator or its source is ineligible. A stale selection, pending review, missing connection or failed GitHub verification returns `409`. Resolve the conflict, refresh status and check again before submitting.
 
 ### Browser activity endpoint details
+
+Owner summaries and details may include `cleanupEvidence`: `not-started`, `assessment-aborted`, `owned-session-stopped` or `shared-flue-no-release-ack`. The last explains an `unknown` cleanup status. None proves SDK release. A released detail requires `sdkCleanupReleased: true`.
+
+[Dispatcher diagnostic records](operators.md#retained-dispatcher-causal-evidence) may carry `childFailure: {reason, status, durationMs}` on the failed event and its corresponding first or current diagnosis. Treat `reason` as a bounded Operator report, not a provider verdict. For collection stages `durationMs: null` means untimed, not zero. Linked operations describe the individual attempt; a verified archive does not prove complete coverage.
 
 Each `submission` identifies one send: session generation, increasing microsecond order and a random UUID, joined by periods. The order prevents stale issuance; it never sets credential lifetime. Orders more than a minute ahead of the server are invalid. Identical prompts need different submissions. A cancellation does not authorize an older request.
 
@@ -675,9 +680,15 @@ For [administrator submission review](../../sdd/spec/operators.md#req-operator-2
 - `view=history` requires `operatorId` and `exclude` (the highlighted submission ID). Use `cursor` to page through five other versions at a time.
 - `view=release` requires matching `operatorId` and `id` and returns only the selected review, including validation, package metadata, changes, decision and publication status.
 
+#### Remove or restore a Catalog listing
+
+`GET /api/operator-management/operators` defaults to listed entries for administrators. Use `?removed=1` for the separate administrator-only inventory. Each administrator row has a `listing` snapshot: `{action, revision, controlsRevision, count, fingerprint}`. `action` is `remove` or `restore`. `count` is the number of published versions and may be zero. Removed Operator and approved submission details include `catalogRemoved: true`.
+
+Send that snapshot to `POST /api/operator-management/operators/:operatorId/listing` with CSRF protection. Codeflare rechecks the administrator, revisions, enabled state, versions and audiences before changing the listing. Removal withdraws all published versions atomically. Restoration never republishes. Neither changes shared execution privileges, configurations or history. Success returns `{removed, withdrawn}`. On 409, refresh and confirm the new snapshot. [Administrator instructions](operators.md#remove-an-operator-from-the-catalog). <!-- @impl: src/operators/registry.ts::setCatalogListing -->
+
 #### Withdraw all published versions
 
-For [Catalog removal](../../sdd/spec/operators.md#req-operator-242-administrator-catalog-inventory-and-labels), a current platform administrator confirms the published versions on the Operator card. Send the inventory item’s `withdrawal` snapshot (`revision`, `controlsRevision`, `count`, `fingerprint`) as the body of `POST /api/operator-management/operators/:operatorId/withdraw` with CSRF protection. Codeflare rechecks administrator access and withdraws the confirmed set together. Success returns `{withdrawn: count}`. On 409, refresh the inventory and reconfirm; do not retry the old snapshot.
+For [withdrawal without removing the listing](../../sdd/spec/operators.md#req-operator-242-administrator-catalog-inventory-and-labels), a current platform administrator confirms the published versions. Send the inventory item’s `withdrawal` snapshot (`revision`, `controlsRevision`, `count`, `fingerprint`) as the body of `POST /api/operator-management/operators/:operatorId/withdraw` with CSRF protection. Codeflare rechecks administrator access and withdraws the confirmed set together. Success returns `{withdrawn: count}`. On 409, refresh the inventory and reconfirm; do not retry the old snapshot.
 
 ### Dispatcher inference setup
 
@@ -1556,7 +1567,7 @@ Both methods ([REQ-TERM-058](../../sdd/spec/terminal.md#req-term-058-account-tou
 Send PATCH as JSON with `X-Requested-With: XMLHttpRequest`. Choose exactly one command:
 
 - `{"automatic":false}` disables automatic starts without clearing steps. Send `true` to enable them.
-- `{"tour":"dashboard","step":"create"}` updates just that tour. Valid IDs are `dashboard`, `vibe`, `code`, `tasks`, `storage`, `github`, `switcher`, `vscode` and `settings`. Steps match `^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$` and have at most 48 characters. The API checks syntax, not membership in the current UI catalogue.
+- `{"tour":"dashboard","step":"create"}` updates just that tour. Valid IDs are `dashboard`, `vibe`, `code`, `tasks`, `storage`, `github`, `switcher`, `vscode`, `settings` and the [enumerated Operator tour IDs](../../src/lib/guided-tours.ts), such as `operator-runs` and `operator-review`. Use one slot per view, never per record. Steps match `^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$` and have at most 48 characters. The API checks syntax, not membership in the current UI catalogue.
 - `{"reset":true}` removes all tour entries and the automatic preference, restoring the defaults. Guided Setup, dashboard tips and other preferences stay unchanged.
 
 Invalid IDs, malformed steps, extra fields (including an owner) and mixed commands return 400 without changes. [D1 migration 0017](../../migrations/usage/0017_guided_tours.sql) gives the switch and each tour separate rows per account. Account deletion removes that owner’s rows. See [Guided Tours](terminal-and-ide.md#guided-tours) for replay and authoring.

@@ -65,6 +65,19 @@ describe('guided tour preferences', () => {
     expect(await read('a')).toEqual({ automatic: true, tours });
   });
 
+  it('keeps Operator tab, editor and administrator progress separate without accepting record identifiers', async () => {
+    await save('a', { tour: 'operator-runs', step: 'filter' });
+    await save('a', { tour: 'operator-configure', step: 'fields' });
+    await save('a', { tour: 'operator-management', step: 'dismissed' });
+    await save('b', { tour: 'operator-runs', step: 'completed' });
+    expect((await request('a', { tour: 'operator-runs', step: 'filter', activityId: 'private' })).status).toBe(400);
+    expect((await request('a', { tour: 'operator-unknown', step: 'completed' })).status).toBe(400);
+    expect(await read('a')).toEqual({ automatic: true, tours: {
+      'operator-runs': 'filter', 'operator-configure': 'fields', 'operator-management': 'dismissed',
+    } });
+    expect(await read('b')).toEqual({ automatic: true, tours: { 'operator-runs': 'completed' } });
+  });
+
   it('resets only the authenticated owner without changing setup, tips or preferences', async () => {
     const keys = ['setup:account_id', 'dashboard-tips:a', 'user-prefs:a'];
     for (const key of keys) kv._store.set(key, 'unchanged');

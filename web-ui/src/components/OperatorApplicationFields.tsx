@@ -121,7 +121,8 @@ const OperatorApplicationFields: Component<{
         </label>}>
           <div class="operator-toggle-field">
             <label class="operator-automatic-field" for={id}>{title()}
-              <input id={id} type="checkbox" aria-describedby={helpId} checked={value() === true}
+              <input id={id} type="checkbox" data-tour={pointer(path) === props.schedule?.enabledPath ? 'operator-automatic' : undefined}
+                aria-describedby={helpId} checked={value() === true}
                 disabled={props.disabled} onChange={event => change(path, event.currentTarget.checked)} />
             </label>
             {help()}

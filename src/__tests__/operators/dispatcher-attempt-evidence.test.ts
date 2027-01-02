@@ -213,6 +213,9 @@ describe('REQ-OPERATOR-081/082/084/229/231: original tool outcome at the owner b
       const detail = await diagnosticJson<{ record: DiagnosticRecord }>(await get(route));
       expect.soft(detail.record).toMatchObject({ id: evidenceId, cause });
       expect(detail.record.cause).toEqual(operation.cause);
+      if (loggingEnabled) expect(detail).toMatchObject({ capsule: { affectedOperations: [
+        { operationDigest: operation.operationDigest, effect: 'read', status: 'completed' }],
+        affectedOperationsOmitted: 0, uncertainty: 'none-observed' } });
       const exported = await diagnosticTraversal(get, '/diagnostics/v2/export');
       expect(exported.records).toEqual(records);
       for (const path of ['/diagnostics/v2', route, '/diagnostics/v2/history', '/diagnostics/v2/export']) {
@@ -230,7 +233,133 @@ describe('REQ-OPERATOR-081/082/084/229/231: original tool outcome at the owner b
     }, { ...toolOptions, loggingEnabled }));
 });
 
+describe('REQ-OPERATOR-081/082/083/084: child failure provenance', () => {
+  it.each([true, false])('retains the child report separately from a completed read across restart, logging=%s', loggingEnabled =>
+    fixture(async f => {
+      const tool = await pendingTool(f);
+      await expect(tool.read()).rejects.toThrow('Assessment read denied');
+      await f.drainBackground();
+      f.activity = f.restart();
+      const get = diagnosticsBrowser(f);
+      const summary = await diagnosticJson<{ diagnosis: { failedId: string | null } }>(await get());
+      const childFailure = { reason: 'result-serialization', status: 422, durationMs: expect.any(Number) };
+      expect(summary).toMatchObject({ capture: loggingEnabled ? 'enabled' : 'disabled', diagnosis: {
+        code: 'tool-failed', childFailure, transportStatus: 422, unresolvedCount: 0,
+        firstFailure: { boundary: 'tool', childFailure, correlation: { taskId: 7 },
+          previousSuccess: { boundary: 'effect', correlation: { taskId: 7, logicalOrdinal: 0 } } } } });
+      expect(summary).not.toHaveProperty('diagnosis.firstFailure.cause');
+      expect(summary).not.toHaveProperty('diagnosis.transportReason');
+      const { records } = await diagnosticTraversal(get);
+      const operations = records.filter(row => row.kind === 'operation');
+      expect(operations).toMatchObject([{ status: 'completed', operationKind: 'source-read' }]);
+      expect(operations[0]).not.toHaveProperty('cause');
+      const failures = records.filter(row => row.outcome === 'failed');
+      if (loggingEnabled) {
+        expect(failures).toMatchObject([{ id: summary.diagnosis.failedId, boundary: 'tool', origin: 'catching', childFailure }]);
+        expect(failures[0].correlation).not.toHaveProperty('logicalOrdinal');
+        const detail = await diagnosticJson(await get(`/diagnostics/v2/records/${summary.diagnosis.failedId}`));
+        expect(detail).toMatchObject({ record: failures[0], capsule: { uncertainty: 'none-observed', affectedOperationsOmitted: 0,
+          affectedOperations: [{ operationDigest: operations[0].operationDigest, effect: 'read', status: 'completed' }] } });
+      } else {
+        expect(summary.diagnosis.failedId).toBeNull();
+        expect(records).toEqual(operations);
+      }
+      expect((await diagnosticTraversal(get, '/diagnostics/v2/export')).records).toEqual(records);
+      expect(JSON.stringify([summary, records])).not.toMatch(privateData);
+      expect(f.sent.map(req => req.url)).toEqual([releaseUrl]);
+      expect(tool.observations).toEqual(tool.deliveries);
+    }, { ...toolOptions, loggingEnabled, applicationPlan: async (body, api) => {
+      if (body.kind !== 'tool') return toolOptions.applicationPlan(body, api);
+      for (let i = 0; i < 2; i++) expect((await api.fetch(sourceRead('PRIVATE_READ', releaseUrl))).status).toBe(200);
+      return new Response('PRIVATE_BODY', { status: 422, headers: { 'x-codeflare-dispatcher-failure': 'result-serialization' } });
+    } }));
+
+  it('does not borrow an earlier invocation or trust an incompatible child report', () => {
+    let calls = 0;
+    return fixture(async f => {
+      const tool = await pendingTool(f);
+      await tool.read();
+      await expect(tool.read()).rejects.toThrow();
+      await f.drainBackground();
+      const get = diagnosticsBrowser(f);
+      const { records } = await diagnosticTraversal(get);
+      const failed = records.find(row => row.outcome === 'failed')!;
+      expect(await diagnosticJson(await get(`/diagnostics/v2/records/${failed.id}`))).toMatchObject({
+        record: { childFailure: { status: 503, reason: 'unclassified-response', durationMs: expect.any(Number) } },
+        capsule: { uncertainty: 'none-observed', affectedOperations: [], affectedOperationsOmitted: 0 },
+      });
+      expect(failed).not.toHaveProperty('cause');
+      expect(failed.error).not.toHaveProperty('transportReason');
+      expect(f.sent.map(req => req.url)).toEqual([releaseUrl]);
+    }, { ...toolOptions, loggingEnabled: true, applicationPlan: async (body, api) => {
+      if (body.kind !== 'tool' || !calls++) return toolOptions.applicationPlan(body, api);
+      return new Response('{"reason":"policy-denied","private":"PRIVATE_BODY"}', { status: 503,
+        headers: { 'x-codeflare-dispatcher-failure': 'transport-denied' } });
+    } });
+  });
+
+  it('keeps bounded same-call reads with explicit omissions, never a made-up failing read', () => fixture(async f => {
+    const tool = await pendingTool(f);
+    await expect(tool.read()).rejects.toThrow();
+    await f.drainBackground();
+    const get = diagnosticsBrowser(f);
+    const { records } = await diagnosticTraversal(get);
+    const failure = records.find(row => row.outcome === 'failed')!;
+    const detail = await diagnosticJson(await get(`/diagnostics/v2/records/${failure.id}`));
+    const expected = records.filter(row => row.kind === 'operation').sort((a, b) => Number(a.ordinal) - Number(b.ordinal))
+      .slice(0, 8).map(row => ({ operationDigest: row.operationDigest, effect: 'read', status: 'completed' }));
+    expect(expected).toHaveLength(8);
+    expect(detail).toMatchObject({ record: { childFailure: { status: 422, reason: 'unclassified-response' } },
+      capsule: { uncertainty: 'evidence-incomplete', affectedOperations: expected, affectedOperationsOmitted: 1 } });
+    expect(f.sent).toHaveLength(9);
+  }, { ...toolOptions, loggingEnabled: true, applicationPlan: async (body, api) => {
+    if (body.kind !== 'tool') return toolOptions.applicationPlan(body, api);
+    for (let i = 0; i < 9; i++) expect((await api.fetch(sourceRead(`PRIVATE_READ_${i}`, releaseUrl))).status).toBe(200);
+    return new Response('PRIVATE_BODY', { status: 422, headers: { 'x-codeflare-dispatcher-failure': 'PRIVATE_REASON' } });
+  } }));
+
+  it.each([true, false])('retains an application-plan refusal through its outer fence, logging=%s', loggingEnabled =>
+    fixture(async f => {
+      await start(f);
+      await f.drainBackground();
+      f.activity = f.restart();
+      const get = diagnosticsBrowser(f);
+      const childFailure = { reason: 'type-error', status: 422, durationMs: expect.any(Number) };
+      const result = await diagnosticJson(await get());
+      expect(result).toMatchObject({ fence: { boundary: 'continuation', code: 'continuation-not-ready' },
+        diagnosis: { firstFailure: { boundary: 'continuation', childFailure, step: { name: 'application-plan' } } } });
+      const { records } = await diagnosticTraversal(get);
+      expect(records.filter(row => row.outcome === 'failed')).toMatchObject(loggingEnabled
+        ? [{ boundary: 'continuation', childFailure, step: { name: 'application-plan' } }] : []);
+      expect(f.sent).toEqual([]);
+    }, { ...toolOptions, loggingEnabled, applicationPlan: () => new Response('PRIVATE_BODY', { status: 422,
+      headers: { 'x-codeflare-dispatcher-failure': 'type-error' } }) }));
+});
+
 describe('REQ-OPERATOR-081/082/231: tool refused without a journal reservation', () => {
+  it.each([true, false])('keeps an exact parent operation conflict ahead of the child transport wrapper, logging=%s', loggingEnabled =>
+    fixture(async f => {
+      const tool = await pendingTool(f);
+      await expect(tool.read()).rejects.toThrow();
+      await f.drainBackground();
+      f.activity = f.restart();
+      const get = diagnosticsBrowser(f);
+      const summary = await diagnosticJson(await get());
+      expect(summary).toMatchObject({ highWater: { operations: 1 }, diagnosis: { transportStatus: 409,
+        transportReason: 'operation-conflict', transportDisposition: 'operation-local', unresolvedCount: 0,
+        firstFailure: { boundary: 'effect', correlation: { taskId: 7 }, previousSuccess: { boundary: 'effect' } } } });
+      expect(summary).not.toHaveProperty('diagnosis.childFailure');
+      const { records } = await diagnosticTraversal(get);
+      expect(records.filter(row => row.outcome === 'failed')).toMatchObject(loggingEnabled ? [{
+        boundary: 'effect', error: { transportStatus: 409, transportReason: 'operation-conflict' } }] : []);
+      expect(f.sent.map(req => req.url)).toEqual([releaseUrl]);
+    }, { ...toolOptions, loggingEnabled, applicationPlan: async (body, api) => {
+      if (body.kind !== 'tool') return toolOptions.applicationPlan(body, api);
+      expect((await api.fetch(sourceRead('PRIVATE_READ', releaseUrl))).status).toBe(200);
+      expect((await api.fetch(sourceRead('PRIVATE_READ', capacitySourceUrl))).status).toBe(409);
+      return new Response(null, { status: 403, headers: { 'x-codeflare-dispatcher-failure': 'transport-denied' } });
+    } }));
+
   it.each([true, false])('keeps the operation limit distinct from a login failure, logging=%s', loggingEnabled =>
     fixture(async f => {
       const tool = await pendingTool(f);
@@ -307,7 +436,11 @@ describe('REQ-OPERATOR-047/062/081/095: one uncertain write is one incident', ()
       const events = (await diagnosticTraversal(get)).records.filter(row => row.code === 'effect-unknown');
       // A refused replay and a never-reserved sibling are not two additional effects.
       expect.soft(events).toMatchObject(loggingEnabled ? [{ correlation: { logicalOrdinal: 0,
-        requestDigest: original.requestDigest } }] : []);
+        requestDigest: original.requestDigest }, error: { transportStatus: 409, transportReason: 'effect-uncertain',
+          transportDisposition: 'effect-uncertain' } }] : []);
+      if (loggingEnabled) expect(await diagnosticJson(await get(`/diagnostics/v2/records/${events[0].id}`))).toMatchObject({
+        capsule: { uncertainty: 'prior-effect-uncertain', affectedOperations: [
+          { operationDigest: await digest(first), effect: 'write', status: 'unknown' }] } });
       const readback = 'PRIVATE_READBACK';
       expect((await f.capability.fetch(sourceRead(readback, url))).status).toBe(200);
       const proof = await capacityReceipt(f, readback);

@@ -148,7 +148,8 @@ export async function readActivityDiagnostics(input: {
       // A failure committed with its transition outranks a later wrapper. Enrich it
       // only with the exact same event, not the most recent matching boundary.
       const joined = essential && first && essential.generation === first.generation && essential.boundary === first.boundary
-        && essential.code === first.code && canonicalDiagnostic(essential.correlation) === canonicalDiagnostic(first.correlation);
+        && essential.code === first.code && canonicalDiagnostic(essential.correlation) === canonicalDiagnostic(first.correlation)
+        && canonicalDiagnostic(essential.childFailure ?? null) === canonicalDiagnostic(first.childFailure ?? null);
       const firstFailure = joined && first && essential ? { ...first, ...essential, previousSuccess: essential.previousSuccess ?? first.previousSuccess }
         : essential ?? first ?? null;
       const missing = timeline.missing;
@@ -213,6 +214,8 @@ export async function readActivityDiagnostics(input: {
           : incomplete ? 'evidence-incomplete' : 'no-failure-observed';
       const primary = !failure && !activeWrite && !fenced && !assessmentFailure ? essential : undefined;
       const cause = failure?.cause ?? primary?.cause;
+      const childFailure = !fenced || failure && fenced.code === failure.code && fenced.boundary === failure.boundary
+        && fenced.generation === failure.generation ? failure?.childFailure ?? primary?.childFailure : undefined;
       const publicCode = cause?.publicCode ?? failure?.error?.publicCode;
       const nextCheck = activeWrite ? 'inspect-failure' : authFailure ? 'inspect-provider-login' : assessmentFailure ? 'inspect-failure'
         : settlement === 'pending' && !fenced ? 'inspect-pending-handoff'
@@ -239,7 +242,8 @@ export async function readActivityDiagnostics(input: {
           missingHandoff: timeline.missingHandoff ?? statusGap ?? toolGap ?? (settlement === 'unconfirmed' ? { boundary: before.submissionDigest ? 'settlement' : 'submission' } : undefined),
           lastConfirmedId: timeline.confirmed?.id ?? null, failedId: failure?.id ?? activeWrite?.id ?? cause?.operationId ?? null,
           ...(publicCode ? { publicCode } : {}),
-          ...(failure?.error?.sdkService || essential?.sdkService ? { sdkService: failure?.error?.sdkService ?? essential?.sdkService } : {}),
+          ...(childFailure ? { childFailure } : failure?.error?.sdkService || essential?.sdkService
+            ? { sdkService: failure?.error?.sdkService ?? essential?.sdkService } : {}),
           ...(failure?.error?.journal ? { journal: failure.error.journal } : {}),
           ...(cause ? { transportStatus: cause.transportStatus }
             : failure?.error?.transportStatus === undefined ? (primary?.transportStatus

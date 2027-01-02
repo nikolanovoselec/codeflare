@@ -1,7 +1,62 @@
 import { For, Show, type Component } from 'solid-js';
 import { formatOperatorTimestamp } from '../lib/operator-time';
 import { verifiedDiagnosticSourceUrl, type DiagnosticDetail, type DiagnosticErrorMetadata,
-  type DiagnosticEvent, type DiagnosticRecord, type SdkServiceFailure } from '../api/operator-diagnostics-wire';
+  type ChildFailure, type DiagnosticEvent, type DiagnosticRecord, type SdkServiceFailure } from '../api/operator-diagnostics-wire';
+
+const childReasons: Record<Exclude<ChildFailure['reason'], 'unclassified-response'>, string> = {
+  'handler-error': 'an exception while running the handler',
+  'syntax-error': 'a syntax error in the handler',
+  'type-error': 'a type error in the handler',
+  'range-error': 'a value outside the handler’s supported range',
+  'result-serialization': 'it could not encode the result as JSON',
+  'transport-denied': 'the request was refused',
+  'effect-unknown': 'it could not confirm the operation’s outcome',
+  'capacity-exceeded': 'the operation exceeded its capacity limit',
+  'invalid-step': 'it could not accept the requested step',
+  'handler-unavailable': 'the requested handler was unavailable',
+};
+export function childFailureText(failure: ChildFailure) {
+  const observation = `HTTP ${failure.status} · ${failure.durationMs} ms`;
+  return failure.reason === 'unclassified-response'
+    ? `The Operator returned ${observation} without a recognized failure code. Check the linked operations before retrying.`
+    : `The Operator reported ${childReasons[failure.reason]}. ${observation}.`;
+}
+export const legacyToolFailure = 'The tool returned HTTP 422. This record cannot distinguish a handler error from a failure to encode the result. Check the run result and linked operations.';
+const refusalReasons: Record<NonNullable<DiagnosticErrorMetadata['transportReason']>, string> = {
+  'execution-inactive': 'The platform could not confirm this request belonged to an active run.',
+  'authority-unverified': 'Codeflare could not verify access for this request.',
+  'request-invalid': 'The request did not match the operation’s input requirements.',
+  'policy-denied': 'The current execution policy did not allow this request.',
+  'receipt-unavailable': 'The operation receipt could not be verified.',
+  'operation-conflict': 'The request conflicted with an existing operation. Compare their recorded inputs.',
+  'operation-limit': 'This request reached the run’s operation limit.',
+  'effect-uncertain': 'Completion was not confirmed. Check the destination before retrying.',
+  'upstream-unavailable': 'The upstream service was unavailable.',
+  'operation-failed': 'The operation failed. Check the timeline for the last completed step.',
+};
+function requestFailure(event: DiagnosticEvent) {
+  if (event.childFailure) return childFailureText(event.childFailure);
+  const { transportReason, transportStatus } = event.error ?? {};
+  if (!transportStatus && !transportReason || event.cause || event.error?.sdkService) return;
+  if (!transportReason && event.boundary === 'tool' && event.code === 'tool-failed' && transportStatus === 422) return legacyToolFailure;
+  const why = transportReason ? refusalReasons[transportReason]
+    : 'This response included a status only. Check the corresponding operation in the timeline.';
+  return `Request failure${transportStatus ? ` (HTTP ${transportStatus})` : ''}: ${why}`;
+}
+
+function operationCoverage(capsule: NonNullable<DiagnosticDetail['capsule']>) {
+  const operations = capsule.affectedOperations;
+  const omitted = capsule.affectedOperationsOmitted;
+  if (capsule.uncertainty === 'prior-effect-uncertain') return 'Prior effects are uncertain. Verify the destination before acting. Do not replay uncertain work.';
+  if (omitted === null && !operations.length) return 'This record did not track which operations were affected. Compare the timeline with the final result.';
+  if (omitted) return `${operations.length} linked operations shown. The record limit excluded ${omitted} more. Check the timeline for their outcomes.`;
+  const open = operations.filter(op => op.status !== 'completed').length;
+  if (open) return `${open} linked ${open === 1 ? 'operation has' : 'operations have'} no confirmed outcome. Verify the destination before acting.`;
+  if (capsule.uncertainty === 'evidence-incomplete' || omitted === null) return 'The record does not confirm the full set of affected operations. Check the timeline before acting.';
+  if (!operations.length) return 'No operations were linked to this step.';
+  const label = operations.every(op => op.effect === 'read') ? 'read' : 'operation';
+  return `${operations.length} linked ${label}${operations.length === 1 ? '' : 's'} recorded as completed. This confirms the journal entry, not the result at the destination.`;
+}
 
 type SourceFailure = NonNullable<DiagnosticRecord['cause']>;
 export function sourceReadCause(cause: SourceFailure): string {
@@ -101,11 +156,13 @@ export const DiagnosticRecordMetadata: Component<{ record: DiagnosticRecord; sou
       {step().elapsedMs == null ? '' : ` · ${step().elapsedMs} ms aggregate`}{step().status ? ` · HTTP ${step().status}` : ''}</p>}</Show>
     <p><strong>{boundaryLabels[event().boundary]}</strong> · {diagnosticWords(event().outcome)}</p>
     <Show when={event().cause}>{cause => <SourceReadEvidence cause={cause()} />}</Show>
-    <Show when={!event().cause && (event().evidence === 'unavailable' || ['failed', 'recovered', 'unknown'].includes(event().outcome))}>
-      <p>{event().evidence === 'unavailable' ? 'Evidence for this step is unavailable.'
-        : event().outcome === 'failed' ? 'A failure was recorded at this step.'
+    <Show when={!event().cause && !event().error?.sdkService && !event().error?.journal && !requestFailure(event())
+      && (event().evidence === 'unavailable' || ['failed', 'recovered', 'unknown'].includes(event().outcome))}>
+      <p>{event().evidence === 'unavailable' ? 'The recorder could not verify this step. Check the last confirmed handoff.'
         : event().outcome === 'recovered' ? 'This step recovered from an earlier problem.'
-        : 'The outcome of this step is unknown.'}</p>
+        : event().outcome === 'failed' && event().code !== 'none' && event().code !== 'unclassified'
+          ? `Recorded cause: ${diagnosticWords(event().code)}. Check the preceding handoff in the timeline.`
+          : 'This step has no confirmed result. Compare the last successful handoff with the next recorded operation.'}</p>
     </Show>
     <Show when={event().error?.journal}>{journal => <>
       <p>Root refused final collection: {diagnosticWords(journal().gate)}. Unaccounted operations: {journal().unresolved}; inspected before refusal: {journal().inspectedUnresolved}.</p>
@@ -113,9 +170,7 @@ export const DiagnosticRecordMetadata: Component<{ record: DiagnosticRecord; sou
       <Show when={journal().operationDigest}>{digest => <p>Affected operation digest: <span class="operator-diagnostic-digest">{digest()}</span></p>}</Show>
     </>}</Show>
     <Show when={event().error?.sdkService}>{cause => <p>{sdkServiceCause(cause())}</p>}</Show>
-    <Show when={event().error?.transportStatus || event().error?.transportReason}><p>Request failure{event().error?.transportStatus ? ` (HTTP ${event().error!.transportStatus})` : ''}: {event().error?.transportReason === 'execution-inactive'
-      ? 'The platform could not confirm this request belonged to an active run.'
-      : event().error?.transportReason ? diagnosticWords(event().error!.transportReason!) : 'No further reason was retained.'}</p></Show>
+    <Show when={requestFailure(event())}>{message => <p>{message()}</p>}</Show>
     <details><summary>Record technical details</summary>
     <p class="operator-diagnostic-event-heading"><strong>{event().id}</strong><span>{event().boundary === 'inference-response' ? 'Host inference response' : diagnosticWords(event().boundary)}</span><span>{event().outcome}</span></p>
     <p><time datetime={new Date(event().timestamp).toISOString()}>{formatOperatorTimestamp(event().timestamp)}</time> · Owner: {event().owner} · Evidence: {event().evidence} · Record generation: {event().generation}</p>
@@ -144,8 +199,7 @@ const OperatorDiagnosticRecord: Component<{ detail: DiagnosticDetail }> = props 
   <DiagnosticRecordMetadata record={props.detail.record} source />
   <Show when={props.detail.capsule}>{capsule => <div class="operator-diagnostic-capsule">
     <h5>{capsule().kind === 'failure' ? 'Retained failure information' : 'Retained completion information'}</h5>
-    <p>{capsule().uncertainty === 'prior-effect-uncertain' ? 'Prior affected effects are uncertain. Do not replay uncertain work.'
-      : capsule().uncertainty === 'evidence-incomplete' ? 'Affected-effect evidence is incomplete.' : 'No uncertainty observed in this capsule; this is not proof of absence elsewhere.'}</p>
+    <p>{operationCoverage(capsule())}</p>
     <Show when={capsule().loss.length}><p>Some details of this record are missing; the retained information may be incomplete.</p></Show>
     <details><summary>Retained failure and completion technical details</summary>
     <p>Capsule ID: {capsule().id}</p>

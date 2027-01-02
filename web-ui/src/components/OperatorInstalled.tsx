@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup, onSettled, untrack, type Component } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup, onSettled, untrack, type Component, type ParentComponent } from 'solid-js';
 import { createRequest } from '../hooks/createRequest';
 import OperatorImport from './OperatorImport';
 import OperatorCreate from './OperatorCreate';
@@ -141,8 +141,8 @@ const Scheduling: Component<SettingsProps> = props => {
 
 type SettingsProps = { item: InstalledOperator; expanded: boolean; settingsId: string; cancel: () => void;
   blocked: boolean; onPending: (pending: boolean) => void;
-  saved: (message: string, removed?: boolean) => void; dirty: (value: boolean) => void };
-const PersonalSettings: Component<SettingsProps & { error?: string;
+  saved: (message: string, options?: { removed?: boolean; focusSwitch?: string }) => void; dirty: (value: boolean) => void };
+const PersonalSettings: ParentComponent<SettingsProps & { error?: string;
   onError: (message: string) => void; renamed: (name: string) => void }> = props => {
   const id = props.settingsId;
   const expanded = () => props.expanded;
@@ -160,6 +160,8 @@ const PersonalSettings: Component<SettingsProps & { error?: string;
   createEffect(() => expanded() && (changedName() || current() && JSON.stringify(configuration()) !== JSON.stringify(settings()?.configuration)), props.dirty);
   onCleanup(() => props.dirty(false));
   const status = () => props.item.automaticRunStatus ?? 'unconfirmed';
+  const interval = () => props.item.application?.schedule && props.item.automaticRuns && props.item.repetitionIntervalSeconds;
+  const canEnable = () => props.item.approved && !props.item.restriction && !!props.item.application && !expanded();
   const review = () => props.item.requestedCapabilities?.includes('catalog-review') === true;
   const [consenting, setConsenting] = createSignal(false);
   let consentTrigger: HTMLButtonElement | undefined;
@@ -183,7 +185,7 @@ const PersonalSettings: Component<SettingsProps & { error?: string;
     finally { writing = false; props.onPending(false); }
   };
   const mutate = async (action: 'save' | 'enable' | 'disable' | 'rename') => {
-    if (writing || locked()
+    if (writing || locked() || action === 'enable' && !canEnable()
       || action === 'save' && (!current() || changedName()) || action === 'rename' && !canRename()) return;
     const item = props.item;
     writing = true;
@@ -198,25 +200,35 @@ const PersonalSettings: Component<SettingsProps & { error?: string;
       const saved = action === 'save' ? await savePersonalSettings(item.id, item.revision, configuration())
         : await enablePersonalInstallation(item.id, item.revision, action === 'enable');
       if (saved.enabled !== (action === 'enable') || saved.revision !== item.revision + 1) throw new Error('Unconfirmed change');
-      props.saved(action === 'save' ? 'Settings saved. This copy is disabled until you enable it.'
-        : saved.enabled ? 'Enabled for manual runs. No run started. Activate the schedule separately.'
-        : 'Disabled for future runs. Check Runs for work already started.');
+      if (action === 'save') props.saved('Settings saved. This copy is disabled until you enable it.');
+      else props.saved(saved.enabled ? 'Enabled for manual runs. No run started. Activate the schedule separately.'
+        : 'Disabled for future runs. Check Runs for work already started.', { focusSwitch: item.id });
     } catch (cause) {
       props.onError(failure(cause, true));
     } finally { writing = false; props.onPending(false); }
   };
-  return <section class="operator-scheduling" aria-label="Personal settings">
-    <div class="operator-dropdown-heading">
-      <button type="button" title={props.item.enabled ? 'Deactivate this copy' : 'Enable manual runs'}
-        aria-describedby={props.item.enabled ? `${id}-disable` : undefined}
-        disabled={locked() || !props.item.enabled && (!props.item.approved || !!props.item.restriction
-        || !props.item.application || expanded())} onClick={() => void mutate(props.item.enabled ? 'disable' : 'enable')}>
-        {props.item.enabled ? 'Disable' : 'Enable'}
-      </button>
+  return <>
+    <div class="operator-personal-status">
+      <div class="operator-dropdown-heading">
+        <button type="button" role="switch" class="operator-enable-switch" data-enable-copy={props.item.id}
+          aria-label={`Enabled for ${props.item.installationName}`} aria-checked={props.item.enabled ? 'true' : 'false'}
+          aria-describedby={`${id}-effects${props.item.application?.schedule ? ` ${id}-schedule-status` : ''}`}
+          disabled={locked() || !props.item.enabled && !canEnable()} onClick={() => void mutate(props.item.enabled ? 'disable' : 'enable')}>
+          <span class={`toggle${props.item.enabled ? ' toggle-on' : ''}`} aria-hidden="true"><span class="toggle-thumb" /></span>
+          <span id={`${id}-state`} data-enabled={props.item.approved && props.item.enabled && !props.item.restriction ? 'true' : undefined}>
+            {props.item.enabled ? 'Enabled' : 'Disabled'}
+          </span>
+        </button>
+        <Show when={props.item.application?.schedule}>
+          <small id={`${id}-schedule-status`}>Schedule {interval() ? status() : 'off'}</small>
+        </Show>
+      </div>
+      <small id={`${id}-effects`}>{props.item.enabled ? 'Off blocks new manual and scheduled runs. Active runs may finish.'
+        : 'Turning on allows manual runs only.'}</small>
     </div>
-    <Show when={props.item.enabled}><small id={`${id}-disable`}>Select Disable to deactivate manual and scheduled runs. Work already started may still finish.</small></Show>
-    <div id={id} hidden={!expanded()}>
+    <section class="operator-copy-editor" id={id} aria-label="Personal settings" hidden={!expanded()}>
       <Show when={expanded()}>
+        {props.children}
         <Show when={props.item.origin === 'private'}>
           <form class="operator-scheduling-fields" onSubmit={event => { event.preventDefault(); void mutate('rename'); }}>
             <label>Copy name<input type="text" autocomplete="off" required maxlength="256" disabled={locked()}
@@ -246,15 +258,13 @@ const PersonalSettings: Component<SettingsProps & { error?: string;
           </Show>
         </Show>
       </Show>
-    </div>
-    <Show when={(!expanded() || status() === 'active') && props.item.application?.schedule}>
-      <Show when={props.item.automaticRuns && props.item.repetitionIntervalSeconds}
-        fallback={<small>Schedule off. Configure an interval to request automatic runs.</small>}>
-        {seconds => <>
+    </section>
+    <Show when={(!expanded() || status() === 'active') && interval()}>
+        {seconds => <div class="operator-scheduling">
           <div class="operator-dropdown-heading">
-            <span>Every {formatRunInterval(seconds())} · {status()}</span>
+            <span>Every {formatRunInterval(seconds())}</span>
             <Show when={props.item.canActivateAutomaticRuns && status() !== 'unconfirmed'}>
-              <button type="button" ref={consentTrigger} disabled={locked() || consenting()} aria-describedby={`${id}-schedule`}
+              <button type="button" ref={consentTrigger} data-tour={review() ? 'operator-delegate' : 'operator-schedule'} disabled={locked() || consenting()} aria-describedby={`${id}-schedule`}
                 onClick={() => {
                   if (status() === 'active') { void changeSchedule(); return; }
                   setConsenting(true); queueMicrotask(() => cancelConsent?.focus());
@@ -283,10 +293,9 @@ const PersonalSettings: Component<SettingsProps & { error?: string;
             : status() === 'expired' ? 'Your previous authorization expired. Reauthorize to resume automatic runs.'
             : status() === 'active' ? 'Runs without an open workspace until authorization expires.'
             : 'Activation starts the first run shortly and repeats until authorization expires.'}</small>
-        </>}
-      </Show>
+        </div>}
     </Show>
-  </section>;
+  </>;
 };
 
 const InstalledSettings: Component<SettingsProps> = props =>
@@ -484,11 +493,15 @@ const OperatorInstalled: Component<Props> = props => {
   const changePending = (value: boolean) => { setPending(value); props.locked(value); };
   const refresh = () => { if (!pending()) void refetch(); };
   const [notice, setNotice] = createSignal('');
-  const saved = (message: string, removed = false) => {
+  const saved: SettingsProps['saved'] = (message, { removed, focusSwitch } = {}) => {
     if (removed && props.focusId && props.back) { props.back(); return; }
     setNotice(message);
-    if (removed && cursor() && current()?.items.length === 1) { setPrevious([]); setCursor(null); }
-    else void refetch();
+    if (removed && cursor() && current()?.items.length === 1) { setPrevious([]); setCursor(null); return; }
+    void refetch().then(() => {
+      if (focusSwitch) queueMicrotask(() => {
+        if (document.activeElement === document.body) inventory?.querySelector<HTMLButtonElement>(`[data-enable-copy="${focusSwitch}"]`)?.focus();
+      });
+    });
   };
   const [selected, setSelected] = createSignal<InstalledOperator>();
   const [submitting, setSubmitting] = createSignal<InstalledOperator>();
@@ -530,9 +543,9 @@ const OperatorInstalled: Component<Props> = props => {
     }}><Icon path={mdiChevronLeft} size={16} aria-hidden="true" />My Operators</button>}>
     <Show when={(current()?.canImportGithub || current()?.canImportLocal) && !error()}>
       <div class="operator-import-actions">
-        <button type="button" ref={createTrigger} disabled={pending() || loading()}
+        <button type="button" ref={createTrigger} data-tour="operator-create" disabled={pending() || loading()}
           onClick={() => { setNotice(''); setImporting('create'); }}><Icon path={mdiPlus} size={16} aria-hidden="true" />Create with Codeflare</button>
-        <button type="button" ref={importTrigger} disabled={pending() || loading()}
+        <button type="button" ref={importTrigger} data-tour="operator-import" disabled={pending() || loading()}
           onClick={() => { setNotice(''); setImporting('import'); }}><Icon path={mdiUpload} size={16} aria-hidden="true" />Import</button></div>
     </Show>
     <label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" />
@@ -552,16 +565,17 @@ const OperatorInstalled: Component<Props> = props => {
         <Show when={visible().length} fallback={<p class="operator-activity-state" role="status">{current()?.items.length ? 'No matching installed operators on this page.' : 'No installed operators on this page.'}</p>}>
           <For each={visible()}>{item => {
             const id = createUniqueId();
-            const runDescription = [`${id}-title`, `${id}-copy`, `${id}-status`,
+            const personal = item.origin === 'private' || item.origin === 'catalog';
+            const settingsId = `${id}-settings`;
+            const runDescription = [`${id}-title`, `${id}-copy`, personal && item.approved ? `${settingsId}-state` : `${id}-status`,
               item.restriction && `${id}-restriction`, !item.canInvoke && `${id}-permission`].filter(Boolean).join(' ');
             const [confirming, setConfirming] = createSignal(false);
-            const personal = item.origin === 'private' || item.origin === 'catalog';
             const configurable = personal ? item.origin === 'private' || !!item.application?.configurationSchema
               : item.canManage && item.application?.controlVersion === 1 && item.automaticRuns !== null;
             const [expanded, setExpanded] = createSignal(untrack(() => props.focusId === item.id && !notice() && !!item.application?.configurationSchema));
-            const settingsId = `${id}-settings`;
             let editor: HTMLHeadingElement | undefined;
             let configure: HTMLButtonElement | undefined;
+            const editorHeading = () => <h4 ref={editor} tabindex="-1">Configure {label(item)}</h4>;
             const toggleEditor = () => {
               const next = !expanded();
               const change = () => {
@@ -589,7 +603,9 @@ const OperatorInstalled: Component<Props> = props => {
                   <Show when={label(item) !== item.name}><span class="operator-copy-name">{label(item)}</span></Show>
                   <Show when={item.repository}><span>{item.repository}</span></Show>
                 </div>
-                <p id={`${id}-status`} class="operator-copy-status" data-enabled={item.approved && item.enabled && !item.restriction ? 'true' : undefined}>{!item.approved ? 'Approval required' : !item.enabled ? 'Disabled' : 'Enabled'}</p>
+                <Show when={!personal || !item.approved}>
+                  <p id={`${id}-status`} class="operator-copy-status" data-enabled={item.approved && item.enabled && !item.restriction ? 'true' : undefined}>{!item.approved ? 'Approval required' : !item.enabled ? 'Disabled' : 'Enabled'}</p>
+                </Show>
                 <Show when={item.trust === 'local-build'}><small>Local build · Publisher not verified</small></Show>
                 <Show when={item.trust === 'github-release'}><small>Verified GitHub release · {item.repositoryUrl}</small></Show>
                 <Show when={item.requestedCapabilities?.length}><small>Requests: {item.requestedCapabilities!.map(name => capabilityTitle[name] ?? name).join(', ')}</small></Show>
@@ -607,10 +623,11 @@ const OperatorInstalled: Component<Props> = props => {
             <Show when={item.origin === 'private' && item.testActivityId}>{id =>
               <PrivateTest activityId={id()} operatorId={item.operatorId} blocked={blocked()} opened={props.opened} />}
             </Show>
-            <div class="operator-copy-editor">
-            <Show when={expanded()}><h4 ref={editor} tabindex="-1">Configure {label(item)}</h4></Show>
-            <Show when={personal} fallback={<InstalledSettings item={item} blocked={blocked()} expanded={expanded()} settingsId={settingsId}
-              cancel={toggleEditor} onPending={changePending} dirty={value => dirty(item.id, value)} saved={saved} />}>
+            <Show when={personal} fallback={<div class="operator-copy-editor">
+              <Show when={expanded()}>{editorHeading()}</Show>
+              <InstalledSettings item={item} blocked={blocked()} expanded={expanded()} settingsId={settingsId}
+                cancel={toggleEditor} onPending={changePending} dirty={value => dirty(item.id, value)} saved={saved} />
+            </div>}>
               <PersonalSettings item={named(item)} expanded={expanded()} settingsId={settingsId} blocked={blocked()} cancel={toggleEditor} onPending={changePending}
                 dirty={value => dirty(item.id, value)} saved={saved} error={errors().get(item.id)}
                 onError={onError}
@@ -618,9 +635,8 @@ const OperatorInstalled: Component<Props> = props => {
                   if (!matchesSearch(item, name)) setSearch('');
                   setNames(previous => new Map(previous).set(item.id, name));
                   setNotice('Copy name saved.');
-                }} />
+                }}>{editorHeading()}</PersonalSettings>
             </Show>
-            </div>
             <Show when={item.origin === 'private' && item.submissionStatus && item.approved && !item.restriction
               && (item.trust === 'local-build' ? current()?.canImportLocal : item.trust === 'github-release' && current()?.canImportGithub)}>
               <button type="button" disabled={blocked()} data-submit={item.id} onClick={() => { setNotice(''); setSubmitting(named(item)); }}>
@@ -630,10 +646,10 @@ const OperatorInstalled: Component<Props> = props => {
             <footer class="operator-installed-manual" role="group" aria-label={`Actions for ${label(item)}` }>
               <Show when={!item.persistent} fallback={<small class="operator-required">Required by administrator</small>}>
                 <RemoveInstallation item={named(item)} blocked={pending() || errors().has(item.id)} onPending={changePending}
-                  onConfirming={setConfirming} onError={onError} removed={message => saved(message, true)} />
+                  onConfirming={setConfirming} onError={onError} removed={message => saved(message, { removed: true })} />
               </Show>
               <Show when={configurable}>
-                <button type="button" ref={configure} disabled={blocked()} aria-expanded={expanded() ? 'true' : 'false'}
+                <button type="button" ref={configure} data-tour="operator-configure" disabled={blocked()} aria-expanded={expanded() ? 'true' : 'false'}
                   aria-controls={personal || expanded() ? settingsId : undefined} onClick={toggleEditor}>
                   <Icon path={mdiCogOutline} size={16} aria-hidden="true" />Configure
                 </button>

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
 import OperatorManagement from '../../components/OperatorManagement';
+import { withdrawCatalogOperator } from '../../api/operator-management';
 
 const base = '/api/operator-management/operators';
 const grants = { managers: { users: ['manager@example.test'], groups: [] }, invokers: { users: [], groups: [] } };
@@ -294,38 +295,138 @@ describe('REQ-OPERATOR-242: administrator Catalog', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('keeps the audience-only withdrawal client separate from listing changes', async () => {
+    const withdrawal = { revision: submitted.revision, controlsRevision: 7, count: 2, fingerprint: 'a'.repeat(64) };
+    serve = (url, init) => {
+      expect(url.pathname).toBe(`${base}/${submitted.id}/withdraw`);
+      expect(JSON.parse(String(init.body))).toEqual(withdrawal);
+      return json({ withdrawn: 2 });
+    };
+    expect(await withdrawCatalogOperator(submitted.id, withdrawal)).toEqual({ withdrawn: 2 });
+  });
+
   it('confirms removal on the named Operator card even when only older versions are published', async () => {
     const withdrawal = { revision: submitted.revision, controlsRevision: 7, count: 2, fingerprint: 'a'.repeat(64) };
+    const listing = { ...withdrawal, action: 'remove', fingerprint: 'b'.repeat(64) };
+    const restore = { ...listing, action: 'restore', count: 0, fingerprint: 'c'.repeat(64) };
     const writes: unknown[] = [];
     serve = (url, init) => {
       if (init.method === 'POST') {
         writes.push({ path: url.pathname, body: JSON.parse(String(init.body)) });
-        return json({ withdrawn: 2 });
+        return json({ removed: writes.length === 1, withdrawn: writes.length === 1 ? 2 : 0 });
       }
-      return json({ items: [central, { ...submitted, ...(!writes.length && { withdrawal }) }], cursor: null });
+      if (url.pathname !== base) return json({}, 404);
+      if (url.searchParams.get('removed') === '1') return json({ items: writes.length === 1 ? [{ ...submitted, listing: restore }] : [], cursor: null });
+      return json({ items: [{ ...central, listing: { ...listing, revision: central.revision, count: 0 } },
+        ...(writes.length === 1 ? [] : [{ ...submitted, ...(!writes.length && { withdrawal }), listing }])], cursor: null });
     };
     render(() => <OperatorManagement isAdmin />);
     const entry = () => within(screen.getByRole('article', { name: 'Release brief' }));
     const shared = within(await screen.findByRole('article', { name: 'Alerts' }));
     expect(shared.getByRole('button', { name: 'Manage Alerts' })).toBeVisible();
-    expect(shared.queryByRole('button', { name: /remove/i })).toBeNull();
+    expect(shared.getByRole('button', { name: 'Remove from Catalog' })).toBeVisible();
     expect(entry().getByRole('heading', { name: 'Release brief' })).toBeVisible();
     expect(entry().getByText(/2 published versions/i)).toBeVisible();
     const remove = entry().getByRole('button', { name: 'Remove from Catalog' });
     fireEvent.click(remove);
     const confirmation = entry().getByRole('group', { name: /remove release brief from catalog/i });
+    expect(confirmation).toHaveTextContent(/withdraw.*2 published versions/i);
     expect(confirmation).toHaveTextContent(/new runs/i);
-    expect(confirmation).toHaveTextContent(/shared workflows/i);
+    expect(confirmation).toHaveTextContent(/approvals.*history/i);
     expect(shared.queryByRole('button', { name: 'Confirm removal' })).toBeNull();
-    fireEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+    const cancel = within(confirmation).getByRole('button', { name: 'Cancel' });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    fireEvent.click(cancel);
     await waitFor(() => expect(remove).toHaveFocus());
     expect(writes).toEqual([]);
     fireEvent.click(remove);
     fireEvent.click(entry().getByRole('button', { name: 'Confirm removal' }));
     await screen.findByText(/release brief removed from.*catalog/i);
-    await waitFor(() => expect(entry().queryByRole('button', { name: 'Remove from Catalog' })).toBeNull());
-    expect(entry().getByRole('button', { name: 'Inspect Release brief' })).toBeVisible();
-    expect(writes).toEqual([{ path: `${base}/${submitted.id}/withdraw`, body: withdrawal }]);
+    await waitFor(() => expect(screen.queryByRole('article', { name: 'Release brief' })).toBeNull());
+    const show = screen.getByRole('button', { name: 'Show removed' });
+    await waitFor(() => expect(show).toBeEnabled());
+    fireEvent.click(show);
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore listing' }));
+    const restoring = entry().getByRole('group', { name: /restore release brief/i });
+    expect(restoring).toHaveTextContent(/does not republish/i);
+    fireEvent.click(within(restoring).getByRole('button', { name: 'Confirm restore' }));
+    await screen.findByText(/release brief restored/i);
+    const listed = screen.getByRole('button', { name: 'Show listed' });
+    await waitFor(() => expect(listed).toBeEnabled());
+    fireEvent.click(listed);
+    expect(await inspect()).toBeVisible();
+    const path = `${base}/${submitted.id}/listing`;
+    expect(writes).toEqual([{ path, body: listing }, { path, body: restore }]);
+  });
+
+  it('offers removal for every approval and shared profile and warns when automation stays enabled', async () => {
+    const listing = { action: 'remove', revision: 3, controlsRevision: 7, count: 0, fingerprint: 'a'.repeat(64) };
+    const reviewer = { ...central, id: 'review', name: 'Reviewer', enabled: true, profile: 'conductor', listing };
+    const unpublished = { ...submitted, listing: { ...listing, revision: submitted.revision } };
+    const withdrawn = { ...unpublished, name: 'Notes', id: 'notes', publication: { ...everyone, audience: { ...everyone.audience, mode: 'nobody' } } };
+    const writes: unknown[] = [];
+    serve = (url, init) => {
+      if (init.method === 'POST') { writes.push(JSON.parse(String(init.body))); return json({ code: 'CONFLICT' }, 409); }
+      return url.pathname === base ? json({ items: [{ ...central, listing }, reviewer, unpublished, withdrawn], cursor: null }) : json({}, 404);
+    };
+    render(() => <OperatorManagement isAdmin />);
+    await inspect();
+    for (const name of ['Alerts', 'Release brief', 'Notes', 'Reviewer']) {
+      const row = within(screen.getByRole('article', { name }));
+      fireEvent.click(row.getByRole('button', { name: 'Remove from Catalog' }));
+      const group = row.getByRole('group', { name: `Remove ${name} from Catalog?` });
+      expect(group).toHaveTextContent(/removed/i);
+      expect(group).not.toHaveTextContent(/lose|new runs|0 published/i);
+      if (name === 'Reviewer') expect(group).toHaveTextContent(/shared automation.*can still run/i);
+      else {
+        if (name === 'Alerts') expect(group).toHaveTextContent(/disabled/i);
+        else expect(group).toHaveTextContent(/no versions are published/i);
+        fireEvent.click(within(group).getByRole('button', { name: 'Cancel' }));
+      }
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm removal' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/refresh/i);
+    expect(screen.getByRole('button', { name: 'Confirm removal' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh current state' }));
+    expect(await screen.findByRole('button', { name: 'Manage Reviewer' })).toBeVisible();
+    expect(writes).toEqual([listing]);
+  });
+
+  it('keeps removed registrations manageable and the removed view admin-only across navigation', async () => {
+    const listing = { action: 'restore', revision: 3, controlsRevision: 7, count: 0, fingerprint: 'd'.repeat(64) };
+    const operator = { ...central, enabled: true };
+    window.history.replaceState({}, '', '/operators?removed=1&query=alerts');
+    serve = url => {
+      if (url.pathname === `${base}/${central.id}`) return json({ ...sharedDetail, operator: { ...operator, catalogRemoved: true } });
+      if (url.pathname !== base) return json({}, 404);
+      return json({ items: url.searchParams.get('removed') === '1' ? [{ ...operator, listing }] : [operator], cursor: null });
+    };
+    const view = render(() => <OperatorManagement isAdmin />);
+    expect(await screen.findByRole('button', { name: 'Restore listing' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Alerts' }));
+    await screen.findByRole('region', { name: 'Operator overview' });
+    expect(screen.getByRole('navigation', { name: 'Operator sections' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Choose audience' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to catalog' }));
+    expect(screen.getByRole('searchbox')).toHaveValue('alerts');
+    expect(screen.getByRole('button', { name: 'Restore listing' })).toBeVisible();
+    expect(new URL(location.href).searchParams.get('removed')).toBe('1');
+    view.unmount();
+    render(() => <OperatorManagement />);
+    await screen.findByRole('button', { name: 'Manage Alerts' });
+    expect(screen.queryByRole('button', { name: /show removed|show listed|restore listing|remove from catalog/i })).toBeNull();
+  });
+
+  it('shows removed version facts without offering publication until the listing is restored', async () => {
+    window.history.replaceState({}, '', '/operators?removed=1');
+    serve = url => url.pathname === base ? json({ items: [submitted], cursor: null })
+      : json({ ...submittedDetail, operator: { ...submitted, catalogRemoved: true } });
+    render(() => <OperatorManagement isAdmin />);
+    fireEvent.click(await inspect());
+    const versions = within(await screen.findByRole('region', { name: 'Catalog availability' }));
+    expect(versions.getByText(approved.description)).toBeVisible();
+    expect(screen.getByText(/Show removed.*Restore listing/i)).toBeVisible();
+    expect(versions.queryByRole('button', { name: /choose audience|edit audience/i })).toBeNull();
   });
 
   it('finds an approved submission in the paged catalog and inspects its release without offering shared management', async () => {

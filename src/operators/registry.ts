@@ -57,6 +57,20 @@ const workingActivity = (status: OperatorBrowserSummary['executionStatus']): boo
   status === 'queued' || status === 'running' || status === 'waiting'
   || status === 'cancel-requested' || status === 'unknown';
 
+/** The bounded read snapshot is independent of the run history and the actual working total. */
+interface RunReadSnapshot {
+  receipt: string;
+  attention: [string, string][];
+  pending: string[];
+  newWorking: number;
+}
+function attentionReason(item: OperatorBrowserSummary) {
+  if (!item.attention && !item.authFailure && item.executionStatus !== 'failed'
+    && !item.resultSummary?.deferred && !item.resultSummary?.unknown) return;
+  return packageHash(JSON.stringify([item.executionStatus, item.attention, item.authFailure,
+    item.resultSummary?.deferred, item.resultSummary?.unknown]));
+}
+
 /** RPC carries bounded JSON text rather than recursively serialized schema types. */
 function normalizePolicyJson(json: string): string {
   try {
@@ -197,6 +211,7 @@ export interface PublicationCommand extends Omit<CatalogPublication, 'revision'>
 interface CatalogWithdrawal {
   revision: number; controlsRevision: number; count: number; fingerprint: string;
 }
+interface CatalogListingCommand extends CatalogWithdrawal { action: 'remove' | 'restore' }
 interface CatalogUpdate {
   releaseId: string; version: string; fromReleaseId: string; fromPublicationRevision: number;
 }
@@ -223,7 +238,7 @@ export interface ManagementAdmissionReceipt extends ManagementAdmissionRequest {
 
 export interface ManagementCatalogQuery {
   email: string; issuer: string; groups: string[]; platformAdmin: boolean; limit: number; cursor: string | null;
-  profile?: string; realm?: string; state?: string; search?: string;
+  profile?: string; realm?: string; state?: string; search?: string; removed?: boolean;
   /** Activity reads may include invokers, without expanding the management catalog. */
   includeInvokers?: boolean; managersEligible?: boolean; useEligible?: boolean;
 }
@@ -267,6 +282,8 @@ export interface ManagementInstallation {
 interface ManagementOperatorState {
   id: string; revision: number; repositoryUrl: string; repositoryId: OperatorSourceId;
   displayName?: string;
+  /** Independent of the execution revision: listing changes must not invalidate shared automation. */
+  catalogListing?: { removed: boolean; revision: number };
   privateOwnerKey?: string;
   /** Reviewed packages are not central registrations and never hold a registration PAT. */
   catalogOnly?: true;
@@ -1190,7 +1207,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     return null;
   }
 
-  async registerManagement(input: Omit<ManagementAcquisition, 'id' | 'revision' | 'sourceRevision' | 'githubPatCiphertext' | 'privateOwnerKey' | 'catalogOnly' | 'displayName'> & { githubPat: string }, authority: Omit<ManagementAuthority, 'operatorRevision'>): Promise<OperatorRegistryResult<ManagementOperatorProjection>> {
+  async registerManagement(input: Omit<ManagementAcquisition, 'id' | 'revision' | 'sourceRevision' | 'githubPatCiphertext' | 'privateOwnerKey' | 'catalogOnly' | 'displayName' | 'catalogListing'> & { githubPat: string }, authority: Omit<ManagementAuthority, 'operatorRevision'>): Promise<OperatorRegistryResult<ManagementOperatorProjection>> {
     if (!input.githubPat.trim()) throw new ValidationError('GitHub acquisition credential is required');
     const id = crypto.randomUUID();
     const githubPatCiphertext = await sealOperatorSecret(input.githubPat, this.env, { purpose: 'connection', recordId: id });
@@ -1239,6 +1256,11 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const administrator = query.platformAdmin && !query.includeInvokers;
     const clauses: string[] = ["json_type(c.data, '$.privateOwnerKey') IS NULL",
       administrator && !query.state ? administratorDefinition : centralDefinition];
+    if (query.removed && !administrator) return { items: [], cursor: null };
+    if (administrator) {
+      clauses.push("coalesce(json_extract(c.data,'$.catalogListing.removed'),0)=?");
+      params.push(Number(!!query.removed));
+    }
     if (!query.platformAdmin) {
       const selections: string[] = [];
       if (!query.includeInvokers || query.managersEligible) {
@@ -1267,20 +1289,21 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const items = rows.slice(0, query.limit).map(row => {
       const state = JSON.parse(row.data) as ManagementOperatorState;
       const showPublication = administrator && state.profile === 'dispatcher';
-      const withdrawal = showPublication && this.catalogWithdrawal(state, controlsRevision);
       const summary = state.catalogOnly ? this.approvedCatalogSummary(state, this.latestApproval(state.id)!, controlsRevision)
         : { ...managementProjection(state, Boolean(row.enabled)), displayName: state.displayName,
           ...this.managementCatalogFacts(row.id, showPublication) };
-      return withdrawal ? { ...summary, withdrawal } : summary;
+      return administrator ? { ...summary, ...this.catalogActions(state, row.enabled, controlsRevision) } : summary;
     });
     return { items, cursor: rows.length > query.limit ? items[items.length - 1].id : null };
   }
 
-  async getManagementOperator(operatorId: string, ownerKey?: string): Promise<OperatorRegistryResult<ManagementOperatorProjection>> {
+  async getManagementOperator(operatorId: string, ownerKey?: string, administrator = false):
+    Promise<OperatorRegistryResult<ManagementOperatorProjection & { catalogRemoved?: true }>> {
     const state = this.managementState(operatorId, ownerKey);
     if (!state) return { ok: false, reason: 'not-found' };
     const enabled = this.ctx.storage.sql.exec(`SELECT id FROM operator_installations WHERE operator_id=? AND ${centralInstallation} AND enabled=1 LIMIT 1`, operatorId).toArray().length > 0;
-    return { ok: true, value: { ...managementProjection(state, enabled), displayName: state.displayName, ...this.managementCatalogFacts(operatorId) } };
+    return { ok: true, value: { ...managementProjection(state, enabled), displayName: state.displayName,
+      ...(administrator && state.catalogListing?.removed && { catalogRemoved: true as const }), ...this.managementCatalogFacts(operatorId) } };
   }
 
   /** Parent-only: the acquisition PAT never enters release, installation or activity records. */
@@ -1801,11 +1824,13 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       const record = JSON.parse(row.data) as SubmissionRecord;
       const { id, status, operatorId, revision, facts, changes, feedback } = record;
       const publication = this.catalogPublication(operatorId, id) ?? null;
+      const listing = this.managementState(operatorId, undefined, id);
       const trace = this.ctx.storage.sql.exec<{ data: string }>(`SELECT data FROM operator_automatic_reviews
         WHERE submission_id=? AND revision>=? ORDER BY revision DESC LIMIT 1`, id, status === 'pending' ? revision : revision - 1).toArray()[0];
       return { ...facts, id, revision, status, changes, feedback, ...(record.catalogUpdate && { catalogUpdate: true as const }),
         ...(trace && { automaticReview: (JSON.parse(trace.data) as { review: AutomaticReview }).review }),
-        operatorId, operatorRevision: this.managementState(operatorId, undefined, id)?.revision ?? 1,
+        operatorId, operatorRevision: listing?.revision ?? 1,
+        ...(listing?.catalogListing?.removed && { catalogRemoved: true as const }),
         valid: !!this.reviewPackage(record, controls) && this.bundleMatches(facts.bundleDigest), controlsRevision: controls.revision, publication };
     });
     return { items, cursor: rows.length > 5 ? items[items.length - 1].id : null };
@@ -1960,7 +1985,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       const publication = this.catalogPublication(operatorId, item.id);
       if (publication) publications.push(publication);
     }
-    return { operator: this.approvedCatalogSummary(state, latest, controls.revision), releases, catalog: { controlsRevision: controls.revision, publications } };
+    return { operator: { ...this.approvedCatalogSummary(state, latest, controls.revision),
+      ...(state.catalogListing?.removed && { catalogRemoved: true as const }) }, releases, catalog: { controlsRevision: controls.revision, publications } };
   }
 
   /** Both sides of GitHub I/O use the approved Catalog copy, even if its creator is no longer present. */
@@ -2039,6 +2065,15 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     });
   }
 
+  #administratorEntry(operatorId: string, mode: 'enterprise' | 'onboarding') {
+    const row = this.ctx.storage.sql.exec<{ data: string; enabled: number }>(`SELECT c.data,c.enabled FROM operator_catalog c WHERE c.id=?
+      AND json_type(c.data,'$.privateOwnerKey') IS NULL AND ${administratorDefinition}`, operatorId).toArray()[0];
+    if (!row) return;
+    const state = JSON.parse(row.data) as ManagementOperatorState;
+    if (state.id !== operatorId || mode === 'onboarding' && state.profile !== 'dispatcher') return;
+    return { state, enabled: row.enabled };
+  }
+
   /** Rename the definition only. A Catalog label is never package metadata, an ACL or an installation name. */
   async setCatalogDisplayName(operatorId: string, command: { revision: number; controlsRevision: number; displayName: string },
     actor: SubmissionActor): Promise<OperatorRegistryResult<{ revision: number }>> {
@@ -2047,11 +2082,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     this.managementSchema();
     return this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
-      const row = sql.exec<{ data: string }>(`SELECT c.data FROM operator_catalog c WHERE c.id=?
-        AND json_type(c.data,'$.privateOwnerKey') IS NULL AND ${administratorDefinition}`, operatorId).toArray()[0];
-      if (!row) return { ok: false, reason: 'not-found' };
-      const state = JSON.parse(row.data) as ManagementOperatorState;
-      if (mode === 'onboarding' && state.profile !== 'dispatcher') return { ok: false, reason: 'not-found' };
+      const state = this.#administratorEntry(operatorId, mode)?.state;
+      if (!state) return { ok: false, reason: 'not-found' };
       const fence = this.managementFence(state, { operatorRevision: command.revision, controlsRevision: command.controlsRevision,
         expiresAt: actor.human.expiresAt * 1000 });
       if (fence) return fence;
@@ -2077,6 +2109,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
 
   private publishable(state: ManagementOperatorState, release: ManagementRelease, manifestJson: string, controls: ManagementControls,
     item = state.catalogOnly ? this.submission(release.id) : undefined): boolean {
+    if (state.catalogListing?.removed) return false;
     if (state.catalogOnly) {
       return !!item && item.status === 'approved' && item.operatorId === state.id && release.operatorId === state.id
         && !!item.approval && item.approval.fingerprint === packageFingerprint(state, release, manifestJson)
@@ -2108,6 +2141,51 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       fingerprint: packageHash(JSON.stringify([state.id, versions.map(row => [row.release_id, row.revision])])) };
   }
 
+  /** Approvals and shared enablement can change without advancing the Operator revision.
+   * Bind every immutable release ID, including unpublished and withdrawn versions, but no personal pins. */
+  private catalogActions(state: ManagementOperatorState, enabled: number, controlsRevision: number) {
+    const withdrawal = this.catalogWithdrawal(state, controlsRevision);
+    const versions = this.ctx.storage.sql.exec(`SELECT r.id, json_extract(r.data,'$.approved') approved,
+        json_extract(p.data,'$.revision') publicationRevision FROM operator_releases r
+      LEFT JOIN operator_publications p ON p.operator_id=r.operator_id AND p.release_id=r.id
+      WHERE r.operator_id=? ORDER BY r.id`, state.id).toArray();
+    const listing: CatalogListingCommand = { action: state.catalogListing?.removed ? 'restore' : 'remove',
+      revision: state.revision, controlsRevision, count: withdrawal?.count ?? 0,
+      fingerprint: packageHash(JSON.stringify([state.id, state.revision, controlsRevision, state.catalogListing?.revision ?? 0,
+        enabled, versions, withdrawal?.fingerprint])) };
+    return { listing, ...(withdrawal && { withdrawal }) };
+  }
+
+  #withdrawPublications(operatorId: string) {
+    this.ctx.storage.sql.exec(`UPDATE operator_publications SET data=json_set(data,
+      '$.revision', json_extract(data, '$.revision')+1, '$.audience', json(?))
+      WHERE operator_id=? AND json_extract(data,'$.audience.mode')!='nobody'`,
+      JSON.stringify({ mode: 'nobody', users: [], groups: [] }), operatorId);
+  }
+
+  async setCatalogListing(operatorId: string, command: CatalogListingCommand,
+    actor: SubmissionActor): Promise<OperatorRegistryResult<{ removed: boolean; withdrawn: number }>> {
+    const mode = operatorDeployment(this.env as Env);
+    if (!mode || !actor.platformAdmin) return { ok: false, reason: 'not-found' };
+    this.managementSchema();
+    return this.ctx.storage.transactionSync(() => {
+      const entry = this.#administratorEntry(operatorId, mode);
+      if (!entry) return { ok: false, reason: 'not-found' };
+      const { state, enabled } = entry;
+      const fence = this.managementFence(state, { operatorRevision: command.revision, controlsRevision: command.controlsRevision,
+        expiresAt: actor.human.expiresAt * 1000 });
+      if (fence) return fence;
+      const { listing } = this.catalogActions(state, enabled, command.controlsRevision);
+      if (listing.action !== command.action || listing.count !== command.count || listing.fingerprint !== command.fingerprint
+        || command.action === 'restore' && listing.count !== 0) return { ok: false, reason: 'revision-conflict' };
+      const removed = command.action === 'remove';
+      if (removed && listing.count) this.#withdrawPublications(operatorId);
+      const catalogListing = { removed, revision: (state.catalogListing?.revision ?? 0) + 1 };
+      this.ctx.storage.sql.exec('UPDATE operator_catalog SET data=? WHERE id=?', JSON.stringify({ ...state, catalogListing }), operatorId);
+      return { ok: true, value: { removed, withdrawn: listing.count } };
+    });
+  }
+
   async withdrawCatalogOperator(operatorId: string, command: CatalogWithdrawal,
     actor: SubmissionActor): Promise<OperatorRegistryResult<{ withdrawn: number }>> {
     if (!operatorDeployment(this.env as Env) || !actor.platformAdmin) return { ok: false, reason: 'not-found' };
@@ -2122,10 +2200,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (!current || current.count !== command.count || current.fingerprint !== command.fingerprint) {
         return { ok: false, reason: 'revision-conflict' };
       }
-      this.ctx.storage.sql.exec(`UPDATE operator_publications SET data=json_set(data,
-        '$.revision', json_extract(data, '$.revision')+1, '$.audience', json(?))
-        WHERE operator_id=? AND json_extract(data,'$.audience.mode')!='nobody'`,
-        JSON.stringify({ mode: 'nobody', users: [], groups: [] }), operatorId);
+      this.#withdrawPublications(operatorId);
       return { ok: true, value: { withdrawn: current.count } };
     });
   }
@@ -3632,7 +3707,23 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       }
       const wasWorking = prior ? workingActivity(prior.executionStatus) : false;
       const isWorking = workingActivity(summary.executionStatus);
-      if (wasWorking !== isWorking) count += isWorking ? 1 : -1;
+      if (wasWorking !== isWorking) {
+        count += isWorking ? 1 : -1;
+        // A working run may leave the browsing index before it settles. Only subtract
+        // it from the badge if it started since the most recent explicit mark.
+        const readKey = `owner-run-read:${ownerKey}`;
+        const read = await tx.get<RunReadSnapshot>(readKey);
+        if (read) {
+          const key = `owner-run-working:${ownerKey}:${summary.activityId}`;
+          if (isWorking) {
+            await tx.put(key, read.receipt);
+            await tx.put(readKey, { ...read, newWorking: read.newWorking + 1 });
+          } else {
+            if (await tx.get<string>(key) === read.receipt) await tx.put(readKey, { ...read, newWorking: read.newWorking - 1 });
+            await tx.delete(key);
+          }
+        }
+      }
       // Status updates do not change admission order, even after a row leaves the index.
       if (prior) {
         await tx.put(summaryKey, structuredClone(summary));
@@ -3692,7 +3783,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   }
 
   /** Match the bounded owner list. A reservation can outlive even an evicted summary. */
-  private async pendingOwnedPreparations(ownerKey: string, retained: string[]) {
+  private async pendingOwnedPreparations(ownerKey: string, retained: string[],
+    storage: Pick<DurableObjectStorage, 'get'> = this.ctx.storage) {
     this.managementSchema();
     const rows = this.ctx.storage.sql.exec<{ activityId: string; operatorId: string }>(
       `SELECT json_extract(data,'$.activityId') AS activityId, json_extract(data,'$.operatorId') AS operatorId
@@ -3707,42 +3799,63 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     });
     if (!pending.length) return [];
     const key = (id: string) => `owner-activity:${ownerKey}:${id}`;
-    const recorded = await this.ctx.storage.get<OperatorBrowserSummary>(pending.map(row => key(row.activityId)));
+    const recorded = await storage.get<OperatorBrowserSummary>(pending.map(row => key(row.activityId)));
     return pending.filter(row => !recorded.has(key(row.activityId)));
   }
 
   /** Persisted working totals include evicted runs; unrecorded preparations need attention
    * independently. No Activity RPC, credential read or result collection. */
-  private async runNotifications(ownerKey: string) {
-    const storage = this.ctx.storage;
-    const [ids, index, admitted, seen, working] = await Promise.all([
+  private async runNotifications(ownerKey: string, storage: Pick<DurableObjectStorage, 'get'> = this.ctx.storage) {
+    const [ids, index, admitted, seen, working, read] = await Promise.all([
       storage.get<string[]>(`owner-activities:${ownerKey}`), storage.get<[string, number][]>(`owner-admission-index:${ownerKey}`),
       storage.get<number>(`owner-admissions:${ownerKey}`), storage.get<number>(`owner-admissions-read:${ownerKey}`),
-      storage.get<number>(`owner-working-count:${ownerKey}`),
+      storage.get<number>(`owner-working-count:${ownerKey}`), storage.get<RunReadSnapshot>(`owner-run-read:${ownerKey}`),
     ]);
-    const pending = await this.pendingOwnedPreparations(ownerKey, ids ?? []);
-    if (!ids?.length) return (working ?? 0) + pending.length;
+    const pending = (await this.pendingOwnedPreparations(ownerKey, ids ?? [], storage)).map(row => row.activityId);
     const sequences = new Map(index);
-    const keys = ids.slice(0, 100).map(id => `owner-activity:${ownerKey}:${id}`);
-    const summaries = await storage.get<OperatorBrowserSummary>(keys);
-    let active = 0, terminal = 0;
+    const keys = (ids ?? []).slice(0, 100).map(id => `owner-activity:${ownerKey}:${id}`);
+    const summaries = keys.length ? await storage.get<OperatorBrowserSummary>(keys) : new Map<string, OperatorBrowserSummary>();
+    const attention: [string, string][] = [];
+    const acknowledged = new Map(read?.attention);
+    const active: string[] = [];
+    let terminal = 0;
     for (const [position, key] of keys.entries()) {
       const item = summaries.get(key);
       if (!item) continue;
-      if (workingActivity(item.executionStatus)) { active++; continue; }
+      if (workingActivity(item.executionStatus)) { active.push(item.activityId); continue; }
       const sequence = sequences.get(item.activityId) ?? (admitted ?? 0) - position;
-      if (sequence > (seen ?? 0) || item.attention || item.authFailure || item.executionStatus === 'failed'
-        || item.resultSummary?.deferred || item.resultSummary?.unknown) terminal++;
+      const reason = attentionReason(item);
+      if (reason) attention.push([item.activityId, reason]);
+      if (sequence > (seen ?? 0) || reason && acknowledged.get(item.activityId) !== reason) terminal++;
     }
-    return Math.max(active, working ?? 0) + terminal + pending.length;
+    const count = (read?.newWorking ?? Math.max(active.length, working ?? 0)) + terminal
+      + pending.filter(id => !read?.pending.includes(id)).length;
+    const receipt = packageHash(JSON.stringify([ownerKey, admitted, seen, working, active, attention, pending, read?.receipt]));
+    return { count, through: admitted ?? 0, snapshot: { receipt, pending, attention, newWorking: 0 } };
   }
 
-  async operatorNotifications({ human, platformAdmin }: SubmissionActor) {
+  async markRunNotificationsRead(human: VerifiedHumanAccessClaims, receipt: string) {
+    const mode = operatorDeployment(this.env as Env);
+    if (!mode || human.expiresAt * 1000 <= Date.now()) return false;
+    const ownerKey = await operatorOwnerKey(human);
+    const allowed = () => human.expiresAt * 1000 > Date.now()
+      && operatorRights(human, this.managementControls(), mode === 'onboarding').sharedUse;
+    if (!allowed()) return false;
+    return this.ctx.storage.transaction(async tx => {
+      const { count, through, snapshot } = await this.runNotifications(ownerKey, tx);
+      if (!count || receipt !== snapshot.receipt || !allowed()) return false;
+      await tx.put(`owner-admissions-read:${ownerKey}`, through);
+      await tx.put(`owner-run-read:${ownerKey}`, snapshot);
+      return true;
+    });
+  }
+
+  async operatorNotifications({ human, platformAdmin }: SubmissionActor, withReceipt = false) {
     const mode = operatorDeployment(this.env as Env);
     if (!mode || !(human.expiresAt * 1000 > Date.now())) return null;
     const ownerKey = await operatorOwnerKey(human);
     const eligible = operatorRights(human, this.managementControls(), mode === 'onboarding').sharedUse;
-    const runs = eligible ? await this.runNotifications(ownerKey) : 0;
+    const runs = eligible ? await this.runNotifications(ownerKey) : undefined;
     const controls = this.managementControls();
     const rights = operatorRights(human, controls, mode === 'onboarding');
     if (!(human.expiresAt * 1000 > Date.now()) || (!rights.sharedUse && !platformAdmin)) return null;
@@ -3763,7 +3876,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     }
     const submissions = platformAdmin ? sql.exec<{ total: number }>(`SELECT count(*) total FROM operator_submissions
       WHERE json_extract(data,'$.status')='pending'`).one().total : undefined;
-    return { runs: rights.sharedUse ? runs : 0, updates, changes: returned.size,
+    return { runs: rights.sharedUse ? runs?.count ?? 0 : 0, updates, changes: returned.size,
+      ...(withReceipt && rights.sharedUse && runs?.count ? { runReceipt: runs.snapshot.receipt } : {}),
       ...(submissions !== undefined && { submissions }) };
   }
 

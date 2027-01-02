@@ -61,7 +61,8 @@ async function read<T>(request: RequestApi, path: string, body?: unknown, status
   return await response.json() as T;
 }
 type Pin = { id: string; revision: number };
-type Entry = Pin & { name?: string; displayName?: string };
+type Listing = { action: 'remove' | 'restore'; revision: number; controlsRevision: number; count: number; fingerprint: string };
+type Entry = Pin & { name?: string; displayName?: string; listing?: Listing };
 type Release = { id: string; bundleDigest: string; manifestDigest: string; name: string; version?: string; tagName?: string };
 type Detail = { operator: Entry; releases: Release[]; catalog: { controlsRevision: number; publications: CatalogPublication[] } };
 const detail = (request: RequestApi, id: string) => read<Detail>(request, `${base}/${id}`);
@@ -145,11 +146,11 @@ async function submission(registry: OperatorRegistry) {
   return { first, approve, privatePin, proposeUpgrade, id: first.operatorId };
 }
 
-async function central(request: RequestApi) {
-  const github = await createOperatorGitHubFixture({ profile: 'dispatcher' });
+async function central(request: RequestApi, profile: 'conductor' | 'dispatcher' = 'dispatcher') {
+  const github = await createOperatorGitHubFixture({ profile });
   vi.stubGlobal('fetch', github.fetcher);
   const { id } = await read<Pin>(request, base, { repositoryUrl: 'https://github.com/acme/review-operator',
-    githubPat: 'fixture-acquisition-only', profile: 'dispatcher', managers, invokers: { users: [admin], groups: [] }, policy }, 201);
+    githubPat: 'fixture-acquisition-only', profile, managers, invokers: { users: [admin], groups: [] }, policy }, 201);
   const path = `${base}/${id}`;
   let saved: Pin | undefined;
   const install = async (version: number) => {
@@ -161,6 +162,7 @@ async function central(request: RequestApi) {
     const installation = `/api/operator-management/installations/${pin.id}`;
     const approved = await read<Pin>(request, `${installation}/promote`, { revision: pin.revision, releaseId: release.id });
     saved = await read<Pin>(request, `${installation}/enable`, { revision: approved.revision, enabled: true });
+    return saved;
   };
   return { id, install };
 }
@@ -169,6 +171,207 @@ const publication = (current: Detail, release: Release, audience: CatalogPublica
   revision: current.operator.revision, controlsRevision: current.catalog.controlsRevision, releaseId: release.id,
   publicationRevision: current.catalog.publications.find(item => item.releaseId === release.id)?.revision ?? 0,
   bundleDigest: release.bundleDigest, manifestDigest: release.manifestDigest, audience,
+});
+
+async function listing(request: RequestApi, id: string, action: Listing['action'] = 'remove') {
+  const item = (await page(request, action === 'restore' ? '?removed=1' : '')).items.find(row => row.id === id);
+  expect(item?.listing).toMatchObject({ action, revision: item?.revision, controlsRevision: 1, fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  return item!.listing!;
+}
+
+describe('REQ-OPERATOR-234/237/242: recoverable administrator Catalog listings', () => {
+  it.each(['dispatcher', 'conductor'] as const)('keeps %s configurations, authority and admissions intact while removing and restoring the listing', profile => withCatalog(async (request, registry, reopen) => {
+    const { id, install } = await central(request, profile);
+    const path = `${base}/${id}/listing`;
+    const disabled = await listing(request, id);
+    expect(await read(request, path, disabled)).toEqual({ removed: true, withdrawn: 0 });
+    expect(await page(request)).toEqual({ items: [], cursor: null });
+    expect(await page(request, `?removed=1&state=disabled&profile=${profile}`)).toMatchObject({ items: [{ id, enabled: false }] });
+    expect(await read(request, path, await listing(request, id, 'restore'))).toEqual({ removed: false, withdrawn: 0 });
+    expect((await request(path, disabled)).status).toBe(409);
+    expect(await detail(request, id)).toMatchObject({ operator: { enabled: false }, installations: [] });
+    const enabled = await install(1);
+    const before = await detail(request, id);
+    const selection = value(await registry.resolveManagementExecution(enabled.id));
+    const command = await listing(request, id);
+    if (profile === 'dispatcher') {
+      await read(request, `${base}/${id}/publication`, publication(before, before.releases[0], everyone));
+      expect((await request(path, command)).status).toBe(409);
+      expect(await browse(request)).toMatchObject({ total: 1 });
+    }
+    expect(await read(request, path, await listing(request, id))).toEqual({ removed: true, withdrawn: profile === 'dispatcher' ? 1 : 0 });
+    reopen();
+    expect(await page(request, '?state=enabled')).toEqual({ items: [], cursor: null });
+    expect(await page(request, '?removed=1&query=review&state=enabled')).toMatchObject({ items: [{ id, profile, enabled: true }] });
+    const removed = await detail(request, id);
+    expect(removed).toMatchObject({ operator: { catalogRemoved: true }, grants: { managers }, installations: [enabled] });
+    if (profile === 'dispatcher') expect((await request(`${base}/${id}/publication`, publication(removed, removed.releases[0], everyone))).status).toBe(409);
+    expect(await browse(request)).toMatchObject({ total: 0 });
+    const admission = { activityId: 'shared-run', installationId: enabled.id, expectedInstallationRevision: enabled.revision,
+      expectedOperatorRevision: selection.operator.revision, expectedControlsRevision: 1, intentDigest: 'a'.repeat(64), deadline: Date.now() + 60_000 };
+    expect(value(await registry.admitManagement(admission)).selection).toEqual(selection);
+    const restore = await listing(request, id, 'restore');
+    as(manager);
+    const managed = await page(request);
+    expect(managed).toMatchObject({ items: [{ id, enabled: true }], cursor: null });
+    expect(managed.items[0]).not.toHaveProperty('listing');
+    expect((await detail(request, id)).operator).not.toHaveProperty('catalogRemoved');
+    expect((await request(`${base}?removed=1`)).status).toBe(404);
+    expect((await request(path, restore)).status).toBe(404);
+    as(admin);
+    expect(await read(request, path, restore)).toEqual({ removed: false, withdrawn: 0 });
+    expect(value(await registry.resolveManagementExecution(enabled.id))).toEqual(selection);
+    expect(await detail(request, id)).toMatchObject({ operator: before.operator, installations: [enabled],
+      catalog: { publications: profile === 'dispatcher' ? [{ audience: nobody, revision: 2 }] : [] } });
+    expect(await browse(request)).toMatchObject({ total: 0 });
+    expect((await request(path, restore)).status).toBe(409);
+    const stale = await listing(request, id);
+    as(manager);
+    const stopped = await read<Pin>(request, `/api/operator-management/installations/${enabled.id}/enable`, { revision: enabled.revision, enabled: false });
+    as(admin);
+    expect((await request(path, stale)).status).toBe(409);
+    await read(request, path, await listing(request, id));
+    await read(request, path, await listing(request, id, 'restore'));
+    expect(await detail(request, id)).toMatchObject({ operator: { enabled: false }, installations: [stopped] });
+  }));
+
+  it('withdraws every live version on removal, fences new Catalog admissions and retains evidence and copies after restore', () => withCatalog(async (request, registry, reopen) => {
+    const { id, first, approve, proposeUpgrade, privatePin } = await submission(registry);
+    await approve();
+    const path = `${base}/${id}`;
+    const initial = await detail(request, id);
+    await read(request, `${path}/publication`, publication(initial, initial.releases[0], everyone));
+    const second = await proposeUpgrade();
+    await approve(second);
+    const updated = await detail(request, id);
+    await read(request, `${path}/publication`, publication(updated, updated.releases[0], everyone));
+    const both = await listing(request, id);
+    expect(both.count).toBe(2);
+    const current = await detail(request, id);
+    await read(request, `${path}/publication`, publication(current, current.releases[0], selected));
+    expect((await request(`${path}/listing`, both)).status).toBe(409);
+    const owner = await operatorOwnerKey(person(consumer));
+    const copy = value(await registry.createPersonalInstallation({ human: person(consumer), operatorId: id, releaseId: first.id,
+      revision: current.operator.revision, controlsRevision: 1, publicationRevision: 1 }));
+    const configured = value(await registry.resolveManagementConfiguration(copy.id, owner));
+    const authority = { controlsRevision: 1, operatorRevision: configured.operator.revision, expiresAt: person(consumer).expiresAt * 1000 };
+    const saved = value(await registry.configurePersonalInstallation(copy.id, person(consumer), copy.revision, '{"repository":"my/project"}', authority));
+    const enabled = value(await registry.setManagementInstallationEnabled(copy.id, true, saved.revision, authority, owner));
+    const admission = { installationId: copy.id, activityId: 'original', expectedInstallationRevision: enabled.revision,
+      expectedOperatorRevision: authority.operatorRevision, expectedControlsRevision: 1, intentDigest: 'c'.repeat(64), deadline: Date.now() + 60_000 };
+    const receipt = value(await registry.admitManagement(admission, owner));
+    const creatorCopy = value(await registry.getManagementInstallation(privatePin.id, privatePin.personalOwnerKey));
+    const review = await registry.privateSubmission(privatePin.id, creator);
+    expect(review).toMatchObject({ status: 'approved', published: true });
+    as(consumer);
+    expect(await browse(request)).toMatchObject({ total: 2 });
+    as(admin);
+    expect(await read(request, `${path}/listing`, await listing(request, id))).toEqual({ removed: true, withdrawn: 2 });
+    reopen();
+    const removed = await page(request, '?removed=1');
+    expect(removed).toMatchObject({ items: [{ id, version: 'v2', publication: { audience: nobody }, listing: { action: 'restore', count: 0 } }] });
+    for (const hidden of [creator.email, privatePin.id, copy.id, 'my/project', 'personal/never-share', 'configurationJson', 'privateOwnerKey']) {
+      expect(JSON.stringify(removed)).not.toContain(hidden);
+    }
+    expect(await page(request)).toEqual({ items: [], cursor: null });
+    const hidden = await detail(request, id);
+    expect(hidden.catalog.publications).toMatchObject([{ releaseId: second.id, audience: nobody, revision: 3 },
+      { releaseId: first.id, audience: nobody, revision: 2 }]);
+    expect((await request(`${path}/publication`, publication(hidden, hidden.releases[0], everyone))).status).toBe(409);
+    expect(value(await registry.getManagementInstallation(privatePin.id, privatePin.personalOwnerKey))).toEqual(creatorCopy);
+    expect(await registry.privateSubmission(privatePin.id, creator)).toEqual({ ...review, published: false });
+    expect((await registry.listSubmissions(null, reviewer()))!.items).toMatchObject([
+      { status: 'approved', catalogRemoved: true }, { status: 'approved', catalogRemoved: true },
+    ]);
+    as(consumer);
+    expect(await browse(request)).toMatchObject({ total: 0 });
+    expect((await request(`${dropdown}/${first.id}/activate`, { operatorId: id, revision: current.operator.revision,
+      publicationRevision: 1, controlsRevision: 1 })).status).toBe(404);
+    expect(await registry.getManagementAdmission('original', owner)).toEqual(receipt);
+    expect(await registry.admitManagement({ ...admission, activityId: 'after' }, owner)).toEqual({ ok: false, reason: 'disabled' });
+    as(admin);
+    await read(request, `${path}/listing`, await listing(request, id, 'restore'));
+    expect(await detail(request, id)).toMatchObject({ releases: current.releases, catalog: hidden.catalog });
+    for (const item of (await registry.listSubmissions(null, reviewer()))!.items) expect(item).not.toHaveProperty('catalogRemoved');
+    expect(value(await registry.getManagementInstallation(copy.id, owner))).toEqual(enabled);
+    expect((await registry.resolveManagementExecution(copy.id, owner)).ok).toBe(false);
+    expect(await browse(request)).toMatchObject({ total: 0 });
+    const restored = await detail(request, id);
+    await read(request, `${path}/publication`, publication(restored, restored.releases[0], everyone));
+    expect(await browse(request)).toMatchObject({ total: 1, items: [{ releaseId: second.id }] });
+  }));
+
+  it('keeps unpublished and withdrawn approvals recoverable and rejects changed version sets in onboarding', () => withCatalog(async (request, registry) => {
+    const { id, approve, proposeUpgrade } = await submission(registry);
+    await approve();
+    const path = `${base}/${id}/listing`;
+    const unpublished = await listing(request, id);
+    expect(unpublished.count).toBe(0);
+    await read(request, path, unpublished);
+    const stale = await listing(request, id, 'restore');
+    await approve(await proposeUpgrade());
+    expect((await request(path, stale)).status).toBe(409);
+    expect(await page(request)).toEqual({ items: [], cursor: null });
+    expect(await page(request, '?removed=1&query=changelog')).toMatchObject({ items: [{ id, version: 'v2', publication: null }] });
+    await read(request, path, await listing(request, id, 'restore'));
+    const initial = await detail(request, id);
+    expect(initial.catalog.publications).toEqual([]);
+    const before = await listing(request, id);
+    await read(request, `${base}/${id}/publication`, publication(initial, initial.releases[0], everyone));
+    const live = await detail(request, id);
+    await read(request, `${base}/${id}/publication`, publication(live, live.releases[0], nobody));
+    expect((await request(path, before)).status).toBe(409);
+    const withdrawn = await detail(request, id);
+    await read(request, path, await listing(request, id));
+    expect(await page(request, '?removed=1')).toMatchObject({ items: [{ id, publication: { audience: nobody, revision: 2 } }] });
+    await read(request, path, await listing(request, id, 'restore'));
+    expect(await detail(request, id)).toEqual(withdrawn);
+  }, true));
+
+  it('rechecks listing authority and exact snapshots and filters both inventories before the cursor', () => withCatalog(async (request, registry) => {
+    const { id, approve, privatePin, proposeUpgrade } = await submission(registry);
+    const first = await central(request);
+    const second = await central(request, 'conductor');
+    const path = `${base}/${id}/listing`;
+    const other = await listing(request, first.id);
+    expect((await request(path, other)).status).toBe(404);
+    await approve();
+    const original = await listing(request, id);
+    expect((await request(`${base}/${privatePin.operatorId}/listing`, original)).status).toBe(404);
+    expect((await request(path, original, false)).status).toBe(403);
+    expect((await registry.setCatalogListing(id, original, { human: { ...person(admin), expiresAt: 1 }, platformAdmin: true })).ok).toBe(false);
+    for (const change of [{ action: 'purge' }, { platformAdmin: true }, { count: -1 }, { audience: everyone }]) {
+      expect((await request(path, { ...original, ...change })).status).toBe(400);
+    }
+    for (const change of [{ action: 'restore' }, { revision: 2 }, { controlsRevision: 2 }, { count: 1 }, { fingerprint: other.fingerprint }]) {
+      expect((await request(path, { ...original, ...change })).status).toBe(409);
+    }
+    for (const query of ['removed=0', 'removed=1&removed=1']) expect((await request(`${base}?${query}`)).status).toBe(400);
+    as(manager);
+    expect((await request(`${base}/${first.id}/listing`, other)).status).toBe(404);
+    as(admin); actor.revoked = true;
+    expect((await request(path, original)).status).toBe(404);
+    expect((await request(`${base}?removed=1`)).status).toBe(404);
+    as(admin);
+    await approve(await proposeUpgrade());
+    expect((await request(path, original)).status).toBe(409);
+    await read(request, path, await listing(request, id));
+    await read(request, `${base}/${first.id}/listing`, other);
+    expect(await page(request, '?limit=1')).toMatchObject({ items: [{ id: second.id }], cursor: null });
+    const removed = await page(request, '?removed=1&limit=1');
+    expect(removed.cursor).toBe(removed.items[0].id);
+    const next = await page(request, `?removed=1&limit=1&cursor=${removed.cursor}`);
+    expect(next.cursor).toBeNull();
+    expect([...removed.items, ...next.items].map(row => row.id)).toEqual([id, first.id].sort());
+    const restore = await listing(request, id, 'restore');
+    actor.revoked = true;
+    expect((await request(path, restore)).status).toBe(404);
+    as(admin);
+    const controls = await registry.getManagementControls();
+    value(await registry.setManagementControls(controls, { email: admin, expiresAt: person(admin).expiresAt * 1000 }));
+    expect((await request(path, restore)).status).toBe(409);
+    expect(await page(request, '?removed=1&query=changelog')).toMatchObject({ items: [{ id }] });
+  }));
 });
 
 describe('REQ-OPERATOR-043/045/067/234/237: administrator Catalog', () => {
@@ -324,6 +527,7 @@ describe('REQ-OPERATOR-043/045/067/234/237: administrator Catalog', () => {
     expect(await read(request, endpoint, confirmed)).toEqual({ withdrawn: 2 });
     expect((await request(endpoint, confirmed)).status).toBe(409);
     expect(await snapshot()).toBeUndefined();
+    expect(await listing(request, id)).toMatchObject({ action: 'remove', count: 0 });
     expect(await browse(request)).toMatchObject({ total: 0 });
     expect((await detail(request, id)).releases).toEqual(before.releases);
     expect((await detail(request, id)).catalog.publications.map(item => item.audience)).toEqual([nobody, nobody]);

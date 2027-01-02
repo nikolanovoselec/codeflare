@@ -40,7 +40,8 @@ const OperatorSubmissions: Component<{
     try {
       await action();
       setRevision(value => value + 1);
-      if (await refetch()) setNotice(message);
+      const refreshed = await refetch();
+      if (refreshed) setNotice(refreshed.catalogRemoved && refreshed.status === 'approved' ? 'Version approved. The listing remains removed.' : message);
     } catch { setUncertain(true); }
     finally { props.setBusy(false); }
   };
@@ -66,7 +67,7 @@ const OperatorSubmissions: Component<{
           <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />Back to submissions</button>
         <Show when={loading()}><p role="status" class="operator-activity-state">Checking the selected version…</p></Show>
         <Show when={failed()}><p role="alert" class="operator-activity-state">Version unavailable. Refresh submissions to try again.</p></Show>
-        <Show when={props.choicesError && current()?.status === 'approved' && current()?.valid}>
+        <Show when={props.choicesError && current()?.status === 'approved' && current()?.valid && !current()?.catalogRemoved}>
           <div class="operator-message" role="alert"><p>Audience choices are unavailable.</p>
             <button type="button" class="admin-secondary-button" disabled={props.busy} onClick={() => void props.retryChoices()}>Retry choices</button>
           </div>
@@ -118,7 +119,7 @@ const OperatorSubmissions: Component<{
                 <p>Approving {item.version} does not publish it.</p>
                 <div class="operator-actions">
                   <button type="button" ref={request} class="admin-secondary-button" disabled={locked()} onClick={() => showFeedback(true)}>Request changes</button>
-                  <button type="button" class="admin-primary-button" disabled={locked() || !item.valid}
+                  <button type="button" data-tour="operator-approve" class="admin-primary-button" disabled={locked() || !item.valid}
                     onClick={() => decide(item)}><Icon path={mdiCheck} size={16} aria-hidden="true" />Approve {item.version}</button>
                 </div>
               </>}>
@@ -133,7 +134,10 @@ const OperatorSubmissions: Component<{
                 </div>
               </Show>
             </Show>
-            <Show when={item.status === 'approved' && (item.valid || item.publication)}>
+            <Show when={item.status === 'approved' && item.catalogRemoved}>
+              <p>This Operator was removed from the Catalog. Choose Catalog → Show removed → Restore listing before publishing.</p>
+            </Show>
+            <Show when={item.status === 'approved' && !item.catalogRemoved && (item.valid || item.publication)}>
               <OperatorPublication inSubmission Picker={props.Picker} detail={detail} choices={item.valid ? props.choices : undefined}
                 locked={locked()} perform={(action, message) => perform(item.id, action, message)} />
             </Show>

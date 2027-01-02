@@ -669,6 +669,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await open('My Operators');
     await fireEvent.click(await screen.findByRole('button', { name: 'Review schedule' }));
     const consent = within(screen.getByRole('group', { name: 'Automatic runs' }));
+    expect(screen.getByRole('switch', { name: 'Enabled for Updates', checked: true })).toHaveAccessibleDescription(/Schedule expired/);
     const start = consent.getByRole('button', { name: 'Reauthorize schedule' });
     expect(consent.getByText(/Every 30 minutes/)).toBeVisible();
     expect(server.mutations).toEqual([]);
@@ -816,10 +817,50 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
   it.each([true, false])('REQ-OPERATOR-099: explicit owner enable toggle changes only the selected installation from %s', async enabled => {
     server.installations = [installation({ origin: 'private', canManage: false, enabled, requestedCapabilities: ['fetch'] })];
     await open('My Operators');
-    await fireEvent.click(await screen.findByRole('button', { name: enabled ? 'Disable' : 'Enable' }));
+    const toggle = await screen.findByRole('switch', { name: 'Enabled for Updates', checked: enabled });
+    expect(toggle).toBeEnabled();
+    expect(toggle).toHaveTextContent(enabled ? 'Enabled' : 'Disabled');
+    expect(toggle).toHaveAccessibleDescription(enabled ? /manual and scheduled runs.*may finish.*Schedule off/i : /manual runs only.*Schedule off/i);
+    expect(screen.getByText('Schedule off')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^(Enable|Disable)$/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run once' })).toHaveAccessibleDescription(enabled ? /Updates.*Enabled/ : /Updates.*Disabled/);
+    await fireEvent.click(toggle);
     await waitFor(() => expect(server.mutations).toEqual([{ kind: 'personal-enable', command: { id: 'install-1', revision: 7, enabled: !enabled } }]));
     expect(server.prepared).toEqual({});
   });
+  it('REQ-OPERATOR-226 AC5/6: editing a disabled copy cannot enable it or authorize an unconfirmed schedule', async () => {
+    server.installations = [installation({ origin: 'catalog', canManage: false, enabled: false, automaticRuns: true, automaticRunStatus: 'unconfirmed' })];
+    await open('My Operators');
+    const toggle = await screen.findByRole('switch', { name: 'Enabled for Updates', checked: false });
+    expect(toggle).toHaveAccessibleDescription(/Schedule unconfirmed/);
+    expect(screen.getByText(/Refresh installations to check the schedule/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Review schedule|Activate schedule|Stop schedule/ })).toBeNull();
+    await configure();
+    expect(toggle).toBeDisabled();
+    toggle.click();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Cancel configuration' }));
+    expect(toggle).toBeEnabled();
+    expect(toggle).not.toBeChecked();
+    expect(server.mutations).toEqual([]);
+  });
+  it.each([{ approved: false }, { restriction: 'inference' }, { application: null }])(
+    'REQ-OPERATOR-226 AC2/7: an owner can turn off but not enable a blocked copy (%j)', async limit => {
+      const pin = installation({ origin: 'catalog', canManage: false, ...limit });
+      server.installations = [pin, { ...pin, id: 'install-2', installationName: 'Another', enabled: false }];
+      await open('My Operators');
+      const card = within(await screen.findByRole('article', { name: 'Updates' }));
+      const toggle = card.getByRole('switch', { name: 'Enabled for Updates', checked: true });
+      expect(toggle).toBeEnabled();
+      if ('approved' in limit) expect(card.getByText('Approval required')).toBeVisible();
+      if ('restriction' in limit) expect(card.getByText(/Blocked by Capability Limits: inference/)).toBeVisible();
+      if ('application' in limit) expect(card.getByText(/Install a compatible release/)).toBeVisible();
+      else expect(card.getByRole('button', { name: 'Run once' })).toBeDisabled();
+      const unavailable = screen.getByRole('switch', { name: 'Enabled for Another', checked: false });
+      expect(unavailable).toBeDisabled();
+      unavailable.click();
+      await fireEvent.click(toggle);
+      await waitFor(() => expect(server.mutations).toEqual([{ kind: 'personal-enable', command: { id: 'install-1', revision: 7, enabled: false } }]));
+    });
   it.each([390, 1024])('REQ-OPERATOR-086: at %i px the visible footer refreshes only the current inventory and preserves its search', async width => {
     const previous = window.innerWidth;
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });

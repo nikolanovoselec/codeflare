@@ -135,6 +135,22 @@ const step = z.strictObject({ name: z.enum(['credential-read', 'policy-check', '
   reason: z.enum(['local-timeout', 'denied', 'unavailable']).optional(), boundary: z.enum(['before-r2', 'response-body']).optional(),
   status: integer.min(100).max(599).optional(), upstreamDigest: digest.optional() });
 const handoff = z.strictObject({ boundary: diagnosticBoundarySchema, replayed: z.boolean().optional(), id: eventId.optional(), correlation: correlation.optional() });
+const childFailure = z.strictObject({
+  reason: z.enum(['handler-error', 'syntax-error', 'type-error', 'range-error', 'result-serialization', 'transport-denied',
+    'effect-unknown', 'capacity-exceeded', 'invalid-step', 'handler-unavailable', 'unclassified-response']),
+  status: integer.min(300).max(599), durationMs: integer,
+}).refine(({ reason, status }) => reason === 'unclassified-response' || (reason === 'invalid-step' ? [400, 404, 415].includes(status)
+  : reason === 'transport-denied' || reason === 'handler-unavailable' ? status === 403
+    : reason === 'effect-unknown' ? status === 409 : status === 422));
+export type ChildFailure = z.infer<typeof childFailure>;
+function matchesChildFailure(value: { boundary: string; code: string; correlation: z.infer<typeof correlation>;
+  step?: z.infer<typeof step>; childFailure?: ChildFailure }, transport?: Pick<DiagnosticErrorMetadata, 'transportStatus' | 'transportReason' | 'transportDisposition'>) {
+  return !value.childFailure || !!transport && value.childFailure.status === transport.transportStatus
+    && !transport.transportReason && !transport.transportDisposition
+    && value.correlation.logicalOrdinal == null && !value.correlation.requestDigest && !value.correlation.responseDigest
+    && (value.boundary === 'tool' && value.code === 'tool-failed' && !!value.correlation.taskId && !value.step
+      || value.boundary === 'continuation' && value.code === 'continuation-not-ready' && value.step?.name === 'application-plan');
+}
 const sourceFailure = z.strictObject({ service: z.enum(['github', 'http']),
   publicCode: z.enum(['source-transport', 'source-incomplete', 'source-secret']), transportStatus: z.literal(422),
   operationId, timestamp: timestamp.nonnegative(), durationMs: integer });
@@ -146,8 +162,9 @@ function matchesSourceFailure(value: { generation: number; boundary: string; cod
 }
 const firstFailure = handoff.extend({ generation: integer, code: reason, correlation, step: step.optional(), previousSuccess: handoff.optional(),
   sdkService: sdkServiceFailureSchema.optional(), transportStatus: diagnosticErrorSchema.shape.transportStatus,
-  reason: z.enum(['model_error', 'faulted']).optional(), cause: sourceFailure.optional(),
-  disposition: z.enum(['continued', 'recovered', 'unrelated', 'unresolved']).optional() }).refine(matchesSourceFailure);
+  reason: z.enum(['model_error', 'faulted']).optional(), cause: sourceFailure.optional(), childFailure: childFailure.optional(),
+  disposition: z.enum(['continued', 'recovered', 'unrelated', 'unresolved']).optional() })
+  .refine(matchesSourceFailure).refine(value => !value.childFailure || !value.sdkService && !value.reason && matchesChildFailure(value, value));
 const platform = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('matched'), eventId, actor: z.enum(['Worker', 'OperatorActivity', 'FlueOperatorAgent', 'child-isolate']),
     outcome: z.enum(['exceededMemory', 'exceededCpu', 'reset']) }),
@@ -159,9 +176,12 @@ const event = z.strictObject({ kind: z.literal('event'), id: eventId, sequence: 
   outcome: z.enum(['started', 'accepted', 'applied', 'committed', 'completed', 'failed', 'recovered', 'unknown', 'released', 'suppressed']),
   code: reason, evidence: z.enum(['observed', 'unavailable']), origin: z.enum(['originating', 'catching', 'state-transition']),
   correlation, source, error: diagnosticErrorSchema.optional(), preparation: preparationSchema.optional(), capsuleId: capsuleId.optional(),
-  publicSdk: publicSdkMetadata.optional(), step: step.optional(), cause: sourceFailure.optional(),
+  publicSdk: publicSdkMetadata.optional(), step: step.optional(), cause: sourceFailure.optional(), childFailure: childFailure.optional(),
 }).refine(value => withinBytes(value, 4096) && value.id === `e-${value.sequence}` && value.source.boundary === value.boundary
   && (!value.step || value.owner === 'host')
+  && (!value.childFailure || value.owner === 'host' && value.source.package === 'codeflare' && value.origin === 'catching'
+    && value.evidence === 'observed' && value.outcome === 'failed' && !value.preparation && !value.error?.publicCode
+    && matchesChildFailure(value, value.error))
   && (!value.cause || value.owner === 'host' && value.origin === 'originating' && value.outcome === 'failed' && matchesSourceFailure(value))
   && (!value.publicSdk || value.owner === 'sdk' && value.source.package === '@flue/runtime'
     && value.source.patchSetDigest === null && value.source.status === 'partial' && value.source.frames.length === 0
@@ -248,7 +268,8 @@ export const diagnosticSummarySchema = z.strictObject({ ...common,
       correlation, outcome: event.shape.outcome })).max(32).optional(),
     code: reason, lastConfirmedId: diagnosticRecordIdSchema.nullable(), failedId: diagnosticRecordIdSchema.nullable(),
     executionStatus: z.enum(['queued', 'running', 'waiting', 'completed', 'failed', 'cancel-requested', 'unknown']).optional(),
-    publicCode: publicCode.optional(), sdkService: sdkServiceFailureSchema.optional(), journal: diagnosticErrorSchema.shape.journal, continuedId: eventId.optional(),
+    publicCode: publicCode.optional(), childFailure: childFailure.optional(), sdkService: sdkServiceFailureSchema.optional(),
+    journal: diagnosticErrorSchema.shape.journal, continuedId: eventId.optional(),
     transportStatus: diagnosticErrorSchema.shape.transportStatus,
     transportReason: diagnosticErrorSchema.shape.transportReason,
     transportDisposition: diagnosticErrorSchema.shape.transportDisposition,
@@ -256,6 +277,10 @@ export const diagnosticSummarySchema = z.strictObject({ ...common,
       'inspect-original-binding', 'inspect-pending-handoff', 'inspect-provider-login', 'none']) }),
 }).refine(value => withinBytes(value, 65536) && new Set(value.capabilities.map(row => row.boundary)).size === value.capabilities.length
   && (!value.diagnosis.firstFailure || value.diagnosis.firstFailure.generation <= value.binding.generation)
+  && (!value.diagnosis.childFailure || (value.diagnosis.code === 'tool-failed' || value.diagnosis.code === 'continuation-not-ready')
+    && value.diagnosis.transportStatus === value.diagnosis.childFailure.status
+    && !value.diagnosis.transportReason && !value.diagnosis.transportDisposition && !value.diagnosis.publicCode
+    && !value.diagnosis.sdkService && !value.diagnosis.journal)
   && (value.diagnosis.platform?.status !== 'matched' || value.diagnosis.platform.eventId === value.diagnosis.firstFailure?.id
     || value.diagnosis.platform.eventId === value.diagnosis.missingHandoff?.id)
   && (!value.fence || value.fence.generation <= value.binding.generation), 'Contradictory summary binding');

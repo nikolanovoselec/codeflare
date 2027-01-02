@@ -6,12 +6,13 @@ import { createOperatorDiscard } from './OperatorDiscard';
 import { OperatorMark } from './OperatorCardTitle';
 import Icon from './Icon';
 import OperatorInstalled from './OperatorInstalled';
-import { createOperatorNotifications, notificationDescription, OperatorBadge } from './OperatorNotifications';
+import { OperatorTourButton } from './tours/OperatorTours';
+import { createOperatorNotifications, MarkRunsRead, notificationDescription, OperatorBadge } from './OperatorNotifications';
 import OperatorCatalog from './OperatorCatalog';
 import OperatorActivityPages from './OperatorActivityPages';
 import OperatorActivityResult from './OperatorActivityResult';
 import OperatorImpact from './OperatorImpact';
-import { needsReview, reportedImpact, runOutcome, transientRunRead } from '../lib/operator-outcome';
+import { cleanupLabel, needsReview, reportedImpact, runOutcome, transientRunRead } from '../lib/operator-outcome';
 import OperatorActivityDiagnostics from './OperatorActivityDiagnostics';
 import { acknowledgeOperatorActivities, cancelOperatorActivity, getOperatorActivity, listOperatorActivities,
   piAuthFailureTitle, piLoginRecoveryCopy, type OperatorActivityDetail } from '../api/operator-activities';
@@ -263,7 +264,9 @@ const OperatorActivityButton: Component<Props> = props => {
           top: position().width > 640 ? `${position().top}px` : undefined,
           right: position().width > 640 ? `${position().right}px` : undefined }}
           tabindex="-1" role="dialog" aria-label="Operator activity" aria-modal="false">
-          <header><h2><Icon path={mdiDeveloperBoard} size={19} aria-hidden="true" />Operators</h2><button type="button" class="header-icon-button" aria-label="Close operators" disabled={locked()} onClick={close}><Icon path={mdiClose} size={20} /></button></header>
+          <header><h2><Icon path={mdiDeveloperBoard} size={19} aria-hidden="true" />Operators</h2>
+            <OperatorTourButton dropdown disabled={locked()} />
+            <button type="button" class="header-icon-button" aria-label="Close operators" disabled={locked()} onClick={close}><Icon path={mdiClose} size={20} /></button></header>
           <div class="operator-dropdown-segments" role="tablist" aria-label="Operator views">
             <For each={segments}>{name => <button type="button" role="tab" aria-description={notificationDescription(segmentCount(name))}
               aria-selected={segment() === name ? 'true' : 'false'}
@@ -292,10 +295,14 @@ const OperatorActivityButton: Component<Props> = props => {
           <div id="operator-runs-panel" role="tabpanel" aria-labelledby="operator-runs-tab" hidden={segment() !== 'Runs'} class="operator-dropdown-view">
             <Show when={selected() || directDiagnostics()} fallback={<>
               <div class="operator-run-filters">
-                <label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" />
-                  <input type="search" aria-label="Find a run" aria-describedby={filterDescription()} placeholder="Find a run…"
-                    value={search()} onInput={event => setSearch(event.currentTarget.value)} /></label>
                 <div class="operator-dropdown-heading"><h3>Recent runs</h3>
+                  <MarkRunsRead notifications={notifications} disabled={locked()}
+                    returnFocus={() => document.getElementById('operator-runs-tab')?.focus()} />
+                </div>
+                <div class="operator-dropdown-heading operator-run-query">
+                  <label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" />
+                    <input type="search" aria-label="Find a run" aria-describedby={filterDescription()} placeholder="Find a run…"
+                      value={search()} onInput={event => setSearch(event.currentTarget.value)} /></label>
                   <select aria-label="Filter runs by operator" aria-describedby={filterDescription()} value={operator()} onChange={event => setOperator(event.currentTarget.value)}>
                     <option value="">ALL OPERATORS</option><For each={operators()}>{entry => <option value={entry[0]}>{entry[1].toUpperCase()}</option>}</For>
                   </select>
@@ -380,7 +387,7 @@ const OperatorActivityButton: Component<Props> = props => {
                     </Show>
                     <details class="operator-run-metadata"><summary tabindex="0">Technical details</summary>
                       <p>Execution: {value().executionStatus}</p>
-                      <p>Cleanup: {value().cleanupStatus === 'released' ? 'SDK release confirmed' : value().cleanupStatus}</p><p>Collection: {value().collectionStatus}</p>
+                      <p>Cleanup: {cleanupLabel(value())}</p><p>Collection: {value().collectionStatus}</p>
                       <Show when={value().checkpoint != null}><p>Checkpoint saved.</p></Show>
                       <p>Activity ID: <span class="operator-full-id">{value().activityId}</span></p><button type="button" onClick={() => void copyId()}>Copy activity ID</button>
                     </details>

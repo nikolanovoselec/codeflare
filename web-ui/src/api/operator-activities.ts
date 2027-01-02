@@ -46,13 +46,23 @@ export const operatorActivitySummarySchema = z.strictObject({
   progress: z.string().max(128).nullable().optional(),
   executionStatus: status,
   cleanupStatus: cleanup,
+  cleanupEvidence: z.enum(['shared-flue-no-release-ack', 'owned-session-stopped', 'assessment-aborted', 'not-started']).optional(),
   collectionStatus: collection,
   attention: z.boolean(),
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).nullable(),
   source: z.string().max(256).nullable(),
   updatedAt: z.union([z.string().datetime(), z.number().int().nonnegative()]),
-});
+}).refine(value => {
+  if (!value.cleanupEvidence) return true; // Older summaries have only the status.
+  if (value.cleanupEvidence === 'shared-flue-no-release-ack') return value.cleanupStatus === 'unknown'
+    && (value.executionStatus === 'completed' || value.executionStatus === 'failed');
+  return value.cleanupStatus === 'stopped' && (value.cleanupEvidence !== 'not-started' || value.executionStatus === 'cancel-requested');
+}, 'Contradictory cleanup evidence');
 export type OperatorActivitySummary = z.infer<typeof operatorActivitySummarySchema>;
+export function validCleanupRelease(value: OperatorActivitySummary & { sdkCleanupReleased?: boolean }) {
+  return value.cleanupStatus === 'released' ? value.sdkCleanupReleased === true
+    : !value.cleanupEvidence || value.sdkCleanupReleased !== true;
+}
 const count = z.number().int().nonnegative();
 const listSchema = z.strictObject({ items: z.array(operatorActivitySummarySchema).max(5),
   nextCursor: operatorActivitySummarySchema.shape.activityId.nullable(), workingCount: count,
@@ -108,11 +118,11 @@ const selectedReceipts = z.strictObject({ ...receiptHeader, generation: receiptI
     && value.items.every((row, index) => index === 0 || row.ordinal > value.items[index - 1].ordinal),
   'Contradictory receipt completeness');
 const effectReceiptsSchema = z.union([unavailableReceipts, selectedReceipts]);
-const detailSchema = operatorActivitySummarySchema.extend({ checkpoint: z.unknown(), result: z.unknown(),
+const detailSchema = operatorActivitySummarySchema.safeExtend({ checkpoint: z.unknown(), result: z.unknown(),
   authFailure: safePiAuthFailureSchema.optional(), inferenceSelection: inferenceSelectionSchema.optional(),
   sdkCleanupReleased: z.boolean().optional(), effectReceipts: effectReceiptsSchema.optional() })
   .refine(value => !value.effectReceipts || value.effectReceipts.activityId === value.activityId, 'Foreign receipt activity')
-  .refine(value => value.cleanupStatus !== 'released' || value.sdkCleanupReleased === true, 'Unconfirmed SDK release');
+  .refine(validCleanupRelease, 'Unconfirmed SDK release');
 export type OperatorActivityDetail = z.infer<typeof detailSchema>;
 export function getOperatorActivity(activityId: string): Promise<OperatorActivityDetail> {
   return baseFetch(`/api/operator-activities/${encodeURIComponent(activityId)}/result`, {},

@@ -455,6 +455,25 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
     expect(nav.getByRole('link', { name: 'Access & Permissions' })).toHaveTextContent(/^Access & Permissions$/);
   });
 
+  it('marks My activity read without dismissing pending submissions', async () => {
+    let read = false;
+    window.history.replaceState({}, '', '/operators?view=activity');
+    serve = url => {
+      if (url.pathname.endsWith('/notifications/counts')) return json({ runs: read ? 0 : 4, submissions: 2, updates: 0,
+        changes: 0, ...(!read && { runReceipt: 'c'.repeat(64) }) });
+      if (url.pathname.endsWith('/notifications/read')) { read = true; return json({ marked: true }); }
+      return json({ items: [] });
+    };
+    render(() => <OperatorManagement isAdmin canUse />);
+    const nav = within(screen.getByRole('navigation', { name: 'Operators navigation' }));
+    const button = await screen.findByRole('button', { name: 'Mark all as read' });
+    expect(nav.getByRole('link', { name: 'My activity' })).toHaveTextContent('4');
+    await fireEvent.click(button);
+    await waitFor(() => expect(nav.getByRole('link', { name: 'My activity' })).toHaveTextContent(/^My activity$/));
+    expect(nav.getByRole('link', { name: 'Submissions' })).toHaveTextContent('2');
+    expect(screen.getByText('Run notifications marked as read.')).toBeVisible();
+  });
+
   it('REQ-OPERATOR-008/049: a management-only admin cannot navigate into My activity through a bookmark', async () => {
     window.history.replaceState({}, '', '/operators?view=activity');
     serve = () => json({ items: [], cursor: null });
@@ -661,6 +680,25 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh submissions' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Approve v1' })).toBeEnabled());
     expect(writes).toEqual(['/api/operator-management/submissions/release-1']);
+  });
+
+  it('keeps removed approval evidence visible and requires listing restoration before publication', async () => {
+    const item = { id: 'release-1', operatorId: 'catalog-1', operatorRevision: 1, revision: 1, controlsRevision: 7,
+      name: 'CI watch', version: 'v1', source: 'local-build', repositoryUrl: null, bundleDigest: release.bundleDigest,
+      manifestDigest: release.manifestDigest, valid: true, permissions: [], capabilities: [], description: 'Check CI.',
+      destinations: [], setup: [], changes: [], publication: null, status: 'approved', catalogRemoved: true };
+    vi.stubGlobal('fetch', async (input: string) => {
+      const url = new URL(input, location.origin);
+      return url.pathname.endsWith('/options') ? json({}, 503) : queue(url, [item]);
+    });
+    window.history.replaceState({}, '', '/operators?view=submissions');
+    render(() => <OperatorManagement isAdmin />);
+    await openVersion('View v1');
+    const card = within(await screen.findByRole('article', { name: 'Review CI watch v1' }));
+    expect(screen.queryByRole('button', { name: 'Retry choices' })).toBeNull();
+    expect(card.getByText('Check CI.')).toBeVisible();
+    expect(card.getByText(/Show removed.*Restore listing/i)).toBeVisible();
+    expect(card.queryByRole('button', { name: 'Choose audience' })).toBeNull();
   });
 
   it('REQ-OPERATOR-237 AC2: explains unavailable audience choices and recovers without repeating review', async () => {

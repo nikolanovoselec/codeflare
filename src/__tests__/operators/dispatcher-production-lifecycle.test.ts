@@ -112,7 +112,7 @@ describe('REQ-OPERATOR-230: private application lifecycle', () => {
     expect(first).toMatchObject({ ok: true, state: { status: 'cancel-requested', generation: 1 } });
     const cold = f.restart();
     expect(await cold.cancelDrive()).toEqual(first);
-    expect(await cold.getBrowserDetail()).toMatchObject({ cleanupStatus: 'stopped', result: null });
+    expect(await cold.getBrowserDetail()).toMatchObject({ cleanupStatus: 'stopped', cleanupEvidence: 'not-started', result: null });
     expect(await cold.beginDrive()).toMatchObject({ ok: false });
     expect(await cold.listSchedules()).toEqual([]);
     expect(f.childSubmissions).toEqual([]);
@@ -443,11 +443,44 @@ describe('REQ-OPERATOR-230: private application lifecycle', () => {
       expect(f.sent).toEqual([]);
     }, options));
 
+  it.each([
+    { outcome: 'completed', durationMs: 17 }, { outcome: 'completed', durationMs: 0 }, { outcome: 'failed', durationMs: 23 },
+  ])('REQ-OPERATOR-231: times $outcome collection ($durationMs ms) independently of the application plan', async ({ outcome, durationMs }) => {
+    let planning: () => void;
+    await fixture(async f => {
+      const startTime = Date.now();
+      f.setClock(startTime);
+      planning = () => {
+        f.setClock(startTime + 701);
+        // Final reauthorization belongs to collecting the parsed decision, not to the child call.
+        f.afterRegistryResolve(async () => { f.setClock(startTime + 701 + durationMs); });
+      };
+      await start(f);
+      await f.drainBackground();
+      const cold = f.restart();
+      const summary = await cold.getDispatcherDiagnosticsV2(f.proof.ownerKey, { view: 'summary' });
+      expect(summary).toMatchObject({ status: 200, value: { diagnosis: {
+        collection: outcome === 'completed' ? 'collected' : 'unconfirmed',
+        stages: expect.arrayContaining([expect.objectContaining({ name: 'application-plan', durationMs: 701 }),
+          expect.objectContaining({ name: 'collection', outcome, durationMs })]),
+      } } });
+      expect(await cold.getBrowserDetail()).toMatchObject(outcome === 'completed'
+        ? { executionStatus: 'completed', result: { rows: [] }, collectionStatus: 'consumed' }
+        : { executionStatus: 'unknown', result: null, collectionStatus: 'unavailable' });
+      expect(f.childSubmissions).toHaveLength(1);
+      expect(f.sent).toEqual([]);
+    }, { ...options, loggingEnabled: true, applicationPlan: () => {
+      planning();
+      return { kind: 'complete', result: outcome === 'completed' ? { rows: [] } : 'not an object', checkpoint: null };
+    } });
+  });
+
   it.each([true, false])('collects an empty report once even when the optional logger fails (logging=%s)', loggingEnabled => fixture(async f => {
     for (const method of ['log', 'warn', 'error'] as const) vi.spyOn(console, method).mockImplementation(() => { throw Error('Logger unavailable'); });
     await start(f);
     const first = await f.activity.collectBrowserResult();
-    expect(first).toMatchObject({ ok: true, detail: { result: { rows: [] }, attention: false } });
+    expect(first).toMatchObject({ ok: true, detail: { result: { rows: [] }, attention: false,
+      cleanupStatus: 'unknown', cleanupEvidence: 'shared-flue-no-release-ack' } });
     const cold = f.restart();
     await cold.reconcileDispatcherLease({ generation: 1 });
     expect(await cold.collectBrowserResult()).toEqual(first);

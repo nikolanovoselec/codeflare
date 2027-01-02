@@ -80,8 +80,8 @@ export default function OperatorActivityResult(props: { result: unknown }) {
             <Show when={decision == null && outcome === 'DEFERRED'}><p>No decision reported.</p></Show>
             <Show when={decision != null && decision !== 'MERGE' && decision !== 'DO_NOT_MERGE'}><p>Decision: {unavailableEvidence}</p></Show>
             <Show when={outcome === 'NOT_MERGED' && decision === 'DO_NOT_MERGE'}><p>Recommendation: do not merge.</p></Show>
-            <Show when={item?.reason !== undefined || outcome === 'DEFERRED'}><p>Reason: {reason ? deferrals.get(reason) ?? 'Unknown reason.'
-              : item?.reason == null ? 'Not reported.' : unavailableEvidence}</p></Show>
+            <Show when={item?.reason !== undefined || outcome === 'DEFERRED'}><p>Reason: {reason ? deferrals.get(reason) ?? 'The Operator supplied an unrecognized reason code. Check Diagnostics for this run.'
+              : item?.reason == null ? 'The Operator did not report a reason. Check Diagnostics for this run.' : unavailableEvidence}</p></Show>
             <Show when={outcome === 'EXECUTION_FAILED'}><p>Check the pull request before acting. The intended change was not confirmed.</p></Show>
             <Show when={comment && preview && !exception(value)}><p>{preview!.length > 240 ? `${preview!.slice(0, 237)}…` : preview}</p></Show>
             <Show when={item?.comment !== undefined}><Show when={comment} fallback={<p>{unavailableEvidence}</p>}>

@@ -192,7 +192,7 @@ function authority(c: Context<RouteEnv>, operator: ManagementOperatorProjection,
 }
 async function managed(c: Context<RouteEnv>, operatorId: string): Promise<ManagementOperatorProjection> {
   if (!ID.test(operatorId)) denied();
-  const operator = result(await c.get('registry').getManagementOperator(operatorId));
+  const operator = result(await c.get('registry').getManagementOperator(operatorId, undefined, c.get('operatorHuman').platformAdmin));
   if (c.get('operatorHuman').sessionJwt !== undefined && operator.profile !== 'dispatcher') denied();
   if (!scopedManager(c.get('operatorHuman'), operator)) denied();
   return operator;
@@ -216,7 +216,7 @@ function acquisitionContext(c: Context<RouteEnv>, operator?: ManagementOperatorP
 }
 function query(c: Context<RouteEnv>) {
   const url = new URL(c.req.raw.url);
-  const allowed = new Set(['cursor', 'limit', 'query', 'profile', 'realm', 'state']);
+  const allowed = new Set(['cursor', 'limit', 'query', 'profile', 'realm', 'state', 'removed']);
   for (const [name] of url.searchParams) if (!allowed.has(name) || url.searchParams.getAll(name).length !== 1) throw new ValidationError('Invalid operator catalog query');
   const limitRaw = c.req.query('limit');
   const limit = limitRaw === undefined ? 50 : /^\d{1,3}$/.test(limitRaw) ? Number(limitRaw) : NaN;
@@ -226,9 +226,11 @@ function query(c: Context<RouteEnv>) {
   const profile = c.req.query('profile'); const realm = c.req.query('realm'); const state = c.req.query('state'); const search = c.req.query('query');
   if ((profile !== undefined && profile !== 'conductor' && profile !== 'dispatcher') || (realm !== undefined && realm !== 'internal' && realm !== 'external')
     || (state !== undefined && state !== 'enabled' && state !== 'disabled') || (search !== undefined && (search.length > 256 || !search.trim()))) throw new ValidationError('Invalid operator catalog query');
+  const removed = c.req.query('removed');
+  if (removed !== undefined && removed !== '1') throw new ValidationError('Invalid operator catalog query');
   const onboarding = c.get('operatorHuman').sessionJwt !== undefined;
   if (onboarding && profile && profile !== 'dispatcher') denied();
-  return { limit, cursor, profile: onboarding ? 'dispatcher' : profile, realm, state, search: search?.trim().toLowerCase() };
+  return { limit, cursor, profile: onboarding ? 'dispatcher' : profile, realm, state, search: search?.trim().toLowerCase(), removed: removed === '1' };
 }
 
 /** GET previews only saved settings. Enable checks the selected credential's
@@ -415,8 +417,10 @@ app.post('/access', async c => {
 
 app.get('/operators', async c => {
   c.header('Cache-Control', 'no-store');
-  const human = c.get('operatorHuman').human;
-  return c.json(await c.get('registry').listManagementOperators({ ...query(c), email: human.email, issuer: human.issuer, groups: [...(human.groups ?? [])], platformAdmin: c.get('operatorHuman').platformAdmin }));
+  const filters = query(c);
+  const { human, platformAdmin } = filters.removed ? await catalogAdministrator(c) : c.get('operatorHuman');
+  return c.json(await c.get('registry').listManagementOperators({ ...filters, email: human.email, issuer: human.issuer,
+    groups: [...(human.groups ?? [])], platformAdmin }));
 });
 
 app.post('/operators', async c => {
@@ -562,6 +566,18 @@ app.post('/operators/:operatorId/display-name', async c => {
 });
 
 const withdrawalBody = z.strictObject({ revision, controlsRevision: revision, count: revision, fingerprint: z.string().regex(/^[a-f0-9]{64}$/) });
+const listingBody = withdrawalBody.extend({ action: z.enum(['remove', 'restore']), count: z.number().int().nonnegative().safe() });
+app.post('/operators/:operatorId/listing', async c => {
+  const operatorId = c.req.param('operatorId');
+  const original = c.get('operatorHuman');
+  if (!original.platformAdmin || !ID.test(operatorId)) denied();
+  const command = await parseJsonBody(c, listingBody);
+  const fresh = await catalogAdministrator(c);
+  return c.json(result(await c.get('registry').setCatalogListing(operatorId, command, {
+    human: { ...fresh.human, expiresAt: Math.min(original.human.expiresAt, fresh.human.expiresAt) }, platformAdmin: fresh.platformAdmin,
+  })));
+});
+
 app.post('/operators/:operatorId/withdraw', async c => {
   const operatorId = c.req.param('operatorId');
   if (!c.get('operatorHuman').platformAdmin || !ID.test(operatorId)) denied();

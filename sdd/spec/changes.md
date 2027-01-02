@@ -6,6 +6,18 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2027-01-02
 
+- [REQ-OPERATOR-237](operators.md#req-operator-237-administrator-submission-review), [255](operators.md#req-operator-255-responsive-submission-review), [042](operators.md#req-operator-042-activity-overview-sizing-follows-working-state), [245](operators.md#req-operator-245-browser-approval-of-operator-proposals): separate review layout and focus, Configure placement and destructive confirmation styling from authorization checks. Keep manual viewport acceptance for the dropdown.
+
+- [REQ-TERM-065](terminal.md#req-term-065-operator-guidance), [058](terminal.md#req-term-058-account-tour-progress): guide each available Operator view using its live controls and separate account progress. Editors and confirmations require explicit tour entry.
+
+- [REQ-OPERATOR-253](operators.md#req-operator-253-recoverable-catalog-removal): remove and restore any administrator listing independently of shared enablement. Removal withdraws every live version; restoration never republishes.
+
+- [REQ-OPERATOR-254](operators.md#req-operator-254-dispatcher-failure-and-collection-evidence), [084](operators.md#req-operator-084-activity-causal-diagnosis), [085](operators.md#req-operator-085-evidence-qualified-sdk-release-observation), [212](operators.md#req-operator-212-reported-dispatcher-outcome-detail): distinguish application errors from transport failures, retain linked reads and collection timing, and explain cleanup and older evidence gaps independently of the result.
+
+- [REQ-OPERATOR-099](operators.md#req-operator-099-installed-review-invocation-and-presentation), [226](operators.md#req-operator-226-installed-role-and-activation-projection): group My Operators actions and pair personal enablement with the schedule status without granting schedule consent.
+
+- [REQ-OPERATOR-059](operators.md#req-operator-059-new-activity-observation): let owners mark current run notifications read across pages in Runs and My activity without hiding later failures or affecting other badges.
+
 - [REQ-OPERATOR-042](operators.md#req-operator-042-activity-overview-sizing-follows-working-state), [099](operators.md#req-operator-099-installed-review-invocation-and-presentation), [237](operators.md#req-operator-237-administrator-submission-review), [245](operators.md#req-operator-245-browser-approval-of-operator-proposals), [248](operators.md#req-operator-248-personal-catalog-updates): use available space for Configure and submission review, restore queue focus, and distinguish enabled copies, eligible releases, update outcomes and destructive confirmations in the rendered UI.
 
 - [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface), [086](operators.md#req-operator-086-dropdown-runs-and-installed-workspace), [059](operators.md#req-operator-059-new-activity-observation): protect drafts across section and history changes; recheck Run once readiness after discard. Count interrupted preparations until summarized, without letting claimed reservations hide them.

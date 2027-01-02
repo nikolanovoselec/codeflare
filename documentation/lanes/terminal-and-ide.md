@@ -727,6 +727,8 @@ Open **Settings → Guided Tours** ([REQ-TERM-057](../../sdd/spec/terminal.md#re
 
 Progress follows your account. If a change couldn’t be saved, select **Retry** in Guided Tours. **Reset all tours → Confirm reset** clears all progress and turns automatic tours back on. It leaves Guided Setup and dashboard tips alone.
 
+For [Operator guided tours](operators.md#operator-guided-tours), open **Operators** and select **Catalog**, **My Operators** or **Runs**. Choose **Tour** again inside a specific workflow or in Administration. Nested tours wait for you to start them. Navigating a tour does not approve a version, run an Operator or mark notifications as read.
+
 ### Guided tour entry checks
 
 For [REQ-TERM-056](../../sdd/spec/terminal.md#req-term-056-guided-tour-entry) and [REQ-TERM-059](../../sdd/spec/terminal.md#req-term-059-dashboard-browser-guidance), use an account with automatic tours on and no saved progress for each case. Finish or dismiss the current tour before testing another.
