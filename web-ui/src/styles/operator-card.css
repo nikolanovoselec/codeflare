@@ -1,0 +1,60 @@
+.operator-card-list {
+  min-width: 0; display: grid; align-items: start; gap: var(--space-3);
+  padding: 0; margin: 0; list-style: none; grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+}
+.operator-card-list > li { min-width: 0; }
+.operator-catalog-placeholders { display: grid; gap: var(--space-3); }
+.operator-catalog-placeholders > div {
+  display: grid; gap: var(--space-3); padding: var(--space-4);
+  border: 1px solid var(--color-border-default); border-radius: var(--radius-lg); background: var(--color-bg-surface);
+}
+.operator-catalog-placeholders > div::before, .operator-catalog-placeholders > div::after {
+  content: ''; height: .875rem; width: 68%; border-radius: var(--radius-sm); background: var(--color-bg-tertiary);
+}
+.operator-catalog-placeholders > div::after { width: 44%; }
+.operator-management .operator-card {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-4);
+  border: 1px solid var(--color-border-default); border-radius: var(--radius-lg);
+  background: var(--color-bg-surface); overflow-wrap: anywhere;
+}
+.operator-card-title { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.operator-card-title > div { min-width: 0; flex: 1; }
+.operator-card-mark {
+  --mark: color-mix(in srgb, var(--color-info) 65%, var(--color-text-primary)); display: inline-grid; place-items: center; flex: none;
+  width: 2.75rem; aspect-ratio: 1; border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--mark) 11%, transparent); color: var(--mark);
+  border: 1px solid color-mix(in srgb, var(--mark) 30%, transparent);
+}
+.operator-card-mark:is([data-profile='conductor'], [data-profile='local']) { --mark: color-mix(in srgb, var(--color-action-users) 55%, var(--color-text-primary)); }
+.operator-card-mark[data-profile='run'] { --mark: color-mix(in srgb, var(--color-warning) 70%, var(--color-text-primary)); }
+.operator-card-mark[data-profile='release'] { --mark: color-mix(in srgb, var(--color-info) 60%, var(--color-success)); }
+.operator-card .operator-card-title h3 { margin: 0; font-size: var(--text-lg); line-height: var(--leading-tight); }
+.operator-card-title small { display: block; margin-top: var(--space-1); color: var(--color-text-secondary); }
+.operator-card p { color: var(--color-text-secondary); margin: 0; line-height: var(--leading-normal); }
+.operator-card .operator-release-status { display: inline-flex; gap: var(--space-1); align-items: center; }
+.operator-card .operator-release-status[data-published='true'] { color: var(--color-success); }
+.operator-card-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
+.operator-card-actions:has(.operator-card-remove) { padding-top: var(--space-3); border-top: 1px solid var(--color-border-default); }
+.operator-card-actions button { min-width: 0; max-width: 100%; white-space: normal; }
+.operator-card .operator-card-remove, .operator-card .operator-card-open, .operator-publication .operator-withdrawal .operator-card-remove {
+  --tone: var(--color-accent); display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  color: color-mix(in srgb, var(--tone) 74%, var(--color-text-primary));
+  border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--color-border-default));
+  background: color-mix(in srgb, var(--tone) 11%, transparent);
+}
+.operator-card .operator-card-remove, .operator-publication .operator-withdrawal .operator-card-remove { --tone: var(--color-error); margin-inline-end: auto; }
+.operator-card .operator-withdrawal, .operator-management .operator-publication fieldset.operator-withdrawal {
+  order: 1; min-inline-size: 0; flex: 1 0 100%; display: grid; gap: var(--space-3); margin: 0; padding: var(--space-3);
+  border: 1px solid var(--color-error-border); border-radius: var(--radius-md); background: var(--color-error-muted);
+}
+.operator-withdrawal legend { font-weight: var(--font-semibold); padding: var(--space-1); max-inline-size: 100%; }
+.operator-withdrawal :is(h4, dl, dd) { margin: 0; }
+.operator-withdrawal dl { display: grid; gap: var(--space-2); }
+.operator-withdrawal dd { color: var(--color-text-secondary); }
+.operator-withdrawal .operator-actions { justify-content: space-between; }
+.operator-withdrawal .operator-card-remove, .operator-publication .operator-withdrawal .operator-card-remove { margin: 0; }
+.operator-management .operator-publication fieldset.operator-withdrawal { order: initial; }
+@media (max-width: 600px) {
+  .operator-management .operator-card { padding: var(--space-3); }
+  .operator-card-actions > button { flex: 1 1 auto; }
+}

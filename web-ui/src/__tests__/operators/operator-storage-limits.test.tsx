@@ -7,6 +7,12 @@ const limits = { inference: false, githubRead: false, githubWrite: false, httpHo
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+async function openLimits() {
+  const button = await screen.findByRole('button', { name: 'Capability limits' });
+  await waitFor(() => expect(button).toBeEnabled());
+  await fireEvent.click(button);
+}
+
 describe('REQ-OPERATOR-224: scoped R2 prerequisites', () => {
   it('uses the newly saved maximum when returning to Catalog without granting storage on registration', async () => {
     window.history.replaceState({}, '', '/operators');
@@ -25,8 +31,9 @@ describe('REQ-OPERATOR-224: scoped R2 prerequisites', () => {
     render(() => <OperatorManagement isAdmin />);
     await screen.findByText(/no operators match/i);
     fireEvent.click(screen.getByRole('link', { name: 'Access & Permissions' }));
+    await openLimits();
     fireEvent.click(await screen.findByRole('switch', { name: 'Scoped storage' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save management access' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
     await screen.findByText(/management access saved/i);
     fireEvent.click(screen.getByRole('link', { name: 'Catalog' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Register operator' }));
@@ -54,45 +61,58 @@ describe('REQ-OPERATOR-224: scoped R2 prerequisites', () => {
       return Response.json(access);
     });
     const view = render(() => <ManagementAccessPanel />);
-    const maximum = await screen.findByLabelText(/Scoped storage/i, { selector: 'input' });
-    const storage = (source: string) => within(screen.getByRole('group', { name: `${source} operators` }))
-      .getByLabelText(/R2 storage/i, { selector: 'input' });
-    for (const source of ['Private', 'Curated']) {
-      expect(storage(source)).toBeDisabled();
-      expect(storage(source)).toHaveAccessibleDescription(/scoped storage/i);
+    await openLimits();
+    const storage = () => screen.getByRole('switch', { name: 'R2 storage' });
+    const choose = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    await choose('Source-specific limits');
+    for (const source of ['Private copies', 'Curated Operators']) {
+      await choose(source);
+      expect(storage()).toBeDisabled();
+      expect(storage()).toHaveAccessibleDescription(/scoped storage/i);
     }
-    fireEvent.click(maximum);
-    for (const source of ['Private', 'Curated']) {
-      expect(storage(source)).toBeEnabled();
-      expect(storage(source)).not.toBeChecked();
-      expect(storage(source)).not.toHaveAccessibleDescription(/(?:enable|turn on|select) scoped storage/i);
+    await choose('Back to capability limits');
+    await fireEvent.click(screen.getByRole('switch', { name: 'Scoped storage' }));
+    await choose('Source-specific limits');
+    for (const source of ['Private copies', 'Curated Operators']) {
+      await choose(source);
+      expect(storage()).toBeEnabled();
+      expect(storage()).not.toBeChecked();
+      expect(storage()).not.toHaveAccessibleDescription(/(?:enable|turn on|select) scoped storage/i);
+      expect(screen.queryByText(/R2.*only.*Conductor/i)).toBeNull();
     }
-    expect(screen.queryByText(/R2.*only.*Conductor/i)).toBeNull();
-    fireEvent.click(storage('Private'));
-    expect(storage('Curated')).not.toBeChecked();
-    const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save management access' }));
-    save();
+    await choose('Private copies');
+    await fireEvent.click(storage());
+    await choose('Curated Operators');
+    expect(storage()).not.toBeChecked();
+    await choose('Save limits');
     await screen.findByText(/management access saved/i);
     expect(saved[0]).toMatchObject({ ceiling: { capabilities: ['storage'], resourceProfileIds },
       capabilityLimits: { private: { ...limits, r2: true }, curated: limits } });
-    fireEvent.click(storage('Private'));
-    fireEvent.click(storage('Curated'));
-    save();
+    await choose('Private copies');
+    await fireEvent.click(storage());
+    await choose('Curated Operators');
+    await fireEvent.click(storage());
+    await choose('Save limits');
     await waitFor(() => expect(saved[1]).toMatchObject({ revision: 2, ceiling: { capabilities: ['storage'], resourceProfileIds },
       capabilityLimits: { private: limits, curated: { ...limits, r2: true } } }));
-    await waitFor(() => expect(storage('Curated')).toBeEnabled());
+    await waitFor(() => expect(storage()).toBeEnabled());
     view.unmount();
     render(() => <ManagementAccessPanel />);
-    const ceilingSwitch = await screen.findByRole('switch', { name: 'Scoped storage' });
-    expect(ceilingSwitch).toBeChecked();
-    expect(storage('Private')).not.toBeChecked();
-    expect(storage('Curated')).toBeChecked();
-    fireEvent.click(ceilingSwitch);
-    expect(storage('Curated')).toHaveAccessibleDescription(/scoped storage/i);
-    expect(screen.getByRole('button', { name: 'Save management access' })).toBeDisabled();
-    fireEvent.click(storage('Curated'));
-    expect(storage('Curated')).toBeDisabled();
-    save();
+    await openLimits();
+    expect(screen.getByRole('switch', { name: 'Scoped storage' })).toBeChecked();
+    await choose('Source-specific limits');
+    expect(storage()).not.toBeChecked();
+    await choose('Curated Operators');
+    expect(storage()).toBeChecked();
+    await choose('Back to capability limits');
+    await fireEvent.click(screen.getByRole('switch', { name: 'Scoped storage' }));
+    await choose('Source-specific limits');
+    await choose('Curated Operators');
+    expect(storage()).toHaveAccessibleDescription(/scoped storage/i);
+    expect(screen.getByRole('button', { name: 'Save limits' })).toBeDisabled();
+    await fireEvent.click(storage());
+    expect(storage()).toBeDisabled();
+    await choose('Save limits');
     await waitFor(() => expect(saved[2]).toMatchObject({ revision: 3, ceiling,
       capabilityLimits: { private: limits, curated: limits } }));
   });

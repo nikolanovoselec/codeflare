@@ -62,6 +62,36 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
     expect(screen.getAllByText(/Execution: unknown/).length).toBeGreaterThan(0);
   });
 
+  it('keeps each owned run with its target, progress and actions, and returns focus from the exact detail', async () => {
+    const run = { ...summary, operatorName: 'CI Watch', version: 'v1.2.0', context: 'acme/site', progress: 'Checking deployment', executionStatus: 'waiting' };
+    const other = { ...run, activityId: 'activity-2', context: 'acme/api', executionStatus: 'completed', progress: null,
+      resultSummary: { assessed: 2, merged: 1, deferred: 1, notMerged: 0, unknown: 0 } };
+    const writes: string[] = [];
+    serve = (url, init) => {
+      if (init?.method === 'POST') writes.push(url.pathname);
+      return url.pathname.endsWith('/activity-1') ? json({ ...run, checkpoint: { stage: 'check' }, result: null }) : json({ items: [run, other] });
+    };
+    render(() => <OperatorManagementActivity onBackToCatalog={() => {}} />);
+    const site = within(await screen.findByRole('article', { name: /CI Watch.*acme\/site/ }));
+    const api = within(screen.getByRole('article', { name: /CI Watch.*acme\/api/ }));
+    expect(site.getByText('Checking deployment')).toBeVisible();
+    expect(site.getByRole('button', { name: 'Continue activity-1' })).toBeEnabled();
+    expect(api.queryByRole('button', { name: /continue/i })).toBeNull();
+    expect(api.getByText('Partial success')).toBeVisible();
+    expect(api.getByText('1 deferred')).toBeVisible();
+    const view = site.getByRole('button', { name: 'View activity-1' });
+    expect(view).toHaveAccessibleDescription(/CI Watch.*acme\/site/);
+    await fireEvent.click(view);
+    const details = within(await screen.findByRole('region', { name: 'Activity detail' }));
+    expect(details.getByRole('heading', { name: 'Activity detail' })).toHaveFocus();
+    expect(details.getByText('Ready to continue')).toBeVisible();
+    expect(details.getByText('Checking deployment')).toBeVisible();
+    await fireEvent.click(details.getByRole('button', { name: 'Back to My activity' }));
+    expect(screen.queryByRole('region', { name: 'Activity detail' })).toBeNull();
+    expect(view).toHaveFocus();
+    expect(writes).toEqual([]);
+  });
+
   it('shows normal Dispatcher provider-default without crashing or advertising Off or Medium', async () => {
     serve = url => url.pathname.endsWith('/activity-1') ? json({ ...summary, checkpoint: null, result: null,
       inferenceSelection: { source: 'pi-native', provider: 'groq', model: 'openai/gpt-oss-20b',
@@ -403,7 +433,8 @@ describe('REQ-OPERATOR-058: session-independent application preparation', () => 
       fireEvent.click(await screen.findByRole('button', { name: 'prepared-source-activity' }));
       expect(await screen.findByRole('heading', { name: 'Activity detail' })).toBeInTheDocument();
       expect(screen.getByText('Activity ID: prepared-source-activity')).toBeInTheDocument();
-      expect(screen.getByText(/source assessment/)).toBeInTheDocument();
+      await fireEvent.click(screen.getByText('Result data'));
+      expect(await screen.findByText(/source assessment/)).toBeVisible();
       expect(screen.queryByText('k'.repeat(43))).not.toBeInTheDocument();
     });
 

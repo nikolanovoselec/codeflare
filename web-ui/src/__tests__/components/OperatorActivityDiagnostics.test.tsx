@@ -48,6 +48,9 @@ async function open(diagnostic: DiagnosticSummary['diagnosis'], metadata: Partia
     if ((init.method ?? 'GET') === 'GET' && init.credentials === 'same-origin' && !init.body) {
       if (path === '/api/operator-activities?limit=5') return Response.json({ items: [run], workingCount: 0,
         unreadCount: 0, latestSequence: 1, nextCursor: null });
+      if (init.cache === 'no-store' && path === '/api/operator-activities/notifications/counts') {
+        return Response.json({ runs: run.attention ? 1 : 0, updates: 0, changes: 0 });
+      }
       if (init.cache === 'no-store' && (path === base || path === `${base}/history`)) {
         const status = path === base ? state.status : state.historyStatus;
         return status === 200 ? Response.json(path === base ? state.summary : state.history)

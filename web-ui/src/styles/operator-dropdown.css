@@ -13,7 +13,14 @@ dialog.operator-proposal[open] { display: flex; flex-direction: column; gap: var
 .operator-proposal li { padding-block: var(--space-2); border-top: 1px solid var(--color-border-subtle); unicode-bidi: plaintext; }
 dialog.operator-proposal label { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; color: var(--color-text-primary); }
 dialog.operator-proposal label:has(input:not([type=radio])) { flex-direction: column; align-items: stretch; }
-dialog.operator-proposal fieldset { gap: var(--space-1); }
+dialog.operator-proposal fieldset { gap: var(--space-2); }
+.operator-review-option {
+  display: grid; padding: 0 var(--space-3) var(--space-1); border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-default); background: var(--color-bg-surface);
+}
+.operator-review-option:has(:checked) { border-color: var(--color-accent); background: var(--color-accent-muted); }
+.operator-review-option:focus-within { outline: 2px solid var(--color-text-primary); outline-offset: 2px; }
+dialog.operator-proposal .operator-entry-card > p { white-space: pre-wrap; unicode-bidi: plaintext; margin-bottom: var(--space-2); }
 dialog.operator-proposal legend { padding: 0; color: var(--color-text-primary); font-weight: var(--font-semibold); }
 dialog.operator-proposal fieldset label { cursor: pointer; }
 dialog.operator-proposal fieldset small { padding-inline-start: calc(1.125rem + var(--space-2)); margin-bottom: var(--space-2); }
@@ -29,6 +36,19 @@ dialog.operator-proposal footer { flex-wrap: wrap; }
 .operator-proposal .operator-dropdown-actions { padding-top: var(--space-3); border-top: 1px solid var(--color-border-default); }
 .operator-proposal .operator-dropdown-actions button[data-destructive=true] { border-color: var(--color-error-border); color: var(--color-error); background: var(--color-bg-surface); }
 
+dialog.operator-discard {
+  width: min(27rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); margin: auto; padding: var(--space-4);
+  box-sizing: border-box; border-radius: var(--radius-lg); border: 1px solid var(--color-error-border);
+  background: var(--color-bg-surface); color: var(--color-text-secondary); font: inherit; overflow-wrap: anywhere;
+  box-shadow: var(--shadow-lg); overscroll-behavior: contain;
+}
+dialog.operator-discard[open] { display: grid; gap: var(--space-3); }
+dialog.operator-discard::backdrop { background: var(--color-overlay-backdrop); }
+.operator-dropdown .operator-discard h3 { font-size: var(--text-lg); }
+.operator-discard .operator-dropdown-actions { flex-wrap: wrap; }
+.operator-discard .operator-dropdown-actions button { min-height: 44px; margin: 0; flex: 1 1 9rem; }
+.operator-dropdown .operator-discard button:last-child { background: var(--color-error-muted); border-color: var(--color-error-border);
+  color: color-mix(in srgb, var(--color-error) 70%, var(--color-text-primary)); }
 /* Only the frontmost view paints a shade. The portal, not the iframe, owns outside clicks. */
 .operator-activity-backdrop { pointer-events: auto; touch-action: none; }
 .operator-role:has(> .operator-role-help)::before { pointer-events: none; }
@@ -50,15 +70,17 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
   --operator-height: min(54rem, calc(100dvh - var(--operator-top, 0px) - var(--operator-bottom, 0px) - 16px));
   --operator-control-height: 36px;
   --operator-accent-ink: color-mix(in srgb, var(--color-accent) 60%, var(--color-text-primary));
-  width: min(30rem, calc(100vw - 24px));
+  --operator-width: 30rem;
+  width: min(var(--operator-width), calc(100vw - 24px));
   height: auto; min-height: 0; max-height: var(--operator-height);
-  padding: var(--space-4); overflow-y: auto; overscroll-behavior: contain;
+  --operator-inset: var(--space-4);
+  padding: 0 var(--operator-inset) var(--operator-inset); overflow-y: auto; overscroll-behavior: contain;
   color: var(--color-text-secondary); font: var(--text-base)/var(--leading-normal) var(--font-mono);
   gap: var(--space-3); overflow-wrap: anywhere;
-  border-color: var(--color-border-strong);
+  border-color: var(--color-border-strong); background: color-mix(in srgb, var(--color-bg-base) 85%, var(--color-floating-panel));
 }
 .operator-dropdown.operator-activity-panel--active {
-  width: min(42rem, calc(100vw - 24px)); height: var(--operator-height);
+  --operator-width: 42rem; height: var(--operator-height);
 }
 .operator-dropdown .operator-activity-state {
   justify-items: center; align-content: safe center; text-align: center; text-wrap: balance;
@@ -75,11 +97,17 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 32%, transparent); }
 .operator-dropdown h2 {
   display: flex; align-items: center; gap: var(--space-2);
-  font-size: var(--text-lg); line-height: var(--leading-tight); text-transform: uppercase;
+  font-size: var(--text-lg); line-height: var(--leading-tight);
 }
 .operator-dropdown h2 svg, .operator-release-result svg { color: var(--color-accent); }
 .operator-dropdown :is(h2, h3, h4, h5, strong) { font-weight: var(--font-semibold); color: var(--color-text-primary); }
-.operator-dropdown > header { margin-block: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)); }
+.operator-dropdown > header, .operator-dropdown .operator-dropdown-segments {
+  margin-inline: calc(-1 * var(--operator-inset));
+}
+.operator-dropdown > header {
+  margin-bottom: calc(-1 * var(--space-3)); padding: var(--space-1) var(--operator-inset);
+  background: var(--color-bg-surface); border-bottom: 1px solid var(--color-border-default);
+}
 .operator-dropdown > footer button, .operator-dropdown .operator-dropdown-actions button, .operator-installed-item button:has(> svg),
 .operator-release-result a { display: inline-flex; gap: var(--space-1); align-items: center; justify-content: center; }
 .operator-dropdown svg { flex-shrink: 0; }
@@ -108,33 +136,51 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-dropdown :is(input, textarea)::placeholder { color: var(--color-text-secondary); opacity: 1; }
 .operator-dropdown .header-icon-button { min-width: var(--operator-control-height); padding: 0; border: 0; background: transparent;
   color: var(--color-text-secondary); }
-.operator-dropdown .operator-dropdown-segments { display: flex; flex-shrink: 0; gap: var(--space-1);
-  border-bottom: 1px solid var(--color-border-default); }
-.operator-dropdown .operator-dropdown-segments [role="tab"] { flex: 1; min-width: 0; border: 0; border-radius: 0;
+.operator-dropdown .operator-dropdown-segments { display: flex; flex-shrink: 0;
+  background: color-mix(in srgb, var(--color-bg-base) 40%, var(--color-bg-surface)); border-bottom: 1px solid var(--color-border-default); }
+.operator-dropdown .operator-dropdown-segments [role="tab"] { display: inline-flex; align-items: center; justify-content: center;
+  flex: 1; min-width: 0; border: 0; border-radius: 0; min-height: max(2.75rem, var(--operator-control-height));
   position: relative; padding-inline: var(--space-1); background: transparent; color: var(--color-text-secondary); }
-.operator-dropdown .operator-dropdown-segments [aria-selected="true"] { color: var(--operator-accent-ink); font-weight: var(--font-semibold); }
+.operator-dropdown .operator-dropdown-segments [aria-selected="true"] {
+  color: var(--operator-accent-ink); font-weight: var(--font-semibold); background: var(--color-accent-muted);
+}
 .operator-dropdown .operator-dropdown-segments [role="tab"]:hover:not(:disabled) { background: var(--color-row-hover); }
 .operator-dropdown-segments [aria-selected="true"]::after { content: ''; position: absolute; height: 2px; bottom: 0;
   left: 0; right: 0; background: var(--color-accent); }
 .operator-dropdown-view { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; gap: var(--space-2); }
 .operator-dropdown-view[hidden] { display: none; }
 .operator-dropdown .operator-dropdown-view .operator-back-action { color: var(--operator-accent-ink); align-self: flex-start; }
-.operator-dropdown .operator-catalog-card, .operator-catalog-title { display: grid; align-items: start;
+.operator-catalog-title { display: grid; align-items: start;
   grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-3); text-align: start; }
 .operator-dropdown .operator-catalog-card {
-  width: 100%; padding: var(--space-3); background: var(--color-bg-surface);
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); text-align: start;
+  width: 100%; padding: var(--space-4); border-radius: var(--radius-lg); background: var(--color-bg-surface);
   line-height: var(--leading-normal); font-weight: normal;
 }
 .operator-dropdown button.operator-catalog-card:hover:not(:disabled) {
   background: var(--color-row-hover); border-color: var(--color-border-strong);
 }
-.operator-catalog-card > svg:last-child { align-self: center; color: var(--color-text-secondary); }
-.operator-catalog-card strong { margin-inline-end: var(--space-1); }
-.operator-catalog-card > span, .operator-catalog-title > div { min-width: 0; }
-.operator-catalog-purpose { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  color: var(--color-text-secondary); margin-top: var(--space-1); }
+.operator-dropdown .operator-catalog-card[data-update='true'] {
+  border-color: color-mix(in srgb, var(--color-accent) 48%, var(--color-border-default));
+  background: color-mix(in srgb, var(--color-accent) 7%, var(--color-bg-surface));
+}
+.operator-catalog-card strong, .operator-dropdown .operator-activity-item h4 { display: block; font-size: var(--text-lg); line-height: var(--leading-tight); }
+.operator-catalog-card .operator-card-title > span:last-child, .operator-catalog-title > div { min-width: 0; }
+.operator-catalog-purpose { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  color: var(--color-text-secondary); }
 .operator-catalog-mark { margin-top: var(--space-1); color: var(--color-text-secondary); }
-.operator-catalog-badges { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); }
+.operator-release-row, .operator-catalog-badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.operator-catalog-badges { flex: 1 1 9rem; min-width: 0; gap: var(--space-1) var(--space-2); }
+.operator-release-action {
+  display: inline-flex; justify-content: center; align-items: center; min-height: var(--operator-control-height); gap: var(--space-1);
+  margin-inline-start: auto; padding: var(--space-1) var(--space-3); font-weight: var(--font-semibold); color: var(--operator-accent-ink);
+  background: var(--color-accent-muted); border: 1px solid color-mix(in srgb, var(--color-accent) 32%, transparent); border-radius: var(--radius-md);
+}
+.operator-catalog-card[data-update='true'] .operator-release-action { flex-basis: 100%; color: var(--color-accent-contrast); background: var(--color-accent); }
+.operator-catalog-card[data-update='true']:hover .operator-release-action { background: var(--color-accent-hover); }
+.operator-release-facts { min-width: 0; display: grid; gap: var(--space-2); background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-default); border-radius: var(--radius-lg); padding: var(--space-4); }
+.operator-release-facts .operator-catalog-access { border: 0; padding-bottom: 0; }
 .operator-catalog-badges:empty { display: none; }
 .operator-catalog-badges small + small::before { content: '· '; color: var(--color-text-secondary); }
 .operator-dropdown .operator-catalog-title { align-items: center; }
@@ -144,7 +190,7 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-catalog-access dt svg { margin-block-start: calc((1lh - 16px) / 2); }
 .operator-dropdown .operator-catalog-access dt:not(:has(svg)) { padding-inline-start: calc(16px + var(--space-2)); }
 .operator-catalog-title > span { max-width: 10ch; }
-.operator-catalog h4 { border-top: 1px solid var(--color-border-default); padding-top: var(--space-3); margin-top: var(--space-1); }
+.operator-catalog .operator-release-facts h4 { font-size: var(--text-lg); }
 .operator-catalog-access { display: grid; grid-template-columns: minmax(0, 9fr) minmax(0, 11fr); gap: var(--space-1) var(--space-2); margin: 0;
   border-bottom: 1px solid var(--color-border-default); padding-block: var(--space-1) var(--space-3); }
 .operator-catalog-access dd { margin: 0; text-align: end; color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
@@ -179,7 +225,8 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-dropdown .operator-update-summary button { margin-inline-start: auto; color: var(--operator-accent-ink); }
 .operator-update-heading { flex-shrink: 0; }
 .operator-updates .operator-update-item h4 { border: 0; padding: 0; margin: 0; }
-.operator-update-item > .operator-dropdown-heading { align-items: baseline; gap: var(--space-1) var(--space-2); }
+.operator-updates progress { width: 100%; height: var(--space-2); accent-color: var(--color-accent); }
+.operator-update-item .operator-card-title strong { display: block; font-size: var(--text-sm); margin-top: var(--space-1); }
 .operator-update-item > small { margin-top: calc(-1 * var(--space-1)); }
 .operator-update-item details { min-width: 0; border-top: 1px solid var(--color-border-subtle); }
 .operator-update-item details[open] > :is(dl, .operator-permission-changes, label) { margin-top: var(--space-2); }
@@ -195,13 +242,16 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 }
 .operator-dropdown :is(.operator-update-consent, .operator-catalog-note) input:focus-visible { outline-offset: 2px; }
 .operator-dropdown .operator-update-result[data-confirmed="true"] { color: var(--color-success); }
-.operator-dropdown .operator-update-result[data-confirmed="false"] { color: var(--color-warning); }
+.operator-dropdown .operator-update-result[data-confirmed="false"] { color: color-mix(in srgb, var(--color-warning) 70%, var(--color-text-primary)); }
+.operator-dropdown .operator-update-item:has([data-confirmed='false']) { border-color: var(--color-error-border); }
+.operator-update-item .operator-update-consent { padding: var(--space-2); border-radius: var(--radius-md); background: var(--color-bg-muted); }
+.operator-update-item .operator-update-consent:has(:checked) { background: var(--color-accent-muted); }
 .operator-update-actions > button:only-child { margin-inline-start: auto; }
 @media (max-width: 640px) {
   .operator-dropdown .operator-update-actions button { flex: 1 1 auto; }
   .operator-update-summary > span { font-size: var(--text-sm); }
   .operator-dropdown .operator-catalog-card, .operator-dropdown .operator-catalog-title { gap: var(--space-2); }
-  .operator-dropdown .operator-catalog-card { padding: var(--space-2); }
+  .operator-dropdown .operator-catalog-card { padding: var(--space-3); }
   .operator-catalog-title > span { max-width: 8ch; }
 }
 .operator-dropdown-body { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; min-width: 0;
@@ -223,17 +273,17 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
   padding: var(--space-3); border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--color-bg-surface);
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); overflow-wrap: anywhere; }
 .operator-dropdown .operator-activity-item > div { min-width: 0; align-items: flex-start; }
-.operator-dropdown .operator-activity-item > div > h4 { flex: 1; min-width: 0; }
-.operator-dropdown .operator-activity-item { padding-block: var(--space-3) var(--space-1); gap: var(--space-1); }
-.operator-dropdown .operator-activity-item nav {
-  margin-top: var(--space-1); border-top: 1px solid var(--color-border-subtle); flex-wrap: wrap; gap: 0 var(--space-2);
-}
+.operator-dropdown .operator-activity-item { padding-block: var(--space-3) var(--space-2); border-radius: var(--radius-lg); }
+.operator-dropdown .operator-activity-item nav { flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1) var(--space-2); }
+.operator-dropdown .operator-activity-item .operator-card-title { flex-wrap: wrap; gap: var(--space-2); }
+.operator-dropdown .operator-activity-item .operator-card-title > div { flex-basis: 10rem; }
+.operator-dropdown .operator-activity-item .operator-run-status { max-width: 100%; }
 .operator-dropdown .operator-activity-item nav :is(button, a) {
   display: inline-flex; gap: var(--space-1); align-items: center; min-height: var(--operator-control-height);
   border: 0; background: transparent; padding-inline: var(--space-1); color: var(--color-text-secondary);
 }
 .operator-dropdown .operator-activity-item nav button[data-view] {
-  margin-inline: calc(-1 * var(--space-1)) auto; color: var(--operator-accent-ink); font-weight: var(--font-semibold);
+  margin-inline-end: auto; color: var(--operator-accent-ink); font-weight: var(--font-semibold);
 }
 .operator-dropdown .operator-activity-item nav :is(button, a):hover:not(:disabled) {
   color: var(--color-text-primary); background: var(--color-row-hover);
@@ -243,7 +293,28 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-dropdown .operator-activity-item .operator-run-context, .operator-copy-context { display: flex; flex-wrap: wrap;
   justify-content: flex-start; gap: 0 var(--space-1); align-items: baseline; }
 .operator-run-context > * + *::before, .operator-copy-context > * + *::before { content: '· '; }
-.operator-installed-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); }
+.operator-installed-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--space-3); }
+.operator-dropdown .operator-installed-header h4, .operator-dropdown .operator-copy-editor h4 { font-size: var(--text-lg); }
+.operator-dropdown .operator-copy-editor { display: grid; gap: var(--space-3); min-width: 0; align-content: start; }
+.operator-copy-editor .operator-scheduling > div:not([hidden]):not(.operator-dropdown-heading) { display: grid; gap: var(--space-3); }
+.operator-dropdown .operator-installed-manual button[aria-expanded='true'] { background: var(--color-accent-muted); color: var(--operator-accent-ink); }
+.operator-dropdown.operator-activity-panel:has(#operator-installed-panel:not([hidden]) [data-editing='true']) {
+  --operator-width: 57.5rem;
+}
+#operator-installed-panel { container-type: inline-size; }
+@container (min-width: 46rem) {
+  .operator-dropdown .operator-installed-item[data-editing='true'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(8, max-content) 1fr;
+    align-content: start; column-gap: var(--space-4); row-gap: 0;
+    background: transparent; padding: 0; border: 0;
+  }
+  .operator-installed-item[data-editing='true'] > * { grid-column: 1; }
+  .operator-installed-item[data-editing='true'] > :not(.operator-installed-header, .operator-copy-editor) { margin-top: var(--space-3); }
+  .operator-installed-item[data-editing='true'] > .operator-copy-editor { grid-column: 2; grid-row: 1 / -1; align-self: start; }
+  .operator-installed-item[data-editing='true'] > :is(.operator-copy-editor, .operator-installed-header) {
+    padding: var(--space-4); background: var(--color-bg-surface); border: 1px solid var(--color-border-default); border-radius: var(--radius-lg);
+  }
+}
 .operator-copy-status { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: var(--font-medium); }
 .operator-copy-status::before { content: ''; flex: none; width: 0.5em; height: 0.5em; border-radius: var(--radius-full); background: currentColor; }
 .operator-copy-status[data-enabled="true"] { color: var(--color-success); }
@@ -288,7 +359,29 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
   color: var(--color-text-primary); background: var(--color-bg-muted); border: 0; border-radius: var(--radius-sm); cursor: pointer;
 }
 .operator-dropdown .operator-scheduling-fields input[aria-invalid="true"] { border-color: var(--color-error); }
-.operator-import-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.operator-import-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); }
+.operator-entry-card, .operator-import-trust {
+  display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--space-2);
+  padding: var(--space-4); background: var(--color-bg-surface); border: 1px solid var(--color-border-default); border-radius: var(--radius-lg);
+}
+.operator-entry-card > :is(label, strong) { color: var(--color-text-primary); font-weight: var(--font-semibold); }
+.operator-entry-card > label + label { margin-top: var(--space-2); }
+.operator-entry-destination, .operator-package-selection { display: flex; align-items: center; gap: var(--space-3); }
+.operator-entry-destination { padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-border-default); margin-bottom: var(--space-1); }
+.operator-import .operator-entry-destination { margin: var(--space-1) 0 0; padding-block: var(--space-3) 0; border: 0; border-top: 1px solid var(--color-border-default); }
+.operator-entry-destination svg, .operator-package-picker svg { color: var(--operator-accent-ink); }
+.operator-entry-destination small, .operator-package-selection :is(bdi, small) { display: block; }
+.operator-entry-destination > div, .operator-package-selection > div { min-width: 0; flex: 1; }
+.operator-dropdown .operator-import .operator-package-picker {
+  position: relative; display: grid; justify-items: center; text-align: center; gap: var(--space-2); padding: var(--space-4);
+  border: 1px dashed var(--color-accent); border-radius: var(--radius-md); background: var(--color-accent-muted);
+}
+.operator-package-picker:focus-within { outline: 2px solid var(--color-text-primary); outline-offset: 2px; }
+.operator-package-picker input[type='file'] { position: absolute; inset: 0; opacity: 0; height: 100%; cursor: pointer; }
+.operator-package-selection button { flex: none; }
+.operator-import-trust { background: rgb(var(--color-info-rgb) / 0.12); }
+.operator-import-trust[data-source='local'] { background: var(--color-warning-muted); }
+.operator-import-trust[data-source='local'] strong { color: color-mix(in srgb, var(--color-warning) 75%, var(--color-text-primary)); }
 .operator-dropdown .operator-import-actions > button:first-child {
   flex: 1 1 auto; color: var(--operator-accent-ink); border-color: color-mix(in srgb, var(--color-accent) 48%, var(--color-border-default));
 }
@@ -299,28 +392,48 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-import-actions > button { display: inline-flex; gap: var(--space-2); align-items: center; justify-content: center; }
 .operator-dropdown :is(.operator-import, .operator-manual-review, .operator-submission) { gap: var(--space-3); }
 .operator-dropdown :is(.operator-import, .operator-manual-review, .operator-submission) > h3 { font-size: var(--text-lg); }
-.operator-manual-target { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+.operator-manual-target { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.operator-dropdown .operator-manual-target h4 { font-size: var(--text-lg); }
+.operator-dropdown .operator-consent-card, .operator-run-progress, .operator-dropdown .operator-diagnostic-diagnosis {
+  display: grid; gap: var(--space-2); margin: var(--space-2) 0; min-width: 0; padding: var(--space-3);
+  color: var(--color-text-primary); background: var(--color-bg-muted); border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
+}
+.operator-dropdown .operator-consent-card { border-color: var(--color-accent); }
+.operator-consent-card legend { max-width: 100%; font-size: var(--text-lg); font-weight: var(--font-semibold); padding-inline: var(--space-1); }
+.operator-consent-card .operator-dropdown-actions { flex-wrap: wrap; }
+.operator-dropdown .operator-consent-card button { min-width: 0; white-space: normal; }
+.operator-dropdown .operator-run-progress { border-inline-start: 3px solid var(--color-accent); }
+.operator-dropdown .operator-diagnostic-panel > section { overflow-wrap: anywhere; }
 .operator-manual-target small { margin-inline-start: auto; }
 .operator-dropdown .operator-import .operator-import-choice { display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr) auto;
   text-align: start; padding: var(--space-4) var(--space-3); gap: var(--space-3); line-height: var(--leading-normal); }
-.operator-import-choice > svg { color: var(--color-text-secondary); }
+.operator-dropdown .operator-import-choice[data-source='github'] {
+  border-color: color-mix(in srgb, var(--color-accent) 48%, var(--color-border-default));
+  background: color-mix(in srgb, var(--color-accent) 7%, var(--color-bg-surface));
+}
+.operator-import-choice > svg { color: var(--operator-accent-ink); }
 .operator-import-choice small { display: block; margin-top: var(--space-1); font-weight: normal; }
 .operator-dropdown .operator-scheduling-fields > button { justify-self: start; }
 .operator-installed-manual { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2);
   padding-top: var(--space-2); border-top: 1px solid var(--color-border-subtle); }
 .operator-installed-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; }
 .operator-installed-actions > span { min-width: 0; }
-.operator-installed-manual :is(.operator-remove, .operator-required) { margin-inline-end: auto; }
+.operator-installed-manual > :is(button, .operator-installed-actions) { flex: 1 1 auto; }
+.operator-installed-manual .operator-primary-action { flex: 1 1 auto; }
+.operator-installed-manual .operator-required { margin-inline-end: auto; color: var(--color-text-secondary); }
+.operator-dropdown .operator-installed-manual > button { padding-inline: var(--space-2); }
 .operator-dropdown .operator-installed-manual .operator-remove {
-  padding-inline: var(--space-1); border-color: transparent; background: transparent; color: var(--color-text-secondary);
+  border-color: var(--color-error-border); background: var(--color-error-muted);
+  color: color-mix(in srgb, var(--color-error) 58%, var(--color-text-primary));
 }
 .operator-dropdown button.operator-remove:hover:not(:disabled),
 .operator-dropdown button.operator-confirm-removal:hover:not(:disabled) {
-  background: var(--color-error-muted); color: var(--color-text-primary);
+  background: color-mix(in srgb, var(--color-error) 22%, var(--color-bg-surface)); color: var(--color-text-primary);
 }
 .operator-installed-manual .operator-remove-confirm {
   order: 1; flex: 1 0 100%; min-inline-size: 0; margin: 0; padding: var(--space-3);
   border: 1px solid var(--color-error-border); border-radius: var(--radius-md); overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--color-error) 5%, var(--color-bg-surface));
 }
 .operator-remove-confirm legend { max-width: 100%; padding-inline: var(--space-1); color: var(--color-text-primary); font-weight: var(--font-semibold); }
 .operator-dropdown .operator-remove-confirm .operator-dropdown-actions { border: 0; padding-top: 0; }
@@ -334,7 +447,8 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
   color: var(--color-text-primary); background: var(--color-bg-muted);
 }
 .operator-run-status[data-status="Finished"] { color: var(--color-success); background: var(--color-success-muted); }
-.operator-run-status:is([data-status="Failed"], [data-status="Blocked"], [data-status="Partial success"])  { color: var(--color-warning); background: var(--color-warning-muted); }
+.operator-run-status[data-status="Failed"] { color: color-mix(in srgb, var(--color-error) 70%, var(--color-text-primary)); background: var(--color-error-muted); }
+.operator-run-status:is([data-status="Blocked"], [data-status="Partial success"]) { color: var(--color-warning); background: var(--color-warning-muted); }
 .operator-dropdown .operator-run-outcomes { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-1) var(--space-3);
   font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
 .operator-run-status[data-status="In progress"] { color: var(--operator-accent-ink, var(--color-accent)); background: var(--color-accent-muted); }
@@ -414,7 +528,7 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
   .operator-dropdown.operator-activity-panel { --operator-control-height: 44px; }
 }
 @media (max-width: 640px) {
-  .operator-dropdown.operator-activity-panel { width: auto; bottom: var(--operator-bottom, 0px); padding: var(--space-3);
+  .operator-dropdown.operator-activity-panel { width: auto; bottom: var(--operator-bottom, 0px); --operator-inset: var(--space-3);
     --operator-height: min(85dvh, calc(100dvh - var(--operator-bottom, 0px) - 16px));
     padding-bottom: max(var(--space-3), env(safe-area-inset-bottom, 0px)); }
   .operator-dropdown .operator-activity-item, .operator-dropdown .operator-installed-item { padding-inline: var(--space-2); }

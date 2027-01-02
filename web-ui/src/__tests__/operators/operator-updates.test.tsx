@@ -73,6 +73,9 @@ describe('REQ-OPERATOR-235: owner Catalog updates', () => {
     await open('Catalog');
     const badge = await screen.findByText('Update Available');
     expect(button(/Review Brief 1 v10/)).toContainElement(badge);
+    expect(button(/Review Brief 1 v10/)).toHaveTextContent('You have v9');
+    expect(button(/Review Brief 1 v10/)).toHaveTextContent('Review update');
+    expect(button('Review Brief 2 v10')).toHaveTextContent('View release');
     expect(button('Review Brief 1 v8')).not.toHaveTextContent('Update Available');
     expect(button('Review Brief 2 v10')).not.toHaveTextContent('Update Available');
     expect(button('Update All')).toBeEnabled();
@@ -182,6 +185,8 @@ describe('REQ-OPERATOR-235: owner Catalog updates', () => {
     expect(await screen.findByText(/6 updates.*all pages/i)).toBeVisible();
     await click('Update All');
     const confirm = await screen.findByRole('button', { name: 'Confirm updates' });
+    const progress = screen.getByRole('progressbar', { name: 'Copies reviewed' });
+    expect(progress).toHaveAttribute('max', '6');
     expect(confirm).toBeDisabled();
     expect(screen.getByText(/disabled.*schedule/i)).toBeVisible();
     for (let n = 1; n <= 6; n++) {
@@ -193,6 +198,7 @@ describe('REQ-OPERATOR-235: owner Catalog updates', () => {
       expect(row.getByText('Removed: GitHub read')).toBeVisible();
       expect(confirm).toBeDisabled();
       await fireEvent.click(row.getByRole('checkbox', { name: /reviewed/i }));
+      expect(progress).toHaveAttribute('value', String(n));
     }
     expect(writes).toEqual([]);
     confirm.click(); confirm.click();
@@ -204,6 +210,8 @@ describe('REQ-OPERATOR-235: owner Catalog updates', () => {
     for (let n = 1; n <= 6; n++) {
       const row = screen.getByRole('article', { name: `Brief ${n}` });
       expect(row).toHaveTextContent(n === 1 || n === 6 ? /Updated.*Disabled/i : /Not confirmed/i);
+      const configure = within(row).queryByRole('button', { name: `Configure Brief ${n}` });
+      if (n === 1 || n === 6) expect(configure).toBeEnabled(); else expect(configure).toBeNull();
     }
     expect(screen.queryByText(/private conflict detail/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Confirm updates' })).toBeNull();
@@ -228,6 +236,17 @@ describe('REQ-OPERATOR-235: owner Catalog updates', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByText(/Private read failure/)).toBeNull();
     expect(writes).toEqual([]);
+  });
+
+  it('opens the confirmed copy from batch results without repeating its update', async () => {
+    await open();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Update All' }));
+    await fireEvent.click(await screen.findByText('Source and access'));
+    await fireEvent.click(screen.getByRole('checkbox', { name: /reviewed/i }));
+    await click('Confirm updates');
+    await fireEvent.click(await screen.findByRole('button', { name: 'Configure Brief 1' }));
+    expect(await screen.findByDisplayValue('acme/retained')).toBeVisible();
+    expect(writes).toEqual([write(1)]);
   });
 
   it('restores focus on cancel and never carries an acknowledgment into a new review', async () => {

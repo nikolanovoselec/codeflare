@@ -31,6 +31,9 @@ describe('REQ-OPERATOR-057/086/212: reported impact before assessment detail', (
         if (url === '/api/operator-activities?limit=5') return Response.json({ items: [run], nextCursor: null,
           workingCount: 0, unreadCount: 0, latestSequence: 1 });
         if (url === '/api/operator-activities/mixed/result') return Response.json({ ...run, checkpoint: null, result });
+        if (url === `${location.origin}/api/operator-activities/notifications/counts` && init.cache === 'no-store' && !init.body) {
+          return Response.json({ runs: 1, updates: 0, changes: 0 });
+        }
       }
       unexpected.push(`${init.method} ${url}`);
       return new Response(null, { status: 404 });

@@ -41,13 +41,86 @@ const accessPolicy = { revision: 3, managers: grant, permissions,
   ceiling: { capabilities: ['fetch'], resourceProfileIds: [], sourceResponseBytes: 262144 },
   capabilityLimits: { private: limits, curated: { ...limits, githubWrite: true } } };
 const localBuilds = 'Allow local builds and ZIP imports';
-const saveAccess = () => screen.getByRole('button', { name: 'Save management access' });
+const saveAccess = () => screen.getByRole('button', { name: /^Save (permissions|limits|permissions and limits)$/ });
+async function openAccess(name: string) {
+  const button = await screen.findByRole('button', { name });
+  await waitFor(() => expect(button).toBeEnabled());
+  await fireEvent.click(button);
+}
+async function openSources() {
+  await openAccess('Capability limits');
+  await openAccess('Source-specific limits');
+}
+const applySelection = () => fireEvent.click(screen.getByRole('button', { name: 'Apply selection' }));
 
 function tap(target: HTMLElement) {
   fireEvent.pointerDown(target, { pointerType: 'touch' });
   fireEvent.pointerUp(target, { pointerType: 'touch' });
   fireEvent.click(target);
 }
+
+it('shows the saved policy while choices are slow and keeps failed choices locked until refresh', async () => {
+  let finish!: (value: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  let retry = false;
+  vi.stubGlobal('fetch', async (input: string) => {
+    const url = new URL(input, location.origin);
+    if (url.pathname.endsWith('/access')) return json(accessPolicy);
+    if (url.pathname.endsWith('/options') && url.search === '?scope=permissions') return retry ? json(choices) : pending;
+    return json({}, 503);
+  });
+  render(() => <ManagementAccessPanel />);
+  const manager = () => screen.getByRole('button', { name: 'Manage shared operators' });
+  await waitFor(() => expect(manager()).toHaveAccessibleDescription('manager@example.test'));
+  expect(manager()).toBeDisabled();
+  expect(saveAccess()).toBeDisabled();
+  expect(screen.getByText('manager@example.test')).toBeVisible();
+  expect(screen.queryByText(/not listed|fetch · unavailable/i)).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent(/loading.*choices/i);
+  finish(json({}, 503));
+  const refresh = await screen.findByRole('button', { name: 'Refresh management access' });
+  expect(manager()).toBeDisabled();
+  expect(saveAccess()).toBeDisabled();
+  retry = true;
+  fireEvent.click(refresh);
+  await waitFor(() => expect(saveAccess()).toBeEnabled());
+  await fireEvent.click(manager());
+  expect(screen.getByRole('combobox', { name: 'Manage shared operators' })).toHaveValue('selected');
+  expect(screen.getByRole('button', { name: 'Remove manager@example.test' })).toBeEnabled();
+});
+
+it('stages a single audience, restores focus and cancels limits without losing permission edits', async () => {
+  const writes: unknown[] = [];
+  serve = (_url, init) => {
+    if (init?.method === 'POST') writes.push(JSON.parse(String(init.body)));
+    return json(accessPolicy);
+  };
+  render(() => <ManagementAccessPanel />);
+  const use = () => screen.getByRole('button', { name: 'Use operators' });
+  await openAccess('Use operators');
+  const mode = () => screen.getByRole('combobox', { name: 'Use operators' });
+  expect(mode()).toHaveFocus();
+  expect(screen.queryByRole('combobox', { name: 'Schedule operators' })).toBeNull();
+  await fireEvent.change(mode(), { target: { value: 'everyone' } });
+  await openAccess('Cancel');
+  expect(use()).toHaveFocus();
+  expect(use()).toHaveAccessibleDescription('Nobody');
+  await openAccess('Use operators');
+  await fireEvent.change(mode(), { target: { value: 'everyone' } });
+  await applySelection();
+  expect(use()).toHaveAccessibleDescription('Everyone eligible');
+  await openSources();
+  await fireEvent.click(screen.getByRole('switch', { name: localBuilds }));
+  await openAccess('Back to capability limits');
+  await openAccess('Back to Operator permissions');
+  expect(saveAccess()).toHaveAccessibleName('Save permissions and limits');
+  await openAccess('Capability limits');
+  await openAccess('Cancel');
+  expect(use()).toHaveAccessibleDescription('Everyone eligible');
+  expect(writes).toEqual([]);
+  await openAccess('Save permissions');
+  await waitFor(() => expect(writes).toEqual([{ ...accessPolicy, permissions: { ...permissions, use: { ...nobody, mode: 'everyone' } } }]));
+});
 
 describe('REQ-OPERATOR-013/044/233: Codeflare-managed local builds', () => {
   it('defaults off without an opt-in, explains compatibility and affected copies, and saves only the boolean with the existing policy', async () => {
@@ -58,6 +131,7 @@ describe('REQ-OPERATOR-013/044/233: Codeflare-managed local builds', () => {
         ...(writes.length && { allowLocalBuilds: writes.length === 1 }) });
     };
     const view = render(() => <ManagementAccessPanel />);
+    await openSources();
     const toggle = await screen.findByRole('switch', { name: localBuilds });
     expect(toggle).not.toBeChecked();
     expect(screen.queryByRole('textbox', { name: /compiler|commit/i })).toBeNull();
@@ -72,6 +146,7 @@ describe('REQ-OPERATOR-013/044/233: Codeflare-managed local builds', () => {
     expect(writes).toEqual([{ ...accessPolicy, allowLocalBuilds: true }]);
     view.unmount();
     render(() => <ManagementAccessPanel />);
+    await openSources();
     const enabled = await screen.findByRole('switch', { name: localBuilds });
     expect(enabled).toBeChecked();
     fireEvent.click(enabled);
@@ -91,12 +166,15 @@ describe('REQ-OPERATOR-013/044/233: Codeflare-managed local builds', () => {
       return json(legacy);
     };
     render(() => <ManagementAccessPanel />);
+    await openAccess('Schedule operators');
     const schedule = await screen.findByRole('combobox', { name: 'Schedule operators' });
+    fireEvent.change(schedule, { target: { value: 'everyone' } });
+    await applySelection();
+    await openSources();
     const optIn = screen.getByRole('switch', { name: localBuilds });
     expect(optIn).toBeDisabled();
     expect(optIn).not.toBeChecked();
     expect(optIn).toHaveAccessibleDescription(/set separate capability limits/i);
-    fireEvent.change(schedule, { target: { value: 'everyone' } });
     fireEvent.click(saveAccess());
     await waitFor(() => expect(saved).toEqual({ ...legacy, permissions: { ...permissions, schedule: { ...nobody, mode: 'everyone' } } }));
     await waitFor(() => expect(saveAccess()).toBeEnabled());
@@ -117,6 +195,7 @@ describe('REQ-OPERATOR-013/044/233: Codeflare-managed local builds', () => {
       return json({ ...accessPolicy, revision: writes.length ? 4 : 3, allowLocalBuilds: true });
     };
     render(() => <ManagementAccessPanel />);
+    await openSources();
     fireEvent.click(await screen.findByRole('switch', { name: localBuilds }));
     fireEvent.click(saveAccess());
     expect(await screen.findByRole('alert')).toHaveTextContent(/stale/i);
@@ -142,6 +221,7 @@ describe('REQ-OPERATOR-045/049/068/224: identity selection and permission switch
       return json(controls);
     });
     render(() => <ManagementAccessPanel />);
+    await openAccess('Use operators');
     const users = within(await screen.findByRole('group', { name: 'Use operators' }));
     const picker = users.getByRole('combobox', { name: /users.*groups/i });
     const search = (value: string) => fireEvent.input(picker, { target: { value } });
@@ -179,6 +259,7 @@ describe('REQ-OPERATOR-045/049/068/224: identity selection and permission switch
     tap(users.getByRole('button', { name: /remove.*removed@example.test/i }));
     expect(users.getByText(/3 selected/i)).toBeVisible();
     expect(writes).toEqual([]);
+    await applySelection();
     fireEvent.click(saveAccess());
     await waitFor(() => expect(writes).toEqual([{ ...accessPolicy, permissions: { ...permissions,
       use: { mode: 'selected', users: ['delegate@example.test'], groups: expect.arrayContaining([former, current]) } } }]));
@@ -188,8 +269,8 @@ describe('REQ-OPERATOR-045/049/068/224: identity selection and permission switch
   it('REQ-OPERATOR-224 AC3: describes the current selection count on each permission search as grants change', async () => {
     serve = () => json(accessPolicy);
     render(() => <ManagementAccessPanel />);
+    await openAccess('Use operators');
     const use = within(await screen.findByRole('group', { name: 'Use operators' }));
-    const managers = within(screen.getByRole('group', { name: 'Manage shared operators' }));
     fireEvent.change(use.getByRole('combobox', { name: 'Use operators' }), { target: { value: 'selected' } });
     const search = use.getByRole('combobox', { name: /search users/i });
     expect(search).toHaveAccessibleDescription(/0 selected/);
@@ -199,6 +280,9 @@ describe('REQ-OPERATOR-045/049/068/224: identity selection and permission switch
     expect(search).toHaveAccessibleDescription(/1 selected/);
     tap(use.getByRole('button', { name: 'Remove manager@example.test' }));
     expect(search).toHaveAccessibleDescription(/0 selected/);
+    await applySelection();
+    await openAccess('Manage shared operators');
+    const managers = within(screen.getByRole('group', { name: 'Manage shared operators' }));
     expect(managers.getByRole('combobox', { name: /search users/i })).toHaveAccessibleDescription(/1 selected/);
   });
 
@@ -211,6 +295,7 @@ describe('REQ-OPERATOR-045/049/068/224: identity selection and permission switch
       return json(accessPolicy);
     });
     render(() => <ManagementAccessPanel />);
+    await openAccess('Manage shared operators');
     const managers = within(await screen.findByRole('group', { name: 'Manage shared operators' }));
     const picker = managers.getByRole('combobox', { name: /users/i });
     expect(picker).not.toHaveAccessibleName(/group/i);
@@ -219,6 +304,7 @@ describe('REQ-OPERATOR-045/049/068/224: identity selection and permission switch
     tap(managers.getByRole('option', { name: /delegate@example.test/i }));
     tap(managers.getByRole('button', { name: /remove.*manager@example.test/i }));
     expect(managers.getByText(/1 selected/i)).toBeVisible();
+    await applySelection();
     fireEvent.click(saveAccess());
     const next = { users: ['delegate@example.test'], groups: [] };
     await waitFor(() => expect(saved).toMatchObject({ managers: next, permissions: { ...permissions, manageShared: { mode: 'selected', ...next } } }));
@@ -234,6 +320,7 @@ describe('REQ-OPERATOR-045/049/068/224: identity selection and permission switch
       return json(saved);
     });
     const view = render(() => <ManagementAccessPanel />);
+    await openAccess('Use operators');
     fireEvent.change(await screen.findByRole('combobox', { name: 'Use operators' }), { target: { value: 'selected' } });
     expect(screen.getAllByText('Use operators')).toHaveLength(1);
     const use = within(screen.getByRole('group', { name: 'Use operators' }));
@@ -245,10 +332,12 @@ describe('REQ-OPERATOR-045/049/068/224: identity selection and permission switch
     fireEvent.keyDown(picker, { key: 'Enter' });
     expect(use.getByText(/1 selected/i)).toBeVisible();
     expect(saved.revision).toBe(3);
+    await applySelection();
     fireEvent.click(saveAccess());
     await screen.findByText(/management access saved/i);
     view.unmount();
     render(() => <ManagementAccessPanel />);
+    await openAccess('Use operators');
     const reopened = within(await screen.findByRole('group', { name: 'Use operators' }));
     expect(reopened.getByRole('button', { name: `Remove ${long}` })).toBeVisible();
     expect(reopened.getByText(/1 selected/i)).toBeVisible();
@@ -262,12 +351,16 @@ describe('REQ-OPERATOR-045/049/068/224: identity selection and permission switch
       return json({ ...accessPolicy, allowLocalBuilds: true });
     };
     render(() => <ManagementAccessPanel />);
+    await openSources();
+    await openAccess('Curated Operators');
     const curated = within(await screen.findByRole('group', { name: 'Curated operators' }));
     expect(curated.getByRole('switch', { name: 'GitHub writes' })).toBeChecked();
     expect(curated.getByRole('switch', { name: 'Inference' })).toBeDisabled();
     fireEvent.click(curated.getByRole('switch', { name: 'GitHub reads' }));
     expect(curated.getByRole('switch', { name: 'GitHub writes' })).not.toBeChecked();
     expect(curated.getByRole('switch', { name: 'GitHub writes' })).toBeDisabled();
+    expect(screen.queryByRole('switch', { name: localBuilds })).toBeNull();
+    await openAccess('Private copies');
     expect(within(screen.getByRole('group', { name: 'Private operators' })).getByRole('switch', { name: 'GitHub reads' })).toBeChecked();
     expect(screen.getByRole('switch', { name: localBuilds })).toBeChecked();
     fireEvent.click(saveAccess());
@@ -282,7 +375,8 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
   const pin = { ...installation, releaseId: release.id, enabled: true };
   const current = { ...detail(), operator: dispatcher, releases: [approved, { ...release, id: 'release-2', tagName: 'v2' }], installations: [pin] };
   it('REQ-OPERATOR-008/049/237: all four administrator destinations have one current link, a section heading and restorable history', async () => {
-    serve = url => url.pathname.endsWith('/access') ? json(accessPolicy) : json({ items: [], cursor: null });
+    serve = url => url.pathname.endsWith('/access') ? json(accessPolicy)
+      : url.pathname.endsWith('/submissions') ? queue(url, []) : json({ items: [], cursor: null });
     render(() => <OperatorManagement isAdmin />);
     const nav = within(screen.getByRole('navigation', { name: 'Operators navigation' }));
     const currentPage = () => nav.getByRole('link', { current: 'page' });
@@ -308,7 +402,19 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
     window.history.replaceState({}, '', '?view=permissions');
     window.dispatchEvent(new PopStateEvent('popstate'));
     await waitFor(() => expect(currentPage()).toHaveAccessibleName('Access & Permissions'));
+    await openSources();
     expect(await screen.findByRole('switch', { name: localBuilds })).toBeVisible();
+  });
+
+  it('shows submission and activity counts only on the matching authorized administration links', async () => {
+    serve = url => url.pathname.endsWith('/notifications/counts') ? json({ runs: 4, submissions: 2, updates: 1, changes: 0 })
+      : json({ items: [], cursor: null });
+    render(() => <OperatorManagement isAdmin />);
+    const nav = within(screen.getByRole('navigation', { name: 'Operators navigation' }));
+    await waitFor(() => expect(nav.getByRole('link', { name: 'Submissions' })).toHaveTextContent('2'));
+    expect(nav.getByRole('link', { name: 'My activity' })).toHaveTextContent('4');
+    expect(nav.getByRole('link', { name: 'Catalog' })).toHaveTextContent(/^Catalog$/);
+    expect(nav.getByRole('link', { name: 'Access & Permissions' })).toHaveTextContent(/^Access & Permissions$/);
   });
 
   it('REQ-OPERATOR-008/049: a management-only admin cannot navigate into My activity through a bookmark', async () => {
@@ -320,6 +426,24 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
     expect(nav.getByRole('link', { current: 'page' })).toHaveAccessibleName('Catalog');
     expect(await screen.findByRole('region', { name: 'Operator catalog' })).toBeVisible();
   });
+  const openVersion = async (label: string) => {
+    await fireEvent.click(await screen.findByRole('button', { name: label }));
+  };
+  const queue = (url: URL, records: { id: string; version: string; status: string; operatorId: string; name: string; source: string; description: string }[]) => {
+    const params = url.searchParams;
+    if (params.get('view') === 'release') return json({ items: records.filter(item => item.id === params.get('id') && item.operatorId === params.get('operatorId')), cursor: null });
+    const summaries = records.map(item => ({ id: item.id, name: item.name, operatorId: item.operatorId, version: item.version,
+      source: item.source, status: item.status, description: item.description, published: false, update: item.version === 'v2' }));
+    if (params.get('view') === 'history') return json({ items: summaries.filter(item => item.operatorId === params.get('operatorId') && item.id !== params.get('exclude')), cursor: null });
+    const filter = params.get('filter') ?? 'all';
+    const groups = [...new Set(summaries.map(item => item.operatorId))].map(id => summaries.filter(item => item.operatorId === id));
+    const items = groups.flatMap(group => {
+      const head = group.find(item => filter === 'all' || filter === item.status);
+      return head ? [{ ...head, versions: group.length, live: group.find(item => item.status === 'approved')?.version ?? null }] : [];
+    });
+    return json({ items, totals: { all: groups.length, pending: groups.filter(group => group.some(item => item.status === 'pending')).length,
+      approved: groups.filter(group => group.some(item => item.status === 'approved')).length }, cursor: null });
+  };
   it('REQ-OPERATOR-247: distinguishes flagged submissions from automated approvals', async () => {
     const item = { operatorId: 'catalog-1', operatorRevision: 1, revision: 2, controlsRevision: 7,
       name: 'CI watch', source: 'local-build', repositoryUrl: null, bundleDigest: release.bundleDigest,
@@ -327,44 +451,106 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
       destinations: [], setup: [], changes: [], publication: null };
     const trace = { reviewerId: 'inspector', reviewerReleaseId: 'reviewer-v1', manager: 'manager@example.test',
       activityId: 'timer-run', at: '2027-01-02T00:00:00.000Z' };
-    serve = url => url.pathname.endsWith('/submissions') ? json({ items: [
+    const reviews = [
       { ...item, id: 'release-2', version: 'v2', status: 'pending', automaticReview: { ...trace, decision: 'flag', reason: 'Extra access.' } },
       { ...item, id: 'release-1', version: 'v1', status: 'approved', automaticReview: { ...trace, decision: 'approve', reason: 'Verified.' } },
-    ], cursor: null }) : json({ items: [], cursor: null });
+    ];
+    serve = url => url.pathname.endsWith('/submissions') ? queue(url, reviews) : json({ items: [], cursor: null });
     render(() => <OperatorManagement isAdmin />);
     await fireEvent.click(await screen.findByRole('link', { name: 'Submissions' }));
+    await openVersion('Review update v2');
     const flagged = within(await screen.findByRole('article', { name: 'Review CI watch v2' }));
     expect(flagged.getByText('Administrator review needed')).toBeVisible();
     expect(flagged.getByText('Extra access.')).toBeVisible();
     expect(flagged.getByText(/manager@example.test/)).toBeVisible();
     expect(flagged.getByRole('button', { name: 'Approve v2' })).toBeEnabled();
     expect(flagged.queryByRole('button', { name: 'Choose audience' })).toBeNull();
-    expect(within(screen.getByRole('article', { name: 'Review CI watch v1' })).getByText('Approved by Operator')).toBeVisible();
+    await openVersion('Back to submissions');
+    await openVersion('Version history (1)');
+    await openVersion('View v1');
+    expect(within(await screen.findByRole('article', { name: 'Review CI watch v1' })).getByText('Approved by Operator')).toBeVisible();
   });
 
-  it('keeps adjacent versions and their decisions in separate submission cards', async () => {
+  it('groups versions by Operator and isolates review, filters and history', async () => {
     const item = { operatorId: 'catalog-1', operatorRevision: 1, revision: 1, controlsRevision: 7,
       name: 'CI watch', source: 'local-build', repositoryUrl: null, bundleDigest: release.bundleDigest,
       manifestDigest: release.manifestDigest, valid: true, permissions: ['GitHub read'], capabilities: ['fetch'],
       destinations: ['api.github.com'], setup: ['repository'], changes: ['Description'], publication: null };
-    serve = url => url.pathname.endsWith('/submissions') ? json({ items: [
+    serve = url => url.pathname.endsWith('/submissions') ? queue(url, [
       { ...item, id: 'release-2', version: 'v2', status: 'pending', description: 'Pending changes.' },
       { ...item, id: 'release-1', version: 'v1', status: 'approved', description: 'Approved release.' },
-    ], cursor: null }) : json({ items: [], cursor: null });
+      { ...item, operatorId: 'other', id: 'release-3', version: 'v3', status: 'changes', description: 'Needs editing.' },
+    ]) : json({ items: [], cursor: null });
     render(() => <OperatorManagement isAdmin />);
     await fireEvent.click(await screen.findByRole('link', { name: 'Submissions' }));
+    expect(await screen.findAllByRole('article', { name: 'CI watch' })).toHaveLength(2);
+    await openVersion('Needs review (1)');
+    expect(await screen.findAllByRole('article', { name: 'CI watch' })).toHaveLength(1);
+    await openVersion('Review update v2');
     const pending = within(await screen.findByRole('article', { name: 'Review CI watch v2' }));
-    const published = within(screen.getByRole('article', { name: 'Review CI watch v1' }));
     expect(pending.getByRole('heading', { name: 'CI watch v2' })).toBeVisible();
     expect(pending.getByText('Pending changes.')).toBeVisible();
+    const comparison = pending.getByRole('group', { name: 'Version comparison' });
+    expect(comparison).toHaveTextContent(/Published.*v1.*Submitted.*v2/);
+    expect(pending.queryByRole('textbox')).toBeNull();
+    await fireEvent.click(pending.getByRole('button', { name: 'Request changes' }));
+    const feedback = pending.getByRole('textbox', { name: 'Feedback for the creator' });
+    expect(feedback).toHaveFocus();
+    expect(feedback).toHaveAccessibleDescription(/only to v2/i);
+    expect(pending.queryByRole('button', { name: 'Approve v2' })).toBeNull();
+    await fireEvent.click(pending.getByRole('button', { name: 'Cancel' }));
+    expect(pending.getByRole('button', { name: 'Request changes' })).toHaveFocus();
     expect(pending.getByRole('button', { name: 'Approve v2' })).toBeEnabled();
     expect(pending.queryByRole('button', { name: 'Choose audience' })).toBeNull();
+    await openVersion('Back to submissions');
+    await openVersion('Version history (1)');
+    await openVersion('View v1');
+    const published = within(await screen.findByRole('article', { name: 'Review CI watch v1' }));
     expect(published.getByRole('heading', { name: 'CI watch v1' })).toBeVisible();
     expect(published.getByText('Approved release.')).toBeVisible();
     expect(published.queryByRole('button', { name: /Approve v/ })).toBeNull();
     await fireEvent.click(published.getByRole('button', { name: 'Choose audience' }));
     expect(published.getByRole('button', { name: 'Publish to Catalog' })).toBeDisabled();
-    expect(pending.queryByRole('button', { name: 'Publish to Catalog' })).toBeNull();
+    expect(screen.queryByRole('article', { name: 'Review CI watch v2' })).toBeNull();
+    await openVersion('Back to submissions');
+    await openVersion('Approved (1)');
+    expect(await screen.findByRole('button', { name: 'View v1' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Review update v2' })).toBeNull();
+  });
+
+  it('pages Operator cards separately from version history and refuses a mismatched release', async () => {
+    const version = { id: 'release-7', operatorId: 'watch', version: 'v7', status: 'pending', name: 'CI watch',
+      description: 'Pending checks', source: 'github-release', update: true, published: false };
+    const totals = { all: 6, pending: 1, approved: 5 };
+    serve = url => {
+      const params = url.searchParams;
+      if (params.get('view') === 'release') return json({ items: [{ id: 'release-6', version: 'v6', name: version.name,
+        description: version.description, status: version.status, source: version.source, operatorId: 'wrong', revision: 1, operatorRevision: 1,
+        controlsRevision: 7, valid: true, bundleDigest: release.bundleDigest, manifestDigest: release.manifestDigest,
+        permissions: [], capabilities: [], destinations: [], setup: [], changes: [], publication: null, repositoryUrl: null }], cursor: null });
+      if (params.get('view') === 'history' && params.get('operatorId') === 'watch' && params.get('exclude') === 'release-7') {
+        return params.get('cursor') === 'release-5' ? json({ items: [{ ...version, version: 'v6', id: 'release-6' }], cursor: null })
+          : json({ items: [{ ...version, version: 'v5', id: 'release-5' }], cursor: 'release-5' });
+      }
+      if (params.get('view') === 'operators') return params.get('cursor') === 'watch'
+        ? json({ items: [{ ...version, id: 'other-1', operatorId: 'other', name: 'Second page', versions: 1, live: null }], totals, cursor: null })
+        : json({ items: [{ ...version, versions: 7, live: 'v4' }], totals, cursor: 'watch' });
+      return json({ items: [], cursor: null });
+    };
+    window.history.replaceState({}, '', '/operators?view=submissions');
+    render(() => <OperatorManagement isAdmin />);
+    await openVersion('Version history (6)');
+    const history = within(await screen.findByRole('navigation', { name: 'Versions of CI watch' }));
+    await fireEvent.click(await history.findByRole('button', { name: 'Load 5 more' }));
+    await openVersion('Review update v6');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Version unavailable');
+    expect(screen.queryByRole('button', { name: /Approve v/ })).toBeNull();
+    await openVersion('Back to submissions');
+    const list = within(screen.getByRole('navigation', { name: 'Submission pages' }));
+    await fireEvent.click(list.getByRole('button', { name: 'Load 5 more' }));
+    expect(await screen.findByRole('article', { name: 'Second page' })).toBeVisible();
+    await openVersion('Newer 5');
+    expect(await screen.findByRole('article', { name: 'CI watch' })).toBeVisible();
   });
 
   it('REQ-OPERATOR-237 AC1/2/3: announces the pending decision and uncertain result on just the reviewed version', async () => {
@@ -378,24 +564,27 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
     const writes: string[] = [];
     serve = (url, init) => {
       if (init?.method === 'POST') { writes.push(url.pathname); return pending; }
-      return json({ items, cursor: null });
+      return queue(url, items);
     };
     window.history.replaceState({}, '', '/operators?view=submissions');
     render(() => <OperatorManagement isAdmin />);
+    await openVersion('Version history (1)');
+    await openVersion('Review v1');
     const target = within(await screen.findByRole('article', { name: 'Review CI watch v1' }));
-    const other = within(screen.getByRole('article', { name: 'Review CI watch v2' }));
-    fireEvent.input(target.getByRole('textbox', { name: 'Feedback for changes' }), { target: { value: 'Explain the change.' } });
+    await fireEvent.click(target.getByRole('button', { name: 'Request changes' }));
+    expect(target.getByRole('button', { name: 'Request changes' })).toBeDisabled();
+    fireEvent.input(target.getByRole('textbox', { name: 'Feedback for the creator' }), { target: { value: 'Explain the change.' } });
     fireEvent.click(target.getByRole('button', { name: 'Request changes' }));
     expect(target.getByRole('status')).toHaveTextContent(/saving|sending/i);
-    expect(other.queryByRole('status')).toBeNull();
-    expect(other.getByRole('button', { name: 'Approve v2' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Approve v2' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Back to submissions' })).toBeDisabled();
     finish(json({ code: 'CONFLICT' }, 409));
     expect(await target.findByRole('alert')).toHaveTextContent(/not confirmed.*refresh/i);
-    expect(other.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('article', { name: 'Review CI watch v2' })).toBeNull();
     expect(target.getByRole('textbox')).toHaveValue('Explain the change.');
     expect(target.getByRole('button', { name: 'Request changes' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh submissions' }));
-    expect(await screen.findByRole('button', { name: 'Approve v1' })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve v1' })).toBeEnabled());
     expect(writes).toEqual(['/api/operator-management/submissions/release-1']);
   });
 
@@ -410,10 +599,11 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
       const path = new URL(input, location.origin).pathname;
       if (init?.method === 'POST') writes.push(path);
       if (path.endsWith('/options')) return available ? json(choices) : json({}, 503);
-      return json({ items: [item], cursor: null });
+      return queue(new URL(input, location.origin), [item]);
     });
     window.history.replaceState({}, '', '/operators?view=submissions');
     render(() => <OperatorManagement isAdmin />);
+    await openVersion('View v1');
     const card = within(await screen.findByRole('article', { name: 'Review CI watch v1' }));
     const choose = card.getByRole('button', { name: 'Choose audience' });
     expect(choose).toBeDisabled();
@@ -436,17 +626,22 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
         decisions.push(JSON.parse(String(init?.body)));
         return json({ revision: 2 });
       }
-      if (url.pathname.endsWith('/submissions')) return json({ items: [{ ...item, revision: decisions.length + 1,
-        status: decisions.length ? 'approved' : 'pending' }], cursor: null });
+      if (url.pathname.endsWith('/submissions')) {
+        const review = { ...item, revision: decisions.length + 1, status: decisions.length ? 'approved' : 'pending' };
+        return queue(url, [review]);
+      }
       if (url.pathname.endsWith('/publication')) throw new Error('Review must not publish');
       return json({ items: [], cursor: null });
     };
     render(() => <OperatorManagement isAdmin />);
     await fireEvent.click(await screen.findByRole('link', { name: 'Submissions' }));
-    expect(await screen.findByText('Report failing checks.')).toBeVisible();
-    expect(screen.getByText('api.github.com')).toBeVisible();
+    await openVersion('Review v1');
+    const review = within(await screen.findByRole('article', { name: 'Review CI watch v1' }));
+    expect(review.getByText('Report failing checks.')).toBeVisible();
+    expect(review.getByText('api.github.com')).toBeVisible();
     expect(screen.getByText('Package and capability checks passed')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Request changes' })).toBeDisabled();
+    expect(review.getByRole('button', { name: 'Request changes' })).toBeEnabled();
+    expect(review.queryByRole('textbox')).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Approve v1' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Choose audience' }));
     expect(await screen.findByRole('button', { name: 'Publish to Catalog' })).toBeDisabled();
@@ -507,14 +702,24 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
     await waitFor(() => expect(commands[1]).toMatchObject({ publicationRevision: 1, audience: { mode: 'everyone', users: [], groups: [] } }));
     const disable = () => panel().getByRole('button', { name: 'Disable availability' });
     await waitFor(() => expect(disable()).toBeEnabled());
+    const withdraw = () => panel().getByRole('button', { name: 'Withdraw v1' });
+    await fireEvent.click(disable());
+    const cancel = panel().getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveFocus();
+    expect(withdraw()).toHaveAccessibleDescription(/new runs.*other versions.*review history/i);
+    await fireEvent.click(cancel);
+    expect(disable()).toHaveFocus();
+    expect(commands).toHaveLength(2);
     conflict = true;
     await fireEvent.click(disable());
+    await fireEvent.click(withdraw());
     await screen.findByRole('alert');
     expect(disable()).toBeDisabled();
     conflict = false;
     await fireEvent.click(panel().getByRole('button', { name: 'Refresh current state' }));
     await waitFor(() => expect(disable()).toBeEnabled());
     await fireEvent.click(disable());
+    await fireEvent.click(withdraw());
     await waitFor(() => expect(commands[2]).toMatchObject({ publicationRevision: 2, audience: { mode: 'nobody', users: [], groups: [] } }));
     await waitFor(() => expect(panel().getByRole('button', { name: 'Choose audience' })).toBeEnabled());
   });
@@ -857,6 +1062,7 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
       : json({ items: [], cursor: null });
     render(() => <ManagementAccessPanel />);
     const global = await screen.findByRole('region', { name: 'Operator eligibility and limits' });
+    await openAccess('Capability limits');
     expect(await within(global).findByText(/upper limits.*not.*run/i)).toBeInTheDocument();
     expect(within(global).getByRole('switch', { name: /Session access/i })).toBeChecked();
     expect(within(global).getByRole('switch', { name: /Coding agent/i })).toBeChecked();
@@ -864,6 +1070,7 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     expect(within(global).getByRole('switch', { name: /Inference/i })).toBeChecked();
     expect(within(global).getByRole('switch', { name: /Mediated requests/i })).toBeChecked();
     expect(within(global).queryByText(/^pi —/)).not.toBeInTheDocument();
+    await openAccess('Advanced limits');
     fireEvent.click(within(global).getByText('Conductor request IDs (advanced)', { selector: 'summary' }));
     expect(within(global).getByText(/requested session and storage.*same allowed ID/i)).toBeInTheDocument();
     expect(within(global).getByText(/not profiles you create/i)).toBeInTheDocument();
@@ -877,6 +1084,7 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     let saved: unknown;
     serve = (_url, init) => { if (init?.method === 'POST') saved = JSON.parse(String(init.body)); return json(controls); };
     render(() => <ManagementAccessPanel />);
+    await openSources();
     const panel = await screen.findByRole('group', { name: 'Private operators' });
     expect(within(panel).getByRole('switch', { name: 'GitHub writes' })).not.toBeChecked();
     expect(within(panel).getByRole('switch', { name: 'Inference' })).toBeDisabled();
@@ -893,7 +1101,8 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     const pending = new Promise<Response>(resolve => { finish = resolve; });
     serve = (_url, init) => init?.method === 'POST' ? pending : json(accessPolicy);
     render(() => <ManagementAccessPanel />);
-    const save = await screen.findByRole('button', { name: 'Save management access' });
+    const save = await screen.findByRole('button', { name: 'Save permissions' });
+    await waitFor(() => expect(save).toBeEnabled());
     fireEvent.click(save);
     expect(save).toBeDisabled();
     expect(screen.getByRole('status')).toHaveTextContent(/saving management access/i);
@@ -920,19 +1129,24 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     manager.unmount();
     render(() => <OperatorManagement isAdmin />);
     fireEvent.click(await screen.findByText('Access & Permissions'));
+    await openAccess('Use operators');
     const use = await screen.findByRole('combobox', { name: 'Use operators' });
     fireEvent.change(use, { target: { value: 'everyone' } });
-    expect(screen.getByRole('combobox', { name: 'Create private operators' })).toHaveValue('nobody');
-    expect(screen.getByRole('combobox', { name: 'Schedule operators' })).toHaveValue('nobody');
-    expect(screen.getByRole('combobox', { name: 'Manage shared operators' })).toHaveValue('selected');
-    fireEvent.click(screen.getByRole('button', { name: 'Save management access' }));
+    await applySelection();
+    expect(screen.getByRole('button', { name: 'Create private operators' })).toHaveAccessibleDescription('Nobody');
+    expect(screen.getByRole('button', { name: 'Schedule operators' })).toHaveAccessibleDescription('Nobody');
+    expect(screen.getByRole('button', { name: 'Manage shared operators' })).toHaveAccessibleDescription('manager@example.test');
+    fireEvent.click(saveAccess());
     await waitFor(() => expect(saved).toMatchObject({ permissions: { ...permissions, use: { ...nobody, mode: 'everyone' } } }));
     const sections = within(screen.getByRole('navigation', { name: 'Operators navigation' }));
     for (const name of ['Submissions', 'Catalog', 'My activity']) {
       const link = sections.getByRole('link', { name });
       expect(link).toHaveAttribute('aria-disabled', 'true');
       tap(link);
-      expect(use).toBeVisible();
+      const summary = screen.getByRole('button', { name: 'Use operators' });
+      expect(summary).toBeVisible();
+      expect(summary).toBeDisabled();
+      expect(summary).toHaveAccessibleDescription('Everyone eligible');
       expect(window.location.search).toBe('?view=permissions');
     }
     confirm();

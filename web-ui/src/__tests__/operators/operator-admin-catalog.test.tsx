@@ -265,6 +265,69 @@ describe('REQ-OPERATOR-242: Catalog update inspection', () => {
 });
 
 describe('REQ-OPERATOR-242: administrator Catalog', () => {
+  it('loads the administrator inventory without setup reads and leaves navigation usable during a slow response', async () => {
+    vi.useFakeTimers();
+    const requests: string[] = [];
+    let answer!: (result: Response) => void;
+    const held = new Promise<Response>(resolve => { answer = resolve; });
+    vi.stubGlobal('fetch', async (input: string) => {
+      const path = new URL(input, location.origin).pathname;
+      if (path === base) return held;
+      if (path.endsWith('/notifications/counts')) return json({ runs: 0, updates: 0, changes: 0 });
+      if (path.endsWith('/options')) { requests.push(path); return json(choices); }
+      if (path === `${base}/${submitted.id}`) return json(submittedDetail);
+      return json({}, 404);
+    });
+    try {
+      render(() => <OperatorManagement isAdmin />);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(requests).toEqual([]);
+      expect(screen.getByRole('status')).toHaveTextContent(/switch sections/i);
+      expect(screen.getByRole('link', { name: 'Access & Permissions' })).not.toHaveAttribute('aria-disabled', 'true');
+      answer(json({ items: [submitted], cursor: null }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(screen.queryByText(/taking longer/i)).toBeNull();
+      expect(requests).toEqual([]);
+      fireEvent.click(screen.getByRole('button', { name: 'Inspect Release brief' }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(availability().getByRole('button', { name: 'Choose audience' })).toBeEnabled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('confirms removal on the named Operator card even when only older versions are published', async () => {
+    const withdrawal = { revision: submitted.revision, controlsRevision: 7, count: 2, fingerprint: 'a'.repeat(64) };
+    const writes: unknown[] = [];
+    serve = (url, init) => {
+      if (init.method === 'POST') {
+        writes.push({ path: url.pathname, body: JSON.parse(String(init.body)) });
+        return json({ withdrawn: 2 });
+      }
+      return json({ items: [central, { ...submitted, ...(!writes.length && { withdrawal }) }], cursor: null });
+    };
+    render(() => <OperatorManagement isAdmin />);
+    const entry = () => within(screen.getByRole('article', { name: 'Release brief' }));
+    const shared = within(await screen.findByRole('article', { name: 'Alerts' }));
+    expect(shared.getByRole('button', { name: 'Manage Alerts' })).toBeVisible();
+    expect(shared.queryByRole('button', { name: /remove/i })).toBeNull();
+    expect(entry().getByRole('heading', { name: 'Release brief' })).toBeVisible();
+    expect(entry().getByText(/2 published versions/i)).toBeVisible();
+    const remove = entry().getByRole('button', { name: 'Remove from Catalog' });
+    fireEvent.click(remove);
+    const confirmation = entry().getByRole('group', { name: /remove release brief from catalog/i });
+    expect(confirmation).toHaveTextContent(/new runs/i);
+    expect(confirmation).toHaveTextContent(/shared workflows/i);
+    expect(shared.queryByRole('button', { name: 'Confirm removal' })).toBeNull();
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(remove).toHaveFocus());
+    expect(writes).toEqual([]);
+    fireEvent.click(remove);
+    fireEvent.click(entry().getByRole('button', { name: 'Confirm removal' }));
+    await screen.findByText(/release brief removed from.*catalog/i);
+    await waitFor(() => expect(entry().queryByRole('button', { name: 'Remove from Catalog' })).toBeNull());
+    expect(entry().getByRole('button', { name: 'Inspect Release brief' })).toBeVisible();
+    expect(writes).toEqual([{ path: `${base}/${submitted.id}/withdraw`, body: withdrawal }]);
+  });
+
   it('finds an approved submission in the paged catalog and inspects its release without offering shared management', async () => {
     serve = url => {
       if (url.pathname === `${base}/${submitted.id}`) return json(submittedDetail);
@@ -368,6 +431,8 @@ describe('REQ-OPERATOR-242: administrator Catalog', () => {
     expect(published).not.toHaveTextContent(/not published|unpublished|withdrawn/i);
     fireEvent.click(await inspect());
     fireEvent.click(await screen.findByRole('button', { name: 'Disable availability' }));
+    expect(commands).toHaveLength(1);
+    fireEvent.click(await screen.findByRole('button', { name: `Withdraw ${approved.version}` }));
     await waitFor(() => expect(availability().getByRole('button', { name: 'Choose audience' })).toBeEnabled());
     const path = `${base}/${submitted.id}/publication`;
     const pin = { revision: submitted.revision, controlsRevision: 7, releaseId: approved.id,

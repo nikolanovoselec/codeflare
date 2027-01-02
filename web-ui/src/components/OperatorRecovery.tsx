@@ -154,8 +154,9 @@ const OperatorRecovery: Component<Props> = props => {
       'clip-path': 'inset(50%)', 'white-space': 'nowrap' }}>{props.recovery.description}</span>
     <Show when={open()}><div id={id} class="operator-recovery-panel" role="region" aria-label={props.recovery.label}>
       <h4 ref={heading} tabindex="-1">Recovery preview</h4>
-      <p>{eligible().length} eligible locks{next() || invalid() ? ' in the loaded preview (incomplete)' : ''}.</p>
-      <ul><For each={items()}>{item => <li>{item.label} — {item.status === 'blocked' ? `Blocked: ${item.reason}` : 'Eligible'}</li>}</For></ul>
+      <p class="operator-lock-count">{eligible().length} eligible locks{next() || invalid() ? ' in the loaded preview (incomplete)' : ''}.</p>
+      <small>Only eligible locks will be reset. Active work stays protected.</small>
+      <ul><For each={items()}>{item => <li data-state={item.status}>{item.label} — {item.status === 'blocked' ? `Blocked: ${item.reason}` : 'Eligible'}</li>}</For></ul>
       <Show when={!current()}><p role="alert">Installation changed. Refresh the preview before resetting.</p></Show>
       <Show when={pending()}><p role="status">{finished() ? 'Resetting reviewed locks…' : 'Loading recovery preview…'}</p></Show>
       <Show when={message()}><p role="status">{message()}</p></Show>

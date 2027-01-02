@@ -4,6 +4,7 @@ import { mdiArrowRight, mdiAutoFix, mdiCheckCircleOutline, mdiChevronLeft, mdiCo
 import { listCatalogUpdates, listPublishedReleases, updateCatalogRelease, type CatalogCard, type InstalledOperator } from '../api/operator-management';
 import { createRequest } from '../hooks/createRequest';
 import Icon from './Icon';
+import { OperatorMark } from './OperatorCardTitle';
 
 export const CatalogAccess: Component<{ item: CatalogCard }> = props => {
   const item = () => props.item;
@@ -141,6 +142,9 @@ const OperatorUpdates: Component<{ scope: UpdateScope; source: 'Catalog' | 'inst
               ? 'Review settings in My Operators before enabling.' : 'Check My Operators before retrying.'}</p>}>
             <p role="alert">Change not confirmed. Refresh before trying again.</p>
           </Show>}>
+            <Show when={!single && updates()?.length}>
+              <progress aria-label="Copies reviewed" max={updates()!.length} value={acknowledged().size} />
+            </Show>
             <p id={notice} class="operator-effect-notice">{single ? 'Your copy will be disabled.' : 'Updated copies will be disabled.'} Saved settings are kept. Schedules need new consent.</p>
           </Show>
           <For each={updates()}>{(item, index) => {
@@ -158,8 +162,11 @@ const OperatorUpdates: Component<{ scope: UpdateScope; source: 'Catalog' | 'inst
                 }} />I reviewed the changes</label>
             </>;
             return <article class="operator-installed-item operator-update-item" aria-label={item.name}>
-              <div class="operator-dropdown-heading"><h4>{item.name}</h4><strong id={`${id}-versions`}>{item.installed.version} → {item.version}</strong></div>
-              <small><Show when={copyName && copyName !== item.name}>{copyName} · </Show>{item.repositoryUrl.replace('https://github.com/', '')}</small>
+              <header class="operator-card-title">
+                <OperatorMark kind={item.repositoryUrl === 'https://local-build.invalid/' ? 'local' : 'release'} />
+                <div><h4>{item.name}</h4><strong id={`${id}-versions`}>{item.installed.version} → {item.version}</strong></div>
+              </header>
+              <small><Show when={copyName && copyName !== item.name}>{copyName} · </Show>{item.repositoryUrl === 'https://local-build.invalid/' ? 'Local build' : item.repositoryUrl.replace('https://github.com/', '')}</small>
               <Show when={single || !pending() && !done()} fallback={
                 <strong class="operator-update-result" data-confirmed={results()[index()]}>{results()[index()] === undefined
                   ? index() === results().length ? 'Updating…' : 'Waiting' : results()[index()] ? 'Updated · Disabled' : 'Not confirmed'}</strong>}>
@@ -172,6 +179,13 @@ const OperatorUpdates: Component<{ scope: UpdateScope; source: 'Catalog' | 'inst
                   </summary>
                   {access()}
                 </details>}><h5>Source and access</h5>{access()}</Show>
+              </Show>
+              <Show when={!single && done()}>
+                <Show when={results()[index()]} fallback={<small>Check this copy in My Operators before retrying.</small>}>
+                  <small>Check saved settings before enabling runs.</small>
+                  <button type="button" onClick={() => props.configure(item.installed.id)}>
+                    <Icon path={mdiCogOutline} size={16} aria-hidden="true" />Configure {item.name}</button>
+                </Show>
               </Show>
             </article>;
           }}</For>

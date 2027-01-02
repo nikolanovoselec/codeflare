@@ -2438,6 +2438,7 @@ None.
 
 1. Activating a terminal fits it to the visible container before publishing its PTY dimensions. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-MOB-021 AC1: fits the visible container when a terminal becomes active) -->
 2. A mobile keyboard geometry change refits the visible terminal before publishing its PTY dimensions. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-MOB-021 AC2: fits the visible container after keyboard geometry changes) -->
+3. Regular and Fullscreen use every complete terminal column without reserving an xterm scrollbar gutter. Preserve Regular scrollback, input and Fullscreen's own indicator across resizing and mode changes. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-MOB-021 AC3: fits all complete columns in the normal and alternate buffers without sacrificing scrollback) --> <!-- @manual: In a mobile terminal, resize, type at the last column, scroll through Regular history and switch to Fullscreen; verify its rightmost indicator is intact without a second gutter. -->
 
 **Constraints:** None.
 

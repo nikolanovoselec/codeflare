@@ -1,5 +1,6 @@
 import { Show, createSignal, createUniqueId, onSettled, type Component } from 'solid-js';
-import { mdiChevronLeft, mdiLockOutline, mdiSendOutline, mdiTagOutline } from '@mdi/js';
+import { mdiChevronLeft, mdiLockOutline, mdiSendOutline } from '@mdi/js';
+import { OperatorMark } from './OperatorCardTitle';
 import { checkGithubSubmission, getPrivateSubmission, submitGithubSubmission, submitPrivateRelease, type InstalledOperator } from '../api/operator-management';
 import { createRequest } from '../hooks/createRequest';
 import { failure } from '../lib/operator-presentation';
@@ -66,22 +67,24 @@ const OperatorSubmission: Component<{ item: InstalledOperator; pending: (value: 
         {item => {
           const displayed = () => preview() ?? item();
           return <>
-            <div class="operator-catalog-title"><Icon path={mdiTagOutline} class="operator-catalog-mark" size={18} aria-hidden="true" />
-              <div><strong>{displayed().name}</strong><p>Private · {displayed().repositoryUrl ?? 'Local build'}</p>
-                <small title={displayed().bundleDigest}>SHA-256 · {displayed().bundleDigest.slice(0, 8)}…{displayed().bundleDigest.slice(-8)}</small></div>
-              <span>{displayed().version}</span></div>
-            <Show when={preview() || props.item.version !== item().version && item().source === 'github-release'}>
-              <p role="status">Your private copy stays on {props.item.version}.</p>
-            </Show>
-            <Show when={!preview() && item().feedback}><div id={feedback} class="operator-catalog-note"><div><strong>Changes requested</strong><p>{item().feedback}</p></div></div></Show>
-            <label>Description for the Catalog<textarea rows="4" maxlength="4096" required value={description()}
-              aria-describedby={!preview() && item().feedback ? feedback : undefined}
-              disabled={!editable() || pending() || uncertain()} onInput={event => setDescription(event.currentTarget.value)} /></label>
-            <div class="operator-dropdown-heading"><span>Access</span><strong>{displayed().permissions.join(' · ') || 'None'}</strong></div>
-            <Show when={preview()}>{candidate => <>
-              <div class="operator-dropdown-heading"><span>Destinations</span><strong>{candidate().destinations.join(' · ') || 'None'}</strong></div>
-              <div class="operator-dropdown-heading"><span>Setup</span><strong>{candidate().setup.join(' · ') || 'None'}</strong></div>
-            </>}</Show>
+            <div class="operator-entry-card">
+              <div class="operator-catalog-title"><OperatorMark kind={displayed().repositoryUrl ? 'dispatcher' : 'local'} />
+                <div><strong>{displayed().name}</strong><p>Private · {displayed().repositoryUrl ?? 'Local build'}</p>
+                  <small title={displayed().bundleDigest}>SHA-256 · {displayed().bundleDigest.slice(0, 8)}…{displayed().bundleDigest.slice(-8)}</small></div>
+                <span>{displayed().version}</span></div>
+              <Show when={preview() || props.item.version !== item().version && item().source === 'github-release'}>
+                <p role="status">Your private copy stays on {props.item.version}.</p>
+              </Show>
+              <Show when={!preview() && item().feedback}><div id={feedback} class="operator-catalog-note"><div><strong>Changes requested</strong><p>{item().feedback}</p></div></div></Show>
+              <label>Description for the Catalog<textarea rows="4" maxlength="4096" required value={description()}
+                aria-describedby={!preview() && item().feedback ? feedback : undefined}
+                disabled={!editable() || pending() || uncertain()} onInput={event => setDescription(event.currentTarget.value)} /></label>
+              <div class="operator-dropdown-heading"><span>Access</span><strong>{displayed().permissions.join(' · ') || 'None'}</strong></div>
+              <Show when={preview()}>{candidate => <>
+                <div class="operator-dropdown-heading"><span>Destinations</span><strong>{candidate().destinations.join(' · ') || 'None'}</strong></div>
+                <div class="operator-dropdown-heading"><span>Setup</span><strong>{candidate().setup.join(' · ') || 'None'}</strong></div>
+              </>}</Show>
+            </div>
             <p id={disclosure} class="operator-catalog-note"><Icon path={mdiLockOutline} size={16} aria-hidden="true" />Only the build and description go to review. Your connections, settings, schedule and run history stay private.</p>
             <Show when={!preview() && !item().valid}><p role="alert">This package no longer meets the Catalog policy.</p></Show>
             <Show when={uncertain()}><p role="alert">Submission not confirmed. Check its status before trying again.</p></Show>

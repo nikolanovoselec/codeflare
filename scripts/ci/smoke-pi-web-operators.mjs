@@ -41,6 +41,7 @@ window.fetch = async (input, init) => {
       case '/api/sessions/batch-status': return json({ statuses: { [session.id]: session } });
       case '/api/sessions/ancillary-status': return json({ maxSessions: 4 });
       case '/api/operator-activities': return json({ items: [run, test], nextCursor: null, workingCount: 0, unreadCount: 0, latestSequence: 2 });
+      case '/api/operator-activities/notifications/counts': return json({ runs: 0, updates: 0, changes: 0, submissions: approved ? 0 : 1 });
       case '/api/operator-activities/run-1/result': return json({ ...run, checkpoint: null, result: { status: 'brief', repository: 'acme/web',
         tag: 'v3.4.0', source: 'https://api.github.com/repos/acme/web/releases/latest', summary: 'The new release adds passkey sign-in.', quote: 'Added passkeys.' } });
       case '/api/operator-activities/run-1/diagnostics/v2': return Response.json({ error: 'Denied' }, { status: 403 });
@@ -59,8 +60,19 @@ window.fetch = async (input, init) => {
       case '/api/operator-activities/installations/copy-2/submission': return json({ ...submission, releaseId: 'release-2', submissionRevision: 0, status: 'draft', published: false });
       case '/api/operator-management/options': return json({ users: [], groups: [{ issuer: 'https://access.example.test', id: 'Engineering' }],
         capabilities: submission.capabilities, resourceProfileIds: [], ceiling: { capabilities: submission.capabilities, resourceProfileIds: [] } });
-      case '/api/operator-management/submissions': return json({ items: [{ ...submission, id: 'submission-1', operatorId: 'watch', operatorRevision: 1,
-        revision: approved ? 2 : 1, changes: [], status: approved ? 'approved' : 'pending', publication: null }], cursor: null });
+      case '/api/operator-management/submissions': {
+        const status = approved ? 'approved' : 'pending';
+        const { name, version, source, description } = submission;
+        const head = { id: 'submission-1', operatorId: 'watch', name, version, source, description, status };
+        if (url.searchParams.get('view') === 'operators') return json({ cursor: null, items: [
+          { ...head, versions: 1, live: null, published: false, update: false },
+          { ...head, operatorId: 'brief', id: 'submission-2', name: release.name, version: release.version, source: 'github-release',
+            description: release.description, versions: 1, status: 'approved', live: release.version, published: true, update: false },
+        ], totals: { all: 2, pending: approved ? 0 : 1, approved: approved ? 2 : 1 } });
+        if (url.searchParams.get('view') === 'release' && url.searchParams.get('id') === head.id && url.searchParams.get('operatorId') === head.operatorId)
+          return json({ items: [{ ...submission, ...head, operatorRevision: 1, revision: approved ? 2 : 1, changes: [], publication: null }], cursor: null });
+        break;
+      }
     }
   } else {
     writes.push(`${request.method} ${path}`);
@@ -222,6 +234,12 @@ window.operators = async step => {
         'Access summary compressed the prompt below five lines');
       check(field === document.activeElement && field.value === prompt, 'Access summary replaced the draft');
       await waitFor(() => check(!ui.getByRole('button', { name: 'Send to Codeflare' }).disabled, 'Running Pi session not selectable'));
+      (await button('Close operators')).click();
+      const discard = await ui.findByRole('alertdialog');
+      const keep = within(discard).getByRole('button', { name: 'Keep editing' });
+      check(keep === document.activeElement, 'Discard confirmation did not focus the safe action');
+      keep.click();
+      await waitFor(() => check(field === document.activeElement && field.value === prompt, 'Discard confirmation lost the draft'));
       break;
     }
     case 'import':
@@ -256,12 +274,25 @@ window.operators = async step => {
       shell.className = 'admin-shell';
       document.body.append(shell);
       view = render(() => Management({ isAdmin: true }), { container: shell });
+      const card = await ui.findByRole('article', { name: submission.name });
+      const adjacent = await ui.findByRole('article', { name: release.name });
+      const first = card.getBoundingClientRect(), second = adjacent.getBoundingClientRect();
+      check(first.bottom < second.top || first.right < second.left, 'Adjacent Operator cards must have distinct bounds');
+      const section = ui.getByRole('link', { name: 'Submissions' });
+      await waitFor(() => check(section.getAttribute('aria-description') === '1 notification', 'Pending review count missing'));
+      within(card).getByRole('button', { name: `Review ${submission.version}` }).click();
       await button('Approve local-123456789abc');
+      (await button('Request changes')).click();
+      const feedback = await ui.findByRole('textbox', { name: 'Feedback for the creator' });
+      await waitFor(() => check(feedback === document.activeElement, 'Feedback did not receive focus'));
+      (await button('Cancel')).click();
+      await waitFor(() => check(document.activeElement === ui.getByRole('button', { name: 'Request changes' }), 'Feedback cancel lost focus'));
       break;
     }
     case 'audience':
       (await button('Approve local-123456789abc')).click();
       await waitFor(() => check(!ui.getByRole('button', { name: 'Choose audience' }).disabled, 'Missing choices'));
+      await waitFor(() => check(!ui.getByRole('link', { name: 'Submissions' }).hasAttribute('aria-description'), 'Approved review still counted'));
       (await button('Choose audience')).click();
       (await ui.findByRole('radio', { name: 'Selected users or groups' })).click();
       const picker = await ui.findByRole('combobox', { name: 'Search users or groups' });

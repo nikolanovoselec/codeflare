@@ -1,9 +1,11 @@
 import { For, Show, createMemo, createSignal, createUniqueId, onSettled, type Component } from 'solid-js';
 import { createRequest } from '../hooks/createRequest';
 import { Portal } from '@solidjs/web';
-import { mdiDeveloperBoard, mdiClose, mdiMagnify, mdiChevronLeft, mdiChevronRight, mdiRefresh, mdiTagOutline } from '@mdi/js';
+import { mdiDeveloperBoard, mdiClose, mdiMagnify, mdiChevronLeft, mdiChevronRight, mdiRefresh, mdiStethoscope } from '@mdi/js';
+import { OperatorMark } from './OperatorCardTitle';
 import Icon from './Icon';
 import OperatorInstalled from './OperatorInstalled';
+import { createOperatorNotifications, notificationDescription, OperatorBadge } from './OperatorNotifications';
 import OperatorCatalog from './OperatorCatalog';
 import OperatorActivityPages from './OperatorActivityPages';
 import OperatorActivityResult from './OperatorActivityResult';
@@ -38,7 +40,12 @@ const OperatorActivityButton: Component<Props> = props => {
   const [focusCopy, setFocusCopy] = createSignal<{ id: string }>();
   const [directRelease, setDirectRelease] = createSignal<string>();
   const [installedVisited, setInstalledVisited] = createSignal(false);
-  const [locked, setLocked] = createSignal(false);
+  const notifications = createOperatorNotifications(() => props.enabled);
+  const [locked, changeLock] = createSignal(false);
+  const setLocked = (value: boolean) => {
+    if (!value && locked()) notifications.refresh();
+    changeLock(value);
+  };
   const [cancelling, setCancelling] = createSignal<string>();
   const [actionMessage, setActionMessage] = createSignal('');
   const [loadedAt, setLoadedAt] = createSignal<number>();
@@ -70,7 +77,7 @@ const OperatorActivityButton: Component<Props> = props => {
   const refresh = async () => {
     if (refreshDiagnosis) { refreshDiagnosis(); return; }
     if (selected() && !await refetchDetail()) return;
-    if (active) await refetch();
+    if (active) { notifications.refresh(); await refetch(); }
   };
   let backToRuns: HTMLButtonElement | undefined;
   let returnTo: 'view' | 'diagnosis' = 'view';
@@ -105,7 +112,13 @@ const OperatorActivityButton: Component<Props> = props => {
   const operators = createMemo(() => [...new Map((activities()?.items ?? []).map(item => [item.operatorId, item.operatorName || item.operatorId])).entries()]);
   const filterDescription = () => search() || operator() || cursor() || activities()?.nextCursor ? filterHint : undefined;
   const working = createMemo(() => activities()?.workingCount ?? 0);
-  const unread = createMemo(() => activities()?.unreadCount ?? 0);
+  const counts = notifications.counts;
+  const runCount = () => counts()?.runs ?? activities()?.unreadCount ?? 0;
+  const reviews = () => counts()?.submissions ?? 0;
+  const updates = () => counts()?.updates ?? 0;
+  const personal = () => updates() + (counts()?.changes ?? 0);
+  const segmentCount = (tab: Segment) => tab === 'Catalog' ? updates() : tab === 'Installed' ? personal() : runCount();
+  const total = () => runCount() + personal() + reviews();
   let trigger: HTMLButtonElement | undefined;
   let panel: HTMLElement | undefined;
   const [position, setPosition] = createSignal({ top: 0, right: 0, bottom: 0, width: window.innerWidth });
@@ -114,8 +127,28 @@ const OperatorActivityButton: Component<Props> = props => {
   let dirty = false;
   const setDirty = (value: boolean) => { dirty = value; };
   const hasDraft = () => dirty || !!panel?.querySelector<HTMLTextAreaElement>('.operator-create textarea')?.value;
-  const close = () => {
-    if (locked() || (hasDraft() && !window.confirm('Discard your unsaved Operator changes?'))) return;
+  const discardId = createUniqueId();
+  let discard: HTMLDialogElement | undefined;
+  let keep: HTMLButtonElement | undefined;
+  let prior: HTMLElement | undefined;
+  let discardAction: (() => void) | undefined;
+  const [promptDraft, setPromptDraft] = createSignal(false);
+  const askDiscard = (action: () => void) => {
+    if (!discard || discard.open || locked()) return;
+    prior = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    discardAction = action;
+    setPromptDraft(!!panel?.querySelector<HTMLTextAreaElement>('.operator-create textarea')?.value);
+    discard.showModal();
+    keep?.focus();
+  };
+  const keepEditing = () => {
+    discardAction = undefined; discard?.close();
+    (prior?.isConnected && prior !== document.body ? prior : panel)?.focus();
+    prior = undefined;
+  };
+  let panelSize: ResizeObserver | undefined;
+  const dismiss = () => {
+    panelSize?.disconnect();
     const held = document.activeElement === document.body || panel?.contains(document.activeElement);
     setDirty(false);
     setOpen(false); select(null); setCursor(null); setPrevious([]); setSearch(''); setOperator('');
@@ -125,7 +158,20 @@ const OperatorActivityButton: Component<Props> = props => {
       else props.returnFocus?.();
     }
   };
-  const keydown = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented && open()) close(); };
+  const close = () => {
+    if (locked() || discard?.open) return;
+    if (hasDraft()) askDiscard(dismiss); else dismiss();
+  };
+  const discardEdits = () => {
+    if (locked() || !discard?.open) return;
+    const action = discardAction;
+    discardAction = undefined; discard.close(); prior = undefined;
+    action?.();
+  };
+  const keydown = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !open() || event.isComposing) return;
+    if (discard?.open) { event.preventDefault(); keepEditing(); } else close();
+  };
   const positionPanel = () => {
     const view = window.visualViewport;
     const width = window.innerWidth;
@@ -142,13 +188,24 @@ const OperatorActivityButton: Component<Props> = props => {
     positionPanel();
     setOpen(true);
     if (props.inProfile) props.onOpenFromProfile?.();
-    queueMicrotask(() => { if (open()) { positionPanel(); panel?.focus(); } });
+    queueMicrotask(() => {
+      if (!open() || !panel) return;
+      positionPanel(); panel.focus();
+      // A settings editor can widen the popover without any window resize.
+      if (typeof ResizeObserver !== 'undefined') {
+        panelSize ??= new ResizeObserver(() => { if (open()) positionPanel(); });
+        panelSize.observe(panel);
+      }
+    });
     if (directRelease()) return;
     void (async () => {
       const page = await refetch();
-      if (!active || !page?.unreadCount) return;
-      try { await acknowledgeOperatorActivities(page.latestSequence); if (active) await refetch(); }
-      catch { /* Failed acknowledgment must leave unread visible. */ }
+      if (!active || !page) return;
+      if (page.unreadCount) {
+        try { await acknowledgeOperatorActivities(page.latestSequence); if (active) await refetch(); }
+        catch { /* Failed acknowledgment must leave unread visible. */ }
+      }
+      if (active) notifications.refresh();
     })();
   };
   const resize = () => {
@@ -169,6 +226,7 @@ const OperatorActivityButton: Component<Props> = props => {
     }
     return () => {
       active = false;
+      panelSize?.disconnect();
       document.removeEventListener('keydown', keydown);
       window.removeEventListener('resize', resize);
       window.visualViewport?.removeEventListener('resize', resize);
@@ -178,7 +236,7 @@ const OperatorActivityButton: Component<Props> = props => {
   const stale = (value: string | number) => Date.now() - updatedDate(value).getTime() > 2 * 60_000;
   const cancel = async (id: string) => {
     setCancelling(id); setActionMessage('');
-    try { await cancelOperatorActivity(id); if (active) await refetch(); }
+    try { await cancelOperatorActivity(id); if (active) { notifications.refresh(); await refetch(); } }
     catch { if (active) setActionMessage('Cancellation not confirmed. Refresh before acting.'); }
     finally { if (active) setCancelling(undefined); }
   };
@@ -201,10 +259,10 @@ const OperatorActivityButton: Component<Props> = props => {
   const renderTrigger = () => (
       <button ref={trigger} type="button" class={[props.inProfile ? 'header-user-dropdown-item operator-activity-trigger' : 'header-icon-button operator-activity-trigger',
           { 'session-switcher--mobile': props.compact && !props.inProfile }]}
-        aria-label="Operator activity" aria-expanded={open() ? 'true' : 'false'} onClick={toggle}>
+        aria-label="Operator activity" aria-description={notificationDescription(total())} aria-expanded={open() ? 'true' : 'false'} onClick={toggle}>
         <Icon path={mdiDeveloperBoard} size={props.inProfile ? 16 : 22} />
         <Show when={props.inProfile}><span>Operators</span></Show>
-        <Show when={unread() > 0}><span class="operator-activity-badge">{unread()}</span></Show>
+        <OperatorBadge count={total()} />
       </button>
   );
   return <Show when={props.enabled}>
@@ -227,7 +285,8 @@ const OperatorActivityButton: Component<Props> = props => {
           tabindex="-1" role="dialog" aria-label="Operator activity" aria-modal="false">
           <header><h2><Icon path={mdiDeveloperBoard} size={19} aria-hidden="true" />Operators</h2><button type="button" class="header-icon-button" aria-label="Close operators" disabled={locked()} onClick={close}><Icon path={mdiClose} size={20} /></button></header>
           <div class="operator-dropdown-segments" role="tablist" aria-label="Operator views">
-            <For each={segments}>{name => <button type="button" role="tab" aria-selected={segment() === name ? 'true' : 'false'}
+            <For each={segments}>{name => <button type="button" role="tab" aria-description={notificationDescription(segmentCount(name))}
+              aria-selected={segment() === name ? 'true' : 'false'}
               aria-controls={`operator-${name.toLowerCase()}-panel`} id={`operator-${name.toLowerCase()}-tab`}
               tabindex={segment() === name ? 0 : -1} disabled={locked()} onClick={() => { if (!locked()) showSegment(name); }}
               onKeyDown={event => { if (!locked() && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
@@ -236,8 +295,16 @@ const OperatorActivityButton: Component<Props> = props => {
                 const target = event.key === 'Home' ? segments[0] : event.key === 'End' ? segments[2]
                   : segments[(next + segments.length) % segments.length];
                 showSegment(target); document.getElementById(`operator-${target.toLowerCase()}-tab`)?.focus();
-              } }}>{name === 'Installed' ? 'My Operators' : name}</button>}</For>
+              } }}>{name === 'Installed' ? 'My Operators' : name}<OperatorBadge count={segmentCount(name)} /></button>}</For>
           </div>
+          <Show when={reviews() > 0}>
+            <a class="operator-review-shortcut" href="/operators?view=submissions" aria-disabled={locked() ? 'true' : undefined}
+              aria-description={notificationDescription(reviews())} onClick={event => {
+                if (locked()) { event.preventDefault(); return; }
+                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0 || !hasDraft()) return;
+                event.preventDefault(); askDiscard(() => window.location.assign('/operators?view=submissions'));
+              }}>Submissions awaiting review <OperatorBadge count={reviews()} /><Icon path={mdiChevronRight} size={18} /></a>
+          </Show>
           <div id="operator-catalog-panel" role="tabpanel" aria-labelledby="operator-catalog-tab" hidden={segment() !== 'Catalog'} class="operator-dropdown-view">
             <Show when={segment() === 'Catalog'}><OperatorCatalog initialRelease={directRelease()} locked={setLocked} configure={configureCopy}
               hasDraft={hasDraft} changed={() => { setInstalledVisited(false); setFocusCopy(undefined); }} /></Show>
@@ -260,30 +327,35 @@ const OperatorActivityButton: Component<Props> = props => {
                   <div class="operator-activity-list"><Show when={visible().length} fallback={<p class="operator-activity-state" role="status">{activities()?.items.length ? 'No matching runs' : 'No activity'}</p>}>
                     <For each={visible()}>{item => {
                       const id = createUniqueId();
-                      const description = `${id}-name ${id}-status ${id}-context`;
-                      const label = `${id}-name ${id}-context`;
+                      const description = `${id}-name ${id}-status ${id}-context ${id}-updated`;
+                      const label = `${id}-name ${id}-context ${id}-updated`;
                       return <article class="operator-activity-item" aria-labelledby={label}>
-                        <div>
-                          <h4 id={`${id}-name`}>{item.operatorName || item.operatorId}</h4>
+                        <header class="operator-card-title">
+                          <OperatorMark kind="run" />
+                          <div>
+                            <h4 id={`${id}-name`}>{item.operatorName || item.operatorId}</h4>
+                            <div id={`${id}-context`} class="operator-run-context">
+                              <Show when={item.context || item.source}><span>{item.context || item.source}</span></Show>
+                              <Show when={item.version}><span>{item.version}</span></Show>
+                            </div>
+                          </div>
                           <span id={`${id}-status`} class="operator-run-status" data-status={runOutcome(item)}>{runOutcome(item)}</span>
-                        </div>
+                        </header>
                         <Show when={item.resultSummary} fallback={<Show when={item.executionStatus === 'completed'}><small>Outcome details unavailable</small></Show>}>
                           <OperatorImpact counts={item.resultSummary} />
                         </Show>
+                        <small id={`${id}-updated`}><time datetime={updatedDate(item.updatedAt).toJSON() ?? undefined}>Updated {formatOperatorTimestamp(updatedDate(item.updatedAt))}</time></small>
                         <Show when={item.authFailure}>{failure => <p>{piAuthFailureTitle(failure())}</p>}</Show>
-                        <div id={`${id}-context`} class="operator-run-context">
-                          <Show when={item.context || item.source}><span>{item.context || item.source}</span></Show>
-                          <Show when={item.version}><span>{item.version}</span></Show>
-                          <time datetime={updatedDate(item.updatedAt).toJSON() ?? undefined}>Updated {formatOperatorTimestamp(updatedDate(item.updatedAt))}</time>
-                        </div>
                         <Show when={stale(item.updatedAt) && workingStates.has(item.executionStatus)}><small>Last observation may be stale</small></Show>
                         <Show when={item.progress}><p>{item.progress}</p></Show>
                         <Show when={item.attention && !item.authFailure}><span class="operator-activity-attention">Needs attention</span></Show>
                         <nav aria-labelledby={label}>
                           <button type="button" data-view={item.activityId} aria-label={`View ${item.activityId}`} aria-describedby={description}
-                            onClick={() => select(item.activityId)}>View details<Icon path={mdiChevronRight} size={16} aria-hidden="true" /></button>
+                            onClick={() => select(item.activityId)}>{item.executionStatus === 'completed' ? 'View result' : 'View details'}<Icon path={mdiChevronRight} size={16} aria-hidden="true" /></button>
                           <button type="button" data-diagnosis={item.activityId} aria-label={`Diagnostics for ${item.activityId}`} aria-describedby={description}
-                            onClick={() => select(item.activityId, true)}>Diagnostics</button>
+                            onClick={() => select(item.activityId, true)}>
+                            <Show when={item.executionStatus === 'failed'} fallback="Diagnostics"><Icon path={mdiStethoscope} size={16} aria-hidden="true" />Diagnose</Show>
+                          </button>
                           <Show when={item.sessionId}>{sessionId =>
                             <a href={`/app?session=${encodeURIComponent(sessionId())}`} aria-describedby={description}>Open session</a>}
                           </Show>
@@ -308,7 +380,7 @@ const OperatorActivityButton: Component<Props> = props => {
                 </div>}</Show>
                 <Show when={selected()}><Show when={!detailLoading() || !!detail()} fallback={<p>Loading activity detail…</p>}><Show when={detail()} fallback={<div role="alert">Activity detail unavailable<button type="button" onClick={() => void refetchDetail()}>Retry detail</button></div>}>
                   {value => <div class="operator-activity-detail">
-                    <div class="operator-catalog-title"><Icon path={mdiTagOutline} class="operator-catalog-mark" size={21} aria-hidden="true" />
+                    <div class="operator-catalog-title"><OperatorMark kind="run" />
                       <div><h3>{value().operatorName || value().operatorId}</h3><Show when={value().context || value().source}><p>{value().context || value().source}</p></Show></div>
                       <Show when={value().version}><span>{value().version}</span></Show></div>
                     <div class="operator-dropdown-heading">
@@ -316,8 +388,8 @@ const OperatorActivityButton: Component<Props> = props => {
                       <Show when={value().attention && !value().authFailure}><span class="operator-activity-attention">Needs attention</span></Show>
                     </div>
                     <OperatorImpact counts={impact()} />
-                    <Show when={value().executionStatus === 'cancel-requested' && runOutcome(value()) !== 'Stopped'}><p>Stop requested. Waiting for confirmation.</p></Show>
-                    <Show when={value().progress}><p>Progress: {value().progress}</p></Show>
+                    <Show when={value().executionStatus === 'cancel-requested' && runOutcome(value()) !== 'Stopped'}><p class="operator-effect-notice">Stop requested. Waiting for confirmation.</p></Show>
+                    <Show when={value().progress}><p class="operator-run-progress">Progress: {value().progress}</p></Show>
                     <small>Updated {formatOperatorTimestamp(updatedDate(value().updatedAt))}<Show when={stale(value().updatedAt) && runOutcome(value()) === 'In progress'}> · Last observation may be stale</Show></small>
                     <Show when={nativeSelection(value().inferenceSelection)}>{selection => <p>Inference: Pi built-in providers · {selection().provider} / {selection().model} · {reasoningLabel(selection().reasoningLevel)}<Show when={selection().reasoningLevel !== null}> ({selection().reasoningSource === 'installation' ? 'installation override' : selection().reasoningSource === 'default' ? 'Medium default' : selection().reasoningSource ? 'inherited Pi default' : 'reasoning origin unavailable'})</Show></p>}</Show>
                     <Show when={value().authFailure}>{failure => <div role="alert"><p>{piAuthFailureTitle(failure())}</p><p>{piLoginRecoveryCopy}</p></div>}</Show>
@@ -342,8 +414,8 @@ const OperatorActivityButton: Component<Props> = props => {
           </div>
           <div id="operator-installed-panel" role="tabpanel" aria-labelledby="operator-installed-tab" hidden={segment() !== 'Installed'} class="operator-dropdown-view">
             <Show when={installedVisited()}>
-              <Show when={focusCopy()} keyed fallback={<OperatorInstalled dirty={setDirty} locked={setLocked} configureCopy={configureCopy} opened={id => { select(id); setSegment('Runs'); void refetch(); }} />}>
-                {copy => <OperatorInstalled dirty={setDirty} locked={setLocked} configureCopy={configureCopy} focusId={copy.id} back={() => setFocusCopy(undefined)}
+              <Show when={focusCopy()} keyed fallback={<OperatorInstalled dirty={setDirty} confirmDiscard={askDiscard} locked={setLocked} configureCopy={configureCopy} opened={id => { select(id); setSegment('Runs'); void refetch(); }} />}>
+                {copy => <OperatorInstalled dirty={setDirty} confirmDiscard={askDiscard} locked={setLocked} configureCopy={configureCopy} focusId={copy.id} back={() => setFocusCopy(undefined)}
                   opened={id => { select(id); setSegment('Runs'); void refetch(); }} />}
               </Show>
             </Show>
@@ -358,6 +430,16 @@ const OperatorActivityButton: Component<Props> = props => {
               : lastRead() ? `Updated ${formatOperatorTime(lastRead()!)}` : 'Waiting for update'}</small>
               <button type="button" aria-label={directDiagnostics() || diagnostics() ? 'Refresh diagnostics' : 'Refresh runs'} disabled={locked()} onClick={() => void refresh()}><Icon path={mdiRefresh} size={16} aria-hidden="true" />Refresh</button></footer>
           </Show>
+          <dialog ref={discard} class="operator-discard" role="alertdialog" aria-labelledby={`${discardId}-title`} aria-describedby={`${discardId}-reason`}
+            onCancel={event => { event.preventDefault(); keepEditing(); }}>
+            <h3 id={`${discardId}-title`}>Discard your changes?</h3>
+            <p id={`${discardId}-reason`}>{promptDraft() ? 'Closing will discard your draft request. It won’t undo a request already sent to Codeflare.'
+              : 'Closing now will keep the last saved settings. Your unsaved edits will be lost.'}</p>
+            <div class="operator-dropdown-actions">
+              <button ref={keep} type="button" class="operator-primary-action" onClick={keepEditing}>Keep editing</button>
+              <button type="button" disabled={locked()} onClick={discardEdits}>Discard edits</button>
+            </div>
+          </dialog>
         </section>
       </Show></Portal>
     </div>

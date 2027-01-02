@@ -29,7 +29,8 @@ async function open() {
   const input = screen.getByRole('textbox', { name: 'Describe your Operator' });
   await fireEvent.input(input, { target: { value: draft } });
   expect(screen.queryByRole('combobox')).toBeNull();
-  expect(screen.queryByText(/\b(test|Vibe|Code)\b/i)).toBeNull();
+  expect(screen.queryByText(/\btest\b/i)).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Request scope' })).toBeVisible();
   return input;
 }
 
@@ -47,6 +48,9 @@ it.each(['single', 'mixed Vibe', 'mixed Code'])('REQ-OPERATOR-238: %s delivers a
     cancelled.push(`${sessionId}:${generation}:${id}`); return { revoked: true };
   });
   await open();
+  const destination = screen.getByRole('group', { name: 'Active chat' });
+  expect(destination).toHaveTextContent(`${index ? 'Code' : 'Vibe'} · ${target.name}`);
+  expect(button('Send to Codeflare')).toHaveAccessibleDescription(new RegExp(target.name));
   await fireEvent.click(button('Send to Codeflare'));
   expect(await screen.findByRole('status')).toHaveTextContent(/saved.*chat/i);
   expect(screen.getByRole('status')).not.toHaveTextContent(/test|Vibe|\bCode\b|installed/i);

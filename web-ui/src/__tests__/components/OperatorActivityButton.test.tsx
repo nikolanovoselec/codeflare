@@ -83,6 +83,10 @@ describe('REQ-OPERATOR-083/084/108: direct run diagnostics', () => {
     vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
       const url = new URL(input, window.location.origin);
       const path = url.pathname + url.search;
+      if (path === '/api/operator-activities/notifications/counts' && init?.method === 'GET'
+        && init.cache === 'no-store' && init.credentials === 'same-origin' && init.body === undefined) {
+        return Response.json({ runs: 1, updates: 0, changes: 0 });
+      }
       if (access === 'idle' || !responses.has(path) || init?.method !== 'GET' || init.cache !== 'no-store'
         || init.credentials !== 'same-origin' || init.body !== undefined) effects.push(`unexpected request ${path}`);
       if (access !== 'allowed') return Response.json({ error: 'PRIVATE_ACCESS_DENIED' }, { status: 404 });
@@ -308,6 +312,53 @@ describe('REQ-OPERATOR-027: operator activity header control', () => {
     render(() => <OperatorActivityButton enabled={false} />);
     expect(screen.queryByRole('button', { name: /operator activity/i })).toBeNull();
     expect(listMock).not.toHaveBeenCalled();
+  });
+
+  it('counts shared update destinations once and routes admin reviews without changing the open activity list', async () => {
+    vi.useFakeTimers();
+    listMock.mockResolvedValue({ items: [active], workingCount: 1, unreadCount: 0 });
+    let summary = { runs: 1, updates: 2, changes: 1, submissions: 3 };
+    vi.stubGlobal('fetch', async (input: string) => new URL(input, location.origin).pathname === '/api/operator-activities/notifications/counts'
+      ? Response.json(summary) : Response.json({}, { status: 404 }));
+    try {
+      render(() => <OperatorActivityButton enabled />);
+      await vi.advanceTimersByTimeAsync(0);
+      const trigger = screen.getByRole('button', { name: 'Operator activity' });
+      expect(trigger).toHaveTextContent('7');
+      expect(trigger).toHaveAccessibleDescription(/7 notifications/i);
+      fireEvent.click(trigger);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(screen.getByRole('tab', { name: 'Catalog' })).toHaveTextContent('2');
+      expect(screen.getByRole('tab', { name: 'My Operators' })).toHaveTextContent('3');
+      expect(screen.getByRole('tab', { name: 'Runs' })).toHaveTextContent('1');
+      const review = screen.getByRole('link', { name: /submissions/i });
+      expect(review).toHaveAttribute('href', '/operators?view=submissions');
+      expect(review).toHaveTextContent('3');
+      summary = { runs: 0, updates: 0, changes: 0, submissions: 0 };
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(trigger).toHaveTextContent(/^$/);
+      expect(screen.getByRole('tab', { name: 'Runs' })).toHaveTextContent(/^Runs$/);
+      expect(screen.queryByRole('link', { name: /submissions/i })).toBeNull();
+      expect(screen.getByText('In progress')).toBeVisible();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('clears counts on denied access instead of restoring a stale unread badge', async () => {
+    vi.useFakeTimers();
+    listMock.mockResolvedValue({ items: [active], unreadCount: 1 });
+    let allowed = true;
+    vi.stubGlobal('fetch', async () => allowed ? Response.json({ runs: 1, submissions: 2, updates: 0, changes: 0 })
+      : Response.json({ error: 'Denied' }, { status: 403 }));
+    try {
+      render(() => <OperatorActivityButton enabled />);
+      await vi.advanceTimersByTimeAsync(0);
+      const trigger = screen.getByRole('button', { name: 'Operator activity' });
+      expect(trigger).toHaveTextContent('3');
+      allowed = false;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(trigger).toHaveTextContent(/^$/);
+      expect(trigger).not.toHaveAttribute('aria-description');
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('shows an unread badge and execution states in the overview', async () => {

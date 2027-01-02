@@ -178,6 +178,8 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
       allowProposedApi: true,
       convertEol: true,
       scrollback: 5000,
+      // Let FitAddon use every complete column. Fullscreen draws its own indicator.
+      scrollbar: { showScrollbar: false },
       // Keystroke re-anchoring is handled by the onData listener below via
       // the BufferService. xterm's built-in path routes through the viewport's
       // clamp-vulnerable scrollToLine and can yank a diverged DOM scroll state

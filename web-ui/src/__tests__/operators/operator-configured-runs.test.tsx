@@ -585,7 +585,7 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
     await waitFor(() => expect(button).toHaveFocus());
     expect(writes).toEqual([]);
     await fireEvent.click(button);
-    const confirm = card.getByRole('button', { name: 'Confirm removal' });
+    const confirm = card.getByRole('button', { name: 'Remove from my list' });
     confirm.click(); confirm.click();
     await waitFor(() => expect(screen.queryByRole('article', { name: 'Primary' })).toBeNull());
     expect(await screen.findByRole('article', { name: 'Secondary' })).toBeVisible();
@@ -610,7 +610,8 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
     await waitFor(() => expect(card.getByRole('button', { name: 'Remove copy' })).toHaveFocus());
     expect(writes).toEqual([]);
     await fireEvent.click(card.getByRole('button', { name: 'Remove copy' }));
-    const confirm = card.getByRole('button', { name: 'Confirm removal' });
+    const confirm = card.getByRole('button', { name: 'Remove copy and settings' });
+    expect(warning).toHaveTextContent('Settings cannot be restored');
     expect(writes).toEqual([]);
     confirm.click(); confirm.click();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh installations' })).toBeDisabled());
@@ -628,14 +629,14 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
         : json({ code: 'OPERATOR_WORK_OUTSTANDING', error: 'PRIVATE_DETAIL' }, 409);
     });
     await fireEvent.click(card.getByRole('button', { name: 'Remove copy' }));
-    await fireEvent.click(card.getByRole('button', { name: 'Confirm removal' }));
+    await fireEvent.click(card.getByRole('button', { name: 'Remove copy and settings' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(fault === 'outstanding' ? /work|runs/i : /refresh/i);
     expect(document.body).not.toHaveTextContent('PRIVATE_DETAIL');
     expect(screen.getByRole('article', { name: 'Primary' })).toBeVisible();
-    expect(card.queryByRole('button', { name: 'Confirm removal' })?.matches(':enabled')).not.toBe(true);
+    expect(card.queryByRole('button', { name: 'Remove copy and settings' })?.matches(':enabled')).not.toBe(true);
     await fireEvent.click(screen.getByRole('button', { name: 'Refresh installations' }));
     expect(await screen.findByRole('article', { name: 'Primary' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Confirm removal' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove copy and settings' })).toBeNull();
     expect(writes).toEqual([{ path: `${path}/remove`, body: remove }]);
   });
 

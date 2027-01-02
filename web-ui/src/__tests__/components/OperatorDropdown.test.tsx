@@ -252,6 +252,8 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await open('Catalog');
     const latest = await screen.findByRole('button', { name: 'Review Release brief v2' });
     expect(latest).toHaveAccessibleDescription(/Report the newest release.*GitHub read.*Inference/);
+    expect(latest).toHaveTextContent('v2 · GitHub release');
+    expect(latest).toHaveTextContent('View release');
     expect(screen.getByRole('button', { name: 'Review Release brief v1' })).toHaveAccessibleDescription(/List older releases/);
     await fireEvent.click(latest);
     expect(await screen.findByRole('button', { name: 'Activate' })).toHaveAccessibleDescription(/creates a disabled Catalog copy/i);
@@ -267,6 +269,8 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     const view = await screen.findByRole('button', { name: 'View run-2' });
     const failed = screen.getByRole('article', { name: /Renovate Dispatcher.*acme\/web/ });
     expect(failed).toContainElement(view);
+    expect(within(failed).getByRole('button', { name: 'Diagnostics for run-2' })).toHaveTextContent('Diagnose');
+    expect(screen.getByRole('button', { name: 'View run-1' })).toHaveTextContent('View result');
     expect(view).toHaveAccessibleDescription(/Renovate Dispatcher.*Failed/);
     expect(screen.getByRole('button', { name: 'View run-1' })).toHaveAccessibleDescription(/Renovate Dispatcher.*Finished/);
     expect(screen.getByRole('searchbox', { name: 'Find a run' })).toHaveAccessibleDescription(/current page/i);
@@ -464,7 +468,8 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(send).toBeDisabled(); // No fallback, even to a single running chat.
     activeSession.set(pi);
     await waitFor(() => expect(send).toBeEnabled());
-    expect(screen.queryByText(/Pi #1 · Vibe/)).toBeNull();
+    expect(screen.getByRole('group', { name: 'Active chat' })).toHaveTextContent('Vibe · Pi #1');
+    expect(screen.queryByRole('combobox', { name: 'Use session' })).toBeNull();
     activeSession.list([]);
     await waitFor(() => expect(send).toBeDisabled());
     await fireEvent.click(screen.getByRole('button', { name: 'My Operators' }));
@@ -514,7 +519,14 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(screen.getByLabelText('Operator package')).toHaveAccessibleDescription(/ZIP.*cannot verify the publisher/i);
     expect(screen.getByRole('button', { name: 'Install private copy' })).toHaveAccessibleDescription(/starts disabled/i);
     const file = new File(['fixture'], 'release.zip', { type: 'application/zip' });
-    await fireEvent.change(screen.getByLabelText('Operator package'), { target: { files: [file] } });
+    const picker = screen.getByLabelText('Operator package');
+    await fireEvent.change(picker, { target: { files: [file] } });
+    expect(screen.getByText('release.zip')).toBeVisible();
+    await fireEvent.click(screen.getByRole('button', { name: 'Clear selected package' }));
+    expect(screen.queryByText('release.zip')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Install private copy' })).toBeDisabled();
+    expect(picker).toHaveFocus();
+    await fireEvent.change(picker, { target: { files: [file] } });
     expect(server.mutations).toEqual([]);
     await fireEvent.click(screen.getByRole('button', { name: 'Install private copy' }));
     expect(await screen.findByText(/Release brief.*local-123456789abc.*disabled.*Mediated requests/i)).toBeVisible();
@@ -630,8 +642,17 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     server.installations = [installation({ origin: 'catalog', canManage: false, automaticRuns: true, automaticRunStatus: 'inactive',
       requestedCapabilities: ['catalog-review'], canActivateAutomaticRuns: true, repetitionIntervalSeconds: 1800 })];
     await open('My Operators');
-    const start = await screen.findByRole('button', { name: 'Delegate review and activate' });
-    expect(screen.getByText(/approve submitted versions.*flag concerns.*cannot publish or install/i)).toBeVisible();
+    const review = await screen.findByRole('button', { name: 'Review delegation' });
+    await fireEvent.click(review);
+    const consent = within(screen.getByRole('group', { name: 'Delegate review' }));
+    const cancel = consent.getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveFocus();
+    expect(consent.getByText(/Every 30 minutes/)).toBeVisible();
+    await fireEvent.click(cancel);
+    expect(review).toHaveFocus();
+    await fireEvent.click(review);
+    const start = screen.getByRole('button', { name: 'Delegate review and activate' });
+    expect(start).toHaveAccessibleDescription(/approve submitted versions.*flag concerns.*cannot publish or install/i);
     expect(server.mutations).toEqual([]);
     await fireEvent.click(start);
     await waitFor(() => expect(server.mutations).toEqual([
@@ -644,8 +665,10 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     server.installations = [pin];
     server.activateError = new Error('lost response');
     await open('My Operators');
-    const start = await screen.findByRole('button', { name: 'Reauthorize schedule' });
-    expect(screen.getByText(/Every 30 minutes/)).toBeVisible();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Review schedule' }));
+    const consent = within(screen.getByRole('group', { name: 'Automatic runs' }));
+    const start = consent.getByRole('button', { name: 'Reauthorize schedule' });
+    expect(consent.getByText(/Every 30 minutes/)).toBeVisible();
     expect(server.mutations).toEqual([]);
     await fireEvent.click(start);
     expect(await screen.findByRole('alert')).toHaveTextContent(/Refresh installations/);
@@ -726,8 +749,10 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await configure();
     await fireEvent.input(await screen.findByDisplayValue('acme/updates'), { target: { value: 'acme/changed' } });
     await waitFor(() => expect(dirty).toBe(true));
-    await fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel configuration' }));
     await waitFor(() => expect(dirty).toBe(false));
+    expect(screen.getByRole('button', { name: 'Configure' })).toHaveFocus();
+    expect(server.mutations).toEqual([]);
     await fireEvent.click(screen.getByRole('button', { name: 'Import' }));
     await fireEvent.click(screen.getByRole('button', { name: 'Import from GitHub' }));
     await fireEvent.input(screen.getByLabelText('GitHub repository URL'), { target: { value: 'https://github.com/acme/brief' } });

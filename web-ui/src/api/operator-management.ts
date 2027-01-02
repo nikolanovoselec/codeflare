@@ -87,8 +87,10 @@ const catalogSchema = z.object({ controlsRevision: z.number().int().nonnegative(
 const detailSchema = z.object({ operator: operatorSchema, releases: z.array(releaseSchema),
   catalog: catalogSchema.extend({ publications: z.array(publicationSchema).max(100) }).optional(),
   installations: z.array(installationSchema), grants: z.object({ managers: grantSchema, invokers: grantSchema }) });
-const registeredSummary = summarySchema.extend({ approved: z.boolean().optional(), publication: publicationSchema.nullable().optional() });
-const approvedSummary = z.strictObject({ id, revision, displayName, catalogOnly: z.literal(true), profile: z.literal('dispatcher'),
+const withdrawal = z.strictObject({ revision, controlsRevision: revision, count: revision, fingerprint: digest });
+const registeredSummary = summarySchema.extend({ approved: z.boolean().optional(), publication: publicationSchema.nullable().optional(),
+  withdrawal: withdrawal.optional() });
+const approvedSummary = z.strictObject({ id, revision, displayName, withdrawal: withdrawal.optional(), catalogOnly: z.literal(true), profile: z.literal('dispatcher'),
   name: z.string().max(256), description: z.string().max(4096), version: z.string().max(256), approved: z.literal(true).optional(),
   source: z.enum(['local-build', 'github-release']).optional(), repositoryUrl: z.string().max(2048).nullable().optional(),
   updatePin: z.strictObject({ releaseId: id, controlsRevision: revision, publishedAt: z.string().datetime() }).optional(),
@@ -106,10 +108,10 @@ function request<T>(path: string, schema: z.ZodType<T>, body?: unknown, signal?:
     { method: body === undefined ? 'GET' : 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }), ...(signal && { signal }) },
     { credentials: 'same-origin', schema });
 }
-export function listManagedOperators(query: CatalogQuery = {}) {
+export function listManagedOperators(query: CatalogQuery = {}, signal?: AbortSignal) {
   const search = new URLSearchParams({ limit: '50' });
   for (const [key, value] of Object.entries(query)) if (value) search.set(key, value);
-  return request(`/operators?${search}`, z.object({ items: z.array(z.union([approvedSummary, registeredSummary])).max(100), cursor: z.string().nullable() }));
+  return request(`/operators?${search}`, z.object({ items: z.array(z.union([approvedSummary, registeredSummary])).max(100), cursor: z.string().nullable() }), undefined, signal);
 }
 const manualInferenceSchema = z.strictObject({ source: z.enum(['pi-native', 'managed']),
   status: z.enum(['profile', 'selected', 'blocked', 'unconfigured', 'unavailable']),
@@ -138,11 +140,14 @@ const accessSchema = z.object({ revision: z.number().int().nonnegative(), manage
   capabilityLimits: capabilityLimitsSchema.optional(), allowLocalBuilds: z.boolean().optional(),
   ceiling: z.object({ capabilities: z.array(z.string()).max(32), resourceProfileIds: z.array(z.string()).max(128), sourceResponseBytes }) });
 export type ManagementAccess = z.infer<typeof accessSchema>;
+export const getAccessChoices = () => request('/options?scope=permissions', choicesSchema);
 export const getManagementAccess = () => request('/access', accessSchema);
 export const saveManagementAccess = (input: ManagementAccess) => request('/access', accessSchema, input);
 export const getManagedOperator = (operatorId: string) => request(`/operators/${segment(operatorId)}`, detailSchema);
 export const setCatalogDisplayName = (operatorId: string, command: { revision: number; controlsRevision: number; displayName: string }) =>
   request(`/operators/${segment(operatorId)}/display-name`, z.strictObject({ revision }), command);
+export const withdrawCatalogOperator = (operatorId: string, command: z.infer<typeof withdrawal>) =>
+  request(`/operators/${segment(operatorId)}/withdraw`, z.strictObject({ withdrawn: revision }), command);
 export const setCatalogPublication = (operatorId: string, command: {
   revision: number; controlsRevision: number; publicationRevision: number; releaseId: string;
   bundleDigest: string; manifestDigest: string; audience: OperatorPermissions['use'];
@@ -266,6 +271,27 @@ export const submitGithubSubmission = (id: string, command: GithubSubmissionPin 
   activityRequest(`/installations/${segment(id)}/submission/github`, z.strictObject({ revision: z.literal(1) }), { ...command, action: 'submit' });
 export const listSubmissions = (cursor: string | null) => request(`/submissions${cursor ? `?cursor=${segment(cursor)}` : ''}`,
   z.strictObject({ items: z.array(review).max(5), cursor: id.nullable() }));
+const submissionSummary = review.pick({ id: true, operatorId: true, name: true, version: true, source: true,
+  description: true, status: true }).extend({ published: z.boolean(), update: z.boolean() });
+const submissionGroup = submissionSummary.extend({ versions: revision, live: z.string().max(256).nullable() });
+const queueCount = z.number().int().nonnegative();
+export type SubmissionSummary = z.infer<typeof submissionSummary>;
+export type SubmissionGroup = z.infer<typeof submissionGroup>;
+export type SubmissionFilter = 'all' | 'pending' | 'approved';
+export const listSubmissionGroups = (filter: SubmissionFilter, query: string, cursor: string | null) =>
+  request(`/submissions?${new URLSearchParams({ view: 'operators', filter, query, ...(cursor && { cursor }) })}`,
+    z.strictObject({ items: z.array(submissionGroup).max(5), cursor: id.nullable(),
+      totals: z.strictObject({ all: queueCount, pending: queueCount, approved: queueCount }) }));
+export const listSubmissionHistory = (operatorId: string, exclude: string, cursor: string | null) =>
+  request(`/submissions?${new URLSearchParams({ view: 'history', operatorId, exclude, ...(cursor && { cursor }) })}`,
+    z.strictObject({ items: z.array(submissionSummary).max(5).refine(items => items.every(item => item.operatorId === operatorId && item.id !== exclude)), cursor: id.nullable() }));
+export const getSubmissionReview = async ({ operatorId, id }: Pick<SubmissionSummary, 'operatorId' | 'id'>) => {
+  const page = await request(`/submissions?${new URLSearchParams({ view: 'release', operatorId, id })}`,
+    z.strictObject({ items: z.tuple([review]), cursor: z.null() }));
+  const item = page.items[0];
+  if (item.id !== id || item.operatorId !== operatorId) throw new Error('Review changed');
+  return item;
+};
 export const reviewSubmission = (id: string, command: SubmissionPin & ({ decision: 'approve' } | { decision: 'changes'; feedback: string })) =>
   request(`/submissions/${segment(id)}`, z.strictObject({ revision }), command);
 const catalogCard = z.strictObject({ operatorId: id, releaseId: id, revision, controlsRevision: revision, publicationRevision: revision,

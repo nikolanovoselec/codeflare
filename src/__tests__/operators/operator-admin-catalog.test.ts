@@ -28,6 +28,7 @@ vi.mock('../../lib/access', async importOriginal => ({
       audiences: ['app'], issuedAt: 1, expiresAt: Math.floor(Date.now() / 1000) + 3600 } }),
 }));
 import { acquirePrivateGithubRelease } from '../../operators/github-release-management';
+import { operatorOwnerKey } from '../../operators/browser-activity';
 import type { CatalogUpdateCandidate } from '../../operators/catalog-update';
 import { OperatorRegistry, type CatalogPublication, type OperatorRegistryResult } from '../../operators/registry';
 import worker from '../../index';
@@ -196,6 +197,137 @@ describe('REQ-OPERATOR-043/045/067/234/237: administrator Catalog', () => {
     expect(await page(request, '?limit=1')).toMatchObject({ items: [{ id: shared.id }], cursor: null });
     expect(await page(request, '?query=tagged')).toEqual({ items: [], cursor: null });
     expect((await request(`${base}/${id}`)).status).toBe(404);
+  }));
+
+  it('separates authentication, identity, controls and inventory timing without exposing identity or choice data', () => withCatalog(async request => {
+    const result = await request(base);
+    expect(result.status).toBe(200);
+    expect(result.headers.get('server-timing')).toMatch(/^auth;dur=\d+, identity;dur=\d+, controls;dur=\d+, inventory;dur=\d+$/);
+    expect(result.headers.get('cache-control')).toBe('no-store');
+    expect((await request(`${base}?limit=0`)).headers.has('server-timing')).toBe(false);
+  }));
+
+  it('groups before pagination and restricts version reads to the matching Operator and administrator', () => withCatalog(async (request, registry) => {
+    const { id, first, approve, proposeUpgrade } = await submission(registry);
+    await approve();
+    const update = await proposeUpgrade();
+    const path = '/api/operator-management/submissions';
+    const groups = `${path}?view=operators`;
+    const history = `${path}?view=history&operatorId=${id}&exclude=${update.id}`;
+    const exact = `${path}?view=release&operatorId=${id}&id=${update.id}`;
+    const result = await read(request, groups);
+    expect(result).toMatchObject({ totals: { all: 1, pending: 1, approved: 1 },
+      items: [{ operatorId: id, id: update.id, status: 'pending', version: 'v2', versions: 2, update: true }], cursor: null });
+    expect(JSON.stringify(result)).not.toContain('personal/never-share');
+    expect(await read(request, `${groups}&filter=approved`)).toMatchObject({ items: [{ id: first.id, status: 'approved' }] });
+    expect(await read(request, `${groups}&cursor=${id}`)).toMatchObject({ items: [], cursor: null });
+    expect(await read(request, `${groups}&query=unrelated`)).toMatchObject({ items: [], totals: { all: 0 } });
+    expect(await read(request, history)).toMatchObject({ items: [{ id: first.id, version: 'v1' }], cursor: null });
+    expect(await read(request, exact)).toMatchObject({ items: [{ id: update.id, version: 'v2', bundleDigest: update.bundleDigest }] });
+    expect((await request(exact.replace(`operatorId=${id}`, 'operatorId=other'))).status).toBe(404);
+    expect((await request(`${groups}&filter=bogus`)).status).toBe(400);
+    expect((await request(`${exact}&id=${first.id}`)).status).toBe(400);
+    const flat = await read<{ items: { id: string }[] }>(request, path);
+    expect(flat.items.map(row => row.id).sort()).toEqual([first.id, update.id].sort());
+    as(manager);
+    for (const url of [groups, history, exact]) expect((await request(url)).status).toBe(404);
+  }));
+
+  it('counts first submissions and updates only for admins and returns feedback only to the creator', () => withCatalog(async (request, registry) => {
+    const path = '/api/operator-activities/notifications/counts';
+    const { approve, proposeUpgrade } = await submission(registry);
+    const empty = { runs: 0, updates: 0, changes: 0 };
+    const response = await request(path);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ ...empty, submissions: 1 });
+    actor.revoked = true;
+    expect(await read(request, path)).toEqual(empty);
+    as(manager);
+    expect(await read(request, path)).toEqual(empty);
+    expect((await request(`${path}?platformAdmin=true`)).status).toBe(400);
+    as(admin);
+    await approve();
+    expect(await read(request, path)).toEqual({ ...empty, submissions: 0 });
+    const pending = await proposeUpgrade();
+    expect(await read(request, path)).toEqual({ ...empty, submissions: 1 });
+    value(await registry.reviewSubmission({ id: pending.id, revision: pending.revision, controlsRevision: pending.controlsRevision,
+      bundleDigest: pending.bundleDigest, manifestDigest: pending.manifestDigest, decision: 'changes', feedback: 'Describe the change' }, reviewer()));
+    expect(await read(request, path)).toEqual({ ...empty, submissions: 0 });
+    as(consumer);
+    expect(await read(request, path)).toEqual(empty);
+    as(creator.email);
+    expect(await read(request, path)).toEqual({ ...empty, changes: 1 });
+  }));
+
+  it('counts only eligible published updates for the owner and deduplicates working, unread and failed runs', () => withCatalog(async (request, registry) => {
+    const path = '/api/operator-activities/notifications/counts';
+    const { approve, proposeUpgrade, first, id } = await submission(registry);
+    await approve();
+    const initial = await detail(request, id);
+    await read(request, `${base}/${id}/publication`, publication(initial, initial.releases[0], everyone));
+    as(consumer);
+    const [card] = (await browse(request)).items;
+    await read(request, `${dropdown}/${first.id}/activate`, { operatorId: id, revision: card.revision,
+      publicationRevision: card.publicationRevision, controlsRevision: card.controlsRevision }, 201);
+    const second = await proposeUpgrade();
+    await approve(second);
+    expect(await read(request, path)).toEqual({ updates: 0, changes: 0, runs: 0 });
+    as(admin);
+    const current = await detail(request, id);
+    await read(request, `${base}/${id}/publication`, publication(current, current.releases[0], everyone));
+    const owner = await operatorOwnerKey(person(consumer));
+    const run = { operatorId: id, executionStatus: 'running' as const, cleanupStatus: 'pending' as const,
+      collectionStatus: 'unavailable' as const, attention: false, sessionId: null, source: null, updatedAt: Date.now() };
+    for (let n = 0; n < 7; n++) await registry.upsertOwnedActivity(owner, { ...run, activityId: `work-${n}` });
+    await registry.upsertOwnedActivity(owner, { ...run, activityId: 'work-1', attention: true, executionStatus: 'failed' });
+    await registry.upsertOwnedActivity(owner, { ...run, activityId: 'work-2', executionStatus: 'completed' });
+    expect(await read(request, path)).toEqual({ updates: 0, changes: 0, runs: 0, submissions: 0 });
+    as(consumer);
+    expect(await read(request, path)).toEqual({ updates: 1, changes: 0, runs: 7 });
+    await registry.acknowledgeOwnedActivities(owner, 7);
+    expect(await read(request, path)).toEqual({ updates: 1, changes: 0, runs: 6 });
+  }));
+
+  it('withdraws only the confirmed publication set and preserves registrations and approved history', () => withCatalog(async (request, registry) => {
+    const { id, approve, proposeUpgrade, first, privatePin } = await submission(registry);
+    await approve();
+    const path = `${base}/${id}`;
+    const publish = async (version: string) => {
+      const current = await detail(request, id);
+      await read(request, `${path}/publication`, publication(current, current.releases.find(item => item.id === version)!, everyone));
+    };
+    const snapshot = async () => (await read<{ items: Array<Entry & { withdrawal?: { count: number; revision: number;
+      controlsRevision: number; fingerprint: string } }> }>(request, base)).items.find(item => item.id === id)?.withdrawal;
+    await publish(first.id);
+    const second = await proposeUpgrade();
+    await approve(second);
+    const one = await snapshot();
+    expect(one).toMatchObject({ count: 1 });
+    await publish(second.id);
+    const shared = await central(request);
+    const two = await snapshot();
+    expect(two).toMatchObject({ count: 2 });
+    const endpoint = `${path}/withdraw`;
+    expect((await request(endpoint, two, false)).status).toBe(403);
+    as(manager);
+    expect((await request(endpoint, two)).status).toBe(404);
+    as(admin);
+    expect((await request(`${base}/${privatePin.operatorId}/withdraw`, two)).status).toBe(404);
+    for (const stale of [one, { ...two, controlsRevision: 10 }, { ...two, revision: 90 }, { ...two, fingerprint: '0'.repeat(64) }]) {
+      expect((await request(endpoint, stale)).status).toBe(409);
+    }
+    expect(await browse(request)).toMatchObject({ total: 2 });
+    const before = await detail(request, id);
+    await read(request, `${path}/publication`, publication(before, before.releases[0], selected));
+    expect((await request(endpoint, two)).status).toBe(409);
+    const confirmed = await snapshot();
+    expect(await read(request, endpoint, confirmed)).toEqual({ withdrawn: 2 });
+    expect((await request(endpoint, confirmed)).status).toBe(409);
+    expect(await snapshot()).toBeUndefined();
+    expect(await browse(request)).toMatchObject({ total: 0 });
+    expect((await detail(request, id)).releases).toEqual(before.releases);
+    expect((await detail(request, id)).catalog.publications.map(item => item.audience)).toEqual([nobody, nobody]);
+    expect(await detail(request, shared.id)).toMatchObject({ operator: { id: shared.id } });
   }));
 
   it('lets onboarding administrators inspect and label an approval but not publish to groups', () => withCatalog(async (request, registry) => {

@@ -91,7 +91,8 @@ const controlsBody = z.strictObject({ revision: z.number().int().nonnegative().m
   })).max(100).optional() });
 
 type HumanContext = OperatorPrincipal & { controls: ManagementControls; platformAdmin: boolean; rights: ReturnType<typeof operatorRights> };
-type Variables = AuthVariables & { operatorHuman: HumanContext; registry: DurableObjectStub<OperatorRegistry> };
+type Variables = AuthVariables & { operatorHuman: HumanContext; registry: DurableObjectStub<OperatorRegistry>;
+  readTiming?: { start: number; authenticated: number; verified: number; authorized: number } };
 type RouteEnv = { Bindings: Env; Variables: Variables };
 const app = new Hono<RouteEnv>();
 
@@ -100,6 +101,19 @@ app.use('*', async (c, next) => {
   return next();
 });
 app.use('*', async (c, next) => operatorDeployment(c.env) ? next() : c.notFound());
+// Per-request elapsed times only. Never include a path, user, identifier or error detail.
+app.use('*', async (c, next) => {
+  const stage = c.req.method === 'GET' && /\/(operators|access|options)$/.exec(c.req.path)?.[1];
+  if (!stage) return next();
+  const timing = { start: Date.now(), authenticated: 0, verified: 0, authorized: 0 };
+  c.set('readTiming', timing);
+  await next();
+  if (c.res.ok && timing.authorized) {
+    const { start, authenticated, verified, authorized } = timing;
+    c.header('Server-Timing', `auth;dur=${authenticated - start}, identity;dur=${verified - authenticated}, `
+      + `controls;dur=${authorized - verified}, ${stage === 'operators' ? 'inventory' : stage};dur=${Date.now() - authorized}`);
+  }
+});
 app.use('*', authMiddleware);
 app.use('*', async (c, next) => {
   if (!c.env.OPERATOR_REGISTRY) throw new AppError('UNAVAILABLE', 503, 'Operator management unavailable');
@@ -147,14 +161,18 @@ async function managementContext(c: Context<RouteEnv>, fresh = false): Promise<H
   // New management authority uses the authenticated platform role or stable,
   // issuer-bound management grants. Legacy display-name admin groups do not
   // confer authority on this surface.
-  const setup = c.req.path.endsWith('/options') || c.req.path.endsWith('/enable') || c.req.path.includes('/submissions/')
+  const setup = (c.req.path.endsWith('/options') && c.req.query('scope') !== 'permissions') || c.req.path.endsWith('/enable') || c.req.path.includes('/submissions/')
     || c.req.path.endsWith('/catalog-update');
   const authenticated = fresh ? await authenticateRequest(c.req.raw, c.env) : undefined;
   if (setup && authenticated && authenticated.bucketName !== c.get('bucketName')) denied();
   const user = authenticated?.user ?? c.get('user');
+  const timing = c.get('readTiming');
+  if (timing) timing.authenticated = Date.now();
   const context = await requireOperatorPrincipal(c.req.raw, c.env, user.email, setup);
+  if (timing) timing.verified = Date.now();
   const platformAdmin = user.role === 'admin';
   const controls = await c.get('registry').getManagementControls();
+  if (timing) timing.authorized = Date.now();
   if (context.sessionJwt !== undefined && (controls.managers.groups.length || controls.boundaryActions?.length)) denied();
   const rights = operatorRights(context.human, controls, context.sessionJwt !== undefined);
   if (!platformAdmin && !rights.manageShared) denied();
@@ -283,9 +301,12 @@ async function requireDispatcherSetup(c: Context<RouteEnv>, selection: Managemen
 app.get('/options', async c => {
   c.header('Cache-Control', 'no-store');
   const params = new URL(c.req.url).searchParams;
-  if ([...params.keys()].some(key => key !== 'installationId') || params.getAll('installationId').length > 1
-    || params.has('installationId') && !ID.test(params.get('installationId')!)) throw new ValidationError('Invalid operator options context');
+  const permissions = params.get('scope') === 'permissions';
+  if (params.size > 1 || (params.size && !permissions && !ID.test(params.get('installationId') ?? ''))) {
+    throw new ValidationError('Invalid operator options context');
+  }
   const context = c.get('operatorHuman');
+  if (permissions && !context.platformAdmin) denied();
   const [users, userGroups, adminGroups] = await Promise.all([
     context.platformAdmin ? getAllUsers(c.env.KV).then(entries => entries.map(entry => entry.email)) : Promise.resolve([context.human.email]),
     context.sessionJwt === undefined ? c.env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP) : null,
@@ -295,18 +316,8 @@ app.get('/options', async c => {
   // Environment may contain display names. Only IDs actually observed in this
   // human's verified Access membership are safe to use in an issuer-bound ACL.
   const verifiedGroups = new Set(context.human.groups ?? []);
-  // Reuse this request's current verified human membership, in configured user-group order.
-  const routes = await dispatcherRoutes(c, context);
-  const managedRoutes = routes.routeCatalog.map(id => ({ id, label: routes.modelDisplayNames[id] || id,
-    reasoningLevels: routes.routeReasoningLevels[id] ?? [] }));
-  // Keep the public projection compatible with the bounded browser contract.
-  // Never include provider coordinates, credentials, or internal target bindings.
-  if (managedRoutes.length > 128 || managedRoutes.some(route => !route.id.length || route.id.length > 128
-    || route.id.trim() !== route.id || route.label.length > 256 || route.reasoningLevels.length > 7)) {
-    throw new AppError('UNAVAILABLE', 503, 'Operator choices unavailable');
-  }
-  const inference = await manualInference(c, routes, params.get('installationId') ?? undefined);
-  const value = { managedRoutes, inference, allowGroups: context.sessionJwt === undefined,
+  const value = { ...(permissions ? {} : await inferenceOptions(c, context, params.get('installationId') ?? undefined)),
+    allowGroups: context.sessionJwt === undefined,
     canRegister: context.platformAdmin || !context.controls.permissions, users: [...new Set(users.map(user => user.toLowerCase()))].sort(),
     groups: configuredGroups.filter(id => verifiedGroups.has(id)).map(id => ({ issuer: context.human.issuer, id })),
     unresolvedGroups: context.platformAdmin ? configuredGroups.filter(group => !verifiedGroups.has(group)) : [],
@@ -319,6 +330,19 @@ app.get('/options', async c => {
   }
   return c.json(value);
 });
+
+// The access editor needs neither routing membership nor an R2-backed setup preview.
+async function inferenceOptions(c: Context<RouteEnv>, context: HumanContext, installationId?: string) {
+  const routes = await dispatcherRoutes(c, context);
+  const managedRoutes = routes.routeCatalog.map(id => ({ id, label: routes.modelDisplayNames[id] || id,
+    reasoningLevels: routes.routeReasoningLevels[id] ?? [] }));
+  // Never include provider coordinates, credentials, or internal target bindings.
+  if (managedRoutes.length > 128 || managedRoutes.some(route => !route.id.length || route.id.length > 128
+    || route.id.trim() !== route.id || route.label.length > 256 || route.reasoningLevels.length > 7)) {
+    throw new AppError('UNAVAILABLE', 503, 'Operator choices unavailable');
+  }
+  return { managedRoutes, inference: await manualInference(c, routes, installationId) };
+}
 
 async function enrollmentContext(c: Context<RouteEnv>) {
   if (c.get('operatorHuman').sessionJwt !== undefined || !c.get('operatorHuman').platformAdmin) denied();
@@ -352,7 +376,8 @@ app.get('/access', async c => {
   const context = c.get('operatorHuman');
   if (!context.platformAdmin) denied();
   c.header('Cache-Control', 'no-store');
-  return c.json(presentControls(await c.get('registry').getManagementControls(true)));
+  // Only legacy controls need the registry's synthesized migration draft.
+  return c.json(presentControls(context.controls.permissions ? context.controls : await c.get('registry').getManagementControls(true)));
 });
 
 app.post('/access', async c => {
@@ -441,15 +466,26 @@ const reviewVersion = z.strictObject({ revision, controlsRevision: revision,
   bundleDigest: z.string().regex(/^[a-f0-9]{64}$/), manifestDigest: z.string().regex(/^[a-f0-9]{64}$/) });
 const reviewBody = z.discriminatedUnion('decision', [reviewVersion.extend({ decision: z.literal('approve') }),
   reviewVersion.extend({ decision: z.literal('changes'), feedback: z.string().trim().min(1).max(2048) })]);
+const submissionPage = { cursor: z.string().regex(ID).optional() };
+const submissionQuery = z.union([
+  z.strictObject(submissionPage),
+  z.strictObject({ ...submissionPage, view: z.literal('operators'), filter: z.enum(['all', 'pending', 'approved']).default('all'),
+    query: z.string().trim().max(256).default('') }),
+  z.strictObject({ ...submissionPage, view: z.literal('history'), operatorId: z.string().regex(ID), exclude: z.string().regex(ID) }),
+  z.strictObject({ view: z.literal('release'), operatorId: z.string().regex(ID), id: z.string().regex(ID) }),
+]);
 app.get('/submissions', async c => {
   const context = c.get('operatorHuman');
   if (!context.platformAdmin) denied();
   const params = new URL(c.req.url).searchParams;
-  const cursor = params.get('cursor');
-  if ([...params.keys()].some(key => key !== 'cursor') || params.getAll('cursor').length > 1 || cursor !== null && !ID.test(cursor)) {
-    return c.json({ error: 'Invalid submission cursor' }, 400);
-  }
-  const page = await c.get('registry').listSubmissions(cursor, { human: context.human, platformAdmin: true });
+  const parsed = submissionQuery.safeParse(Object.fromEntries(params));
+  if (!parsed.success || new Set(params.keys()).size !== params.size) return c.json({ error: 'Invalid submission cursor' }, 400);
+  const actor = { human: context.human, platformAdmin: true };
+  const registry = c.get('registry');
+  const input = parsed.data;
+  const page = !('view' in input) ? await registry.listSubmissions(input.cursor ?? null, actor)
+    : input.view === 'release' ? await registry.listSubmissions(null, actor, { operatorId: input.operatorId, id: input.id })
+      : await registry.submissionQueue(actor, input.cursor ?? null, input);
   if (!page) denied();
   return c.json(page);
 });
@@ -521,6 +557,17 @@ app.post('/operators/:operatorId/display-name', async c => {
   const command = await parseJsonBody(c, displayNameBody);
   const fresh = await catalogAdministrator(c);
   return c.json(result(await c.get('registry').setCatalogDisplayName(operatorId, command, {
+    human: fresh.human, platformAdmin: fresh.platformAdmin,
+  })));
+});
+
+const withdrawalBody = z.strictObject({ revision, controlsRevision: revision, count: revision, fingerprint: z.string().regex(/^[a-f0-9]{64}$/) });
+app.post('/operators/:operatorId/withdraw', async c => {
+  const operatorId = c.req.param('operatorId');
+  if (!c.get('operatorHuman').platformAdmin || !ID.test(operatorId)) denied();
+  const command = await parseJsonBody(c, withdrawalBody);
+  const fresh = await catalogAdministrator(c);
+  return c.json(result(await c.get('registry').withdrawCatalogOperator(operatorId, command, {
     human: fresh.human, platformAdmin: fresh.platformAdmin,
   })));
 });

@@ -1,5 +1,6 @@
-import { Show, createEffect, createSignal, createUniqueId, onCleanup, onSettled, type Component } from 'solid-js';
-import { mdiChevronLeft, mdiChevronRight, mdiGithub, mdiLockOutline, mdiUpload } from '@mdi/js';
+import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, onSettled, type Component } from 'solid-js';
+import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiCloudUploadOutline, mdiGithub, mdiLockOutline } from '@mdi/js';
+import { OperatorMark } from './OperatorCardTitle';
 import { importPrivateGithub, installPrivatePackage } from '../api/operator-management';
 import { capabilityTitle, failure } from '../lib/operator-presentation';
 import Icon from './Icon';
@@ -21,6 +22,7 @@ const OperatorImport: Component<Props> = props => {
   const [busy, setBusy] = createSignal(false);
   let request: AbortController | undefined;
   let heading: HTMLHeadingElement | undefined;
+  let picker: HTMLInputElement | undefined;
   onSettled(() => { heading?.focus(); });
   createEffect(() => !!(name() || repository() || files().length), value => props.dirty?.(value));
   onCleanup(() => { request?.abort(); props.dirty?.(false); });
@@ -64,15 +66,15 @@ const OperatorImport: Component<Props> = props => {
       ? 'Import build or ZIP' : 'Import a private Operator'}</h3>
     <Show when={source()} fallback={<>
       <p>Choose an existing Dispatcher package.</p>
-      <Show when={props.github}><button class="operator-import-choice" type="button" aria-label="Import from GitHub" aria-describedby={`${id}-github`}
+      <Show when={props.github}><button class="operator-import-choice" data-source="github" type="button" aria-label="Import from GitHub" aria-describedby={`${id}-github`}
         onClick={() => { setSource('github'); heading?.focus(); }}>
-        <Icon path={mdiGithub} size={22} aria-hidden="true" />
-        <span><strong>Import from GitHub</strong><small id={`${id}-github`}>Verify an immutable release and its build workflow.</small></span>
+        <OperatorMark kind="dispatcher" />
+        <span><strong>Import from GitHub</strong><small id={`${id}-github`}>Use your GitHub connection to verify the newest release and its build workflow.</small></span>
         <Icon path={mdiChevronRight} size={18} aria-hidden="true" />
       </button></Show>
       <Show when={props.local}><button class="operator-import-choice" type="button" aria-label="Import build or ZIP" aria-describedby={`${id}-local`}
         onClick={() => { setSource('local'); heading?.focus(); }}>
-        <Icon path={mdiUpload} size={22} aria-hidden="true" />
+        <OperatorMark kind="local" />
         <span><strong>Import build or ZIP</strong><small id={`${id}-local`}>Use compiled files from your device. The publisher will not be verified.</small></span>
         <Icon path={mdiChevronRight} size={18} aria-hidden="true" />
       </button></Show>
@@ -80,22 +82,41 @@ const OperatorImport: Component<Props> = props => {
       <div class="operator-dropdown-actions"><small>No package selected</small><button type="button" onClick={cancel}>Cancel</button></div>
     </>}>
       <form class="operator-scheduling-fields" onSubmit={event => { event.preventDefault(); void install(); }}>
+        <div class="operator-entry-card">
         <Show when={source() === 'github'} fallback={<>
-          <p id={`${id}-source`}>Choose the three compiled Operator JSON files together, or a ZIP containing only those files. Source archives won’t work.</p>
-          <input aria-label="Operator package" type="file" accept=".zip,.json" multiple disabled={busy()}
-            aria-describedby={`${id}-source ${id}-trust`} aria-invalid={files().length && !validFiles() ? 'true' : 'false'}
-            onChange={event => { setError(''); setFiles(Array.from(event.currentTarget.files ?? [])); }} />
+          <label class="operator-package-picker">
+            <Icon path={mdiCloudUploadOutline} size={26} aria-hidden="true" />
+            <strong>Choose a package</strong><small id={`${id}-source`}>One ZIP or three compiled JSON files. Source archives won’t work.</small>
+            <input ref={picker} aria-label="Operator package" type="file" accept=".zip,.json" multiple disabled={busy()}
+              aria-describedby={`${id}-source ${id}-trust`} aria-invalid={files().length && !validFiles() ? 'true' : 'false'}
+              onChange={event => { setError(''); setFiles(Array.from(event.currentTarget.files ?? [])); }} />
+          </label>
+          <Show when={files().length}><div class="operator-package-selection">
+            <div aria-live="polite"><For each={files()}>{file => <bdi>{file.name}</bdi>}</For><small>Chosen from this device</small></div>
+            <button type="button" aria-label="Clear selected package" disabled={busy()} onClick={() => {
+              if (!picker || busy()) return;
+              picker.value = ''; setFiles([]); setError(''); picker.focus();
+            }}><Icon path={mdiClose} size={18} aria-hidden="true" /></button>
+          </div></Show>
           <Show when={files().length && !validFiles()}><small role="alert">Select one ZIP or the manifest, bundle and provenance files together.</small></Show>
-          <small id={`${id}-trust`}>Codeflare checks the build but cannot verify the publisher.</small>
         </>}>
           <label>GitHub repository URL<input type="url" required maxlength="2048" placeholder="https://github.com/owner/repository"
             aria-describedby={`${id}-source ${id}-trust`} autocomplete="off" disabled={busy()} value={repository()}
             onInput={event => { setError(''); setRepository(event.currentTarget.value); }} /></label>
-          <p id={`${id}-source`}>Codeflare uses your GitHub connection to verify the newest release. It needs read access to Contents and Actions, even for public packages.</p>
-          <small id={`${id}-trust`}>This does not grant the Operator access to the repository.</small>
         </Show>
         <label>Copy name (optional)<input type="text" autocomplete="off" maxlength="256" placeholder="Use the package name"
           disabled={busy()} value={name()} onInput={event => { setError(''); setName(event.currentTarget.value); }} /></label>
+        <small>The package name stays unchanged.</small>
+        <Show when={source() === 'github'}>
+          <strong class="operator-entry-destination"><Icon path={mdiGithub} size={18} aria-hidden="true" />Using your GitHub connection</strong>
+          <p id={`${id}-source`}>Codeflare needs read access to Contents and Actions to verify the newest release, even for public packages.</p>
+        </Show>
+        </div>
+        <div id={`${id}-trust`} class="operator-import-trust" data-source={source()}>
+          <Show when={source() === 'github'} fallback={<><strong>Publisher not verified</strong><p>Codeflare checks the build but cannot verify the publisher. Only install packages you trust.</p></>}>
+            <strong>Verify before installing</strong><p>This does not grant the Operator access to the repository. Review its permissions before enabling runs.</p>
+          </Show>
+        </div>
         <p id={`${id}-install`} class="operator-import-notice"><Icon path={mdiLockOutline} size={17} aria-hidden="true" />Your private copy starts disabled. Nothing will run.</p>
         <Show when={error()}><p role="alert">{error()}</p></Show>
         <Show when={busy()}><p role="status">Verifying the package…</p></Show>

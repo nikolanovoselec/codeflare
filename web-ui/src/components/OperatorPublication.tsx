@@ -47,6 +47,9 @@ const OperatorPublication: Component<{
   const id = createUniqueId();
   const [selected, setSelected] = createSignal('');
   const [editing, setEditing] = createSignal(false);
+  const [withdrawing, setWithdrawing] = createSignal(false);
+  let withdrawTrigger: HTMLButtonElement | undefined;
+  let keep: HTMLButtonElement | undefined;
   const [draft, setDraft] = createSignal<Audience>(empty());
   let editor: HTMLFormElement | undefined;
   let trigger: HTMLButtonElement | undefined;
@@ -63,7 +66,7 @@ const OperatorPublication: Component<{
   const eligible = () => release()?.valid !== false;
   const valid = () => eligible() && !!props.choices && (draft().mode === 'everyone' || draft().mode === 'selected'
     && !!(draft().users.length || (groups() && draft().groups.length)));
-  createEffect(() => props.detail, () => { setEditing(false); setDraft(empty()); });
+  createEffect(() => props.detail, () => { setEditing(false); setWithdrawing(false); setDraft(empty()); });
   // A new Catalog approval must not leave the editor targeting an earlier audience.
   createEffect(() => versions()[0]?.id, () => { setSelected(''); });
   const edit = () => {
@@ -91,7 +94,7 @@ const OperatorPublication: Component<{
         <h4>Catalog availability</h4><span class="admin-status">{availability()}</span>
       </Show>
       <Show when={versions().length > 1}><label class="admin-form-field">Approved version
-        <select disabled={editing() || props.locked} value={release()?.id} onChange={event => setSelected(event.currentTarget.value)}>
+        <select disabled={editing() || withdrawing() || props.locked} value={release()?.id} onChange={event => setSelected(event.currentTarget.value)}>
           <For each={versions()}>{item => <option value={item.id}>{versionLabel(item)} · {item.bundleDigest.slice(0, 8)}</option>}</For>
         </select></label></Show>
     </div>
@@ -111,16 +114,28 @@ const OperatorPublication: Component<{
         <Show when={editing()} fallback={<>
           <p class="admin-help-text">{audienceLabel(publication()?.audience)}</p>
           <Show when={published()}><p class="admin-help-text">Activation also requires Operator access and current package eligibility.</p></Show>
+          <Show when={published() && withdrawing()}>
+            <fieldset class="operator-withdrawal">
+              <legend>Withdraw {versionLabel(pin())}?</legend>
+              <p id={`${id}-effects`}>Users lose activation and new runs for this version. Other versions keep their audiences. Review history stays intact.</p>
+              <div class="operator-actions">
+                <button type="button" class="admin-secondary-button" disabled={props.locked} ref={keep}
+                  onClick={() => { setWithdrawing(false); queueMicrotask(() => withdrawTrigger?.focus()); }}>Cancel</button>
+                <button type="button" class="admin-secondary-button operator-card-remove" disabled={props.locked} aria-describedby={`${id}-effects`}
+                  onClick={() => save(empty())}>Withdraw {versionLabel(pin())}</button>
+              </div>
+            </fieldset>
+          </Show>
           <div class="operator-actions">
-            <Show when={published()}><button type="button" class="admin-secondary-button" disabled={props.locked}
-              onClick={() => save(empty())}>Disable availability</button></Show>
-            <button ref={trigger} type="button" class="admin-secondary-button" disabled={props.locked || !props.choices || !eligible()}
+            <Show when={published()}><button type="button" ref={withdrawTrigger} class="admin-secondary-button" disabled={props.locked || withdrawing()}
+              onClick={() => { setWithdrawing(true); queueMicrotask(() => keep?.focus()); }}>Disable availability</button></Show>
+            <button ref={trigger} type="button" class="admin-secondary-button" disabled={props.locked || withdrawing() || !props.choices || !eligible()}
               onClick={edit}>
               {published() ? 'Edit audience' : 'Choose audience'}</button>
           </div>
         </>}>
           <form ref={editor} onSubmit={event => { event.preventDefault(); save(draft()); }}>
-            <fieldset disabled={props.locked}><legend>Who can activate this version?</legend>
+            <fieldset disabled={props.locked}><legend>Who can activate {versionLabel(pin())}?</legend>
               <label class="admin-toggle-field"><input type="radio" name={id} checked={draft().mode === 'everyone'}
                 onChange={() => setDraft({ ...empty(), mode: 'everyone' })} />Everyone with Operator access</label>
               <label class="admin-toggle-field"><input type="radio" name={id} checked={draft().mode === 'selected'}

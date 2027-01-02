@@ -39,14 +39,19 @@ export function reviewOperatorProposal(prompt: Prompt, original: string, signal:
       return <>
         <header><h2>{prompt.title}</h2><small>Operator request · {location.host}</small></header>
         <div class="operator-dropdown-body">
-          <section><strong>Your request</strong><p id="operator-request-text" dir="auto">{original}</p></section>
-          <section><strong>Review details</strong><ul><For each={prompt.facts}>{fact => <li dir="auto">{fact}</li>}</For></ul></section>
+          <section class="operator-entry-card"><strong>Your request</strong><p id="operator-request-text" dir="auto">{original}</p>
+            <strong>Review details</strong><ul><For each={prompt.facts}>{fact => <li dir="auto">{fact}</li>}</For></ul>
+          </section>
           <Show when={prompt.audience}>
             <fieldset><legend>Who should have access to these Operators in the Catalog?</legend>
-              <label><input type="radio" name="audience" aria-describedby="operator-audience-all" onChange={() => setAudience('everyone')} />Allow access to all users</label>
-              <small id="operator-audience-all">Only people who already have Operator access will be eligible.</small>
-              <label><input type="radio" name="audience" aria-describedby="operator-audience-individual" onChange={() => setAudience('individual')} />Configure individually in Operator Administration</label>
-              <small id="operator-audience-individual">Keep current access unchanged. No new audience will be added.</small>
+              <div class="operator-review-option">
+                <label><input type="radio" name="audience" aria-describedby="operator-audience-all" onChange={() => setAudience('everyone')} />Allow access to all users</label>
+                <small id="operator-audience-all">Only people who already have Operator access will be eligible.</small>
+              </div>
+              <div class="operator-review-option">
+                <label><input type="radio" name="audience" aria-describedby="operator-audience-individual" onChange={() => setAudience('individual')} />Configure individually in Operator Administration</label>
+                <small id="operator-audience-individual">Keep current access unchanged. No new audience will be added.</small>
+              </div>
             </fieldset>
           </Show>
           <Show when={prompt.credential}><label>GitHub token<input type="password" ref={credential} required maxlength="16384" autocomplete="off" aria-describedby="operator-token-hint" spellcheck={false} /></label>

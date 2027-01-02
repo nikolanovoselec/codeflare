@@ -1,4 +1,10 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, type Component } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup, onSettled, type Component } from 'solid-js';
+import { mdiChevronLeft, mdiChevronRight, mdiPlay, mdiRefresh, mdiStopCircleOutline } from '@mdi/js';
+import Icon from './Icon';
+import OperatorImpact from './OperatorImpact';
+import { OperatorMark } from './OperatorCardTitle';
+import OperatorActivityResult from './OperatorActivityResult';
+import { runOutcome } from '../lib/operator-outcome';
 import * as api from '../api/operator-management';
 import { formatOperatorTimestamp } from '../lib/operator-time';
 import { piAuthFailureTitle, piLoginRecoveryCopy, type OperatorActivitySummary, type OperatorActivityDetail } from '../api/operator-activities';
@@ -22,6 +28,25 @@ function message(error: unknown) {
   if (error instanceof ApiError && error.status === 400) return 'Invalid invocation. Check the approved operator input contract.';
   return 'Activity state could not be confirmed. Refresh before another action; uncertain work must not be blindly repeated.';
 }
+const RunData: Component<{ label: string; value: unknown }> = props => {
+  const [expanded, setExpanded] = createSignal(false);
+  return <details onToggle={event => setExpanded(event.currentTarget.open)}><summary>{props.label}</summary>
+    <Show when={expanded()}><pre class="operator-result">{JSON.stringify(props.value, null, 2)}</pre></Show>
+  </details>;
+};
+
+const RunHeader: Component<{ run: OperatorActivitySummary; id?: string }> = props => {
+  const run = () => props.run;
+  return <header class="operator-card-title">
+    <OperatorMark kind="run" />
+    <div id={props.id}>
+      <h3>{run().operatorName || run().operatorId}</h3>
+      <small>{[run().context || run().source, run().version].filter(Boolean).join(' · ') || run().activityId}</small>
+    </div>
+    <span class="operator-run-status" data-status={runOutcome(run())}>{runOutcome(run())}</span>
+  </header>;
+};
+
 /** Reads never drive or renew activity authority. No background mutation or automatic retry. */
 const OperatorManagementActivity: Component<{ installationId?: string; onBackToCatalog: (event: MouseEvent) => void }> = props => {
   const [items, setItems] = createSignal<OperatorActivitySummary[]>([]);
@@ -42,6 +67,15 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
   const [detailLoading, setDetailLoading] = createSignal(false);
   let active = true;
   let detailSequence = 0;
+  let heading: HTMLHeadingElement | undefined;
+  let activityList: HTMLUListElement | undefined;
+  let refreshButton: HTMLButtonElement | undefined;
+  function backToRuns() {
+    const id = selected();
+    ++detailSequence;
+    setDetail(undefined); setSelected(''); setDetailLoading(false);
+    queueMicrotask(() => (activityList?.querySelector<HTMLButtonElement>(`[data-view="${id}"]`) ?? refreshButton)?.focus());
+  }
   onCleanup(() => { active = false; });
   createEffect(() => props.installationId, id => {
     setPreview(undefined); setPreviewError(false); setInvocation({});
@@ -62,12 +96,14 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
     catch (cause) { if (active) { setError(message(cause)); setItems([]); } }
     finally { if (active) setLoading(false); }
   }
-  async function read(id: string) {
+  async function read(id: string, focus = false) {
     const sequence = ++detailSequence;
     setSelected(id); setDetail(undefined); setDetailLoading(true); setError('');
     try { const value = await api.getOwnedActivity(id); if (active && sequence === detailSequence) {
+      if (value.activityId !== id) throw new Error('Unconfirmed activity');
       setDetail(value);
-      if (unresolvedStartId() === id && value.activityId === id && value.executionStatus !== 'unknown') {
+      if (focus) queueMicrotask(() => { if (sequence === detailSequence) heading?.focus(); });
+      if (unresolvedStartId() === id && value.executionStatus !== 'unknown') {
         setUnresolvedStartId(''); setUncertain(false);
       }
     } }
@@ -121,36 +157,70 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
               <div class="operator-actions"><button type="submit" class="admin-primary-button">Start run</button><a href="/operators" onClick={props.onBackToCatalog}>Back to operators</a></div></fieldset></form>
           </Show>
         </Show>}</Show>
-        <Show when={preparedId()}><p>Prepared activity: <button class="admin-secondary-button" disabled={busy()} onClick={() => void read(preparedId())}>{preparedId()}</button>. If submission was interrupted, inspect its state before preparing more work.</p></Show>
+        <Show when={preparedId()}><p>Prepared activity: <button class="admin-secondary-button" disabled={busy()} onClick={() => void read(preparedId(), true)}>{preparedId()}</button>. If submission was interrupted, inspect its state before preparing more work.</p></Show>
       </section>
     </Show>
-    <section class="admin-panel operator-panel" aria-label="My activity"><div class="operator-section-heading"><h2>My activity</h2><button class="admin-secondary-button" disabled={busy() || loading()} onClick={() => void refresh()}>Refresh activities</button></div>
-      <p>Only activities initiated by your authenticated identity. Status reads do not drive work or renew authorization.</p>
+    <Show when={detailLoading()}><p class="admin-status-text" role="status">Loading activity detail…</p></Show>
+    <Show when={detail()} keyed>{run => <section class="admin-panel operator-panel operator-owned-detail" aria-label="Activity detail">
+      <button type="button" class="admin-secondary-button" disabled={busy()} onClick={backToRuns}>
+        <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />Back to My activity</button>
+      <h2 tabindex="-1" ref={heading}>Activity detail</h2>
+      <div class="operator-card">
+        <RunHeader run={run} />
+        <Show when={run.executionStatus === 'waiting'}>
+          <div class="operator-run-notice"><strong>Ready to continue</strong><p>Continuing uses your current permissions.</p></div>
+        </Show>
+        <Show when={run.progress}><p>{run.progress}</p></Show>
+        <p>Execution: {run.executionStatus} · Cleanup: {run.cleanupStatus}</p>
+        <small>Activity ID: {run.activityId}</small>
+        <Show when={nativeSelection(run.inferenceSelection)}>{selection => <p>Inference: Pi built-in providers · {selection().provider} / {selection().model} · {nativeReasoningLabel(selection())}</p>}</Show>
+        <Show when={run.authFailure}>{failure => <div role="alert"><p>{piAuthFailureTitle(failure())}</p><p>{piLoginRecoveryCopy}</p></div>}</Show>
+        <Show when={run.checkpoint != null}><RunData label="Progress" value={run.checkpoint} /></Show>
+        <Show when={run.result != null} fallback={<p>No result available.</p>}>
+          <h3>Result</h3>
+          <Show when={typeof run.result === 'object' && run.result && 'outcome' in run.result && typeof run.result.outcome === 'string' && run.result.outcome}
+            fallback={<OperatorActivityResult result={run.result} />}>{outcome => <p>{outcome()}</p>}</Show>
+          <RunData label="Result data" value={run.result} />
+        </Show>
+        <Show when={run.sessionId}><a href={`/app?session=${encodeURIComponent(run.sessionId!)}`}>Open owned session</a></Show>
+      </div>
+      <OperatorActivityDiagnostics activityId={run.activityId} />
+    </section>}</Show>
+    <section class="admin-panel operator-panel" aria-label="My activity"><div class="operator-section-heading"><h2>My activity</h2>
+      <button type="button" ref={refreshButton} class="admin-secondary-button" disabled={busy() || loading()} onClick={() => void refresh()}>
+        <Icon path={mdiRefresh} size={17} aria-hidden="true" />Refresh activities</button></div>
+      <p>Only your runs are shown. Refreshing does not renew access or continue a run.</p>
       <Show when={listUnavailable()}><p class="operator-activity-state" role="alert">{error()}</p></Show>
       <Show when={loading()}><p class="operator-activity-state" role="status">Loading owned activities…</p></Show>
       <Show when={!loading() && !error()}><Show when={items().length} fallback={<p class="operator-activity-state" role="status">No owned activity.</p>}>
-        <ul class="operator-list operator-owned-activities"><For each={items()}>{item => <li><strong>{item.operatorId}</strong><p>{item.activityId}</p>
-          <p>Execution: {item.executionStatus} · Cleanup: {item.cleanupStatus} · Collection: {item.collectionStatus}</p>
-          <p>Updated {formatOperatorTimestamp(item.updatedAt)}{Date.now() - new Date(item.updatedAt).getTime() > 120000 ? ' · Stale observation — refresh before acting' : ''}</p>
-          <Show when={item.authFailure}>{failure => <p class="operator-activity-attention">{piAuthFailureTitle(failure())}</p>}</Show>
-          <Show when={item.attention && !item.authFailure}><p class="operator-activity-attention">Needs attention</p></Show>
-          <div class="operator-actions"><button class="admin-secondary-button" disabled={busy()} onClick={() => void read(item.activityId)}>View {item.activityId}</button>
-            <Show when={working.has(item.executionStatus)}><button class="admin-secondary-button" disabled={busy() || uncertain() || item.executionStatus === 'cancel-requested'} aria-label={`Cancel ${item.activityId}`} onClick={() => void perform(() => api.cancelOwnedActivity(item.activityId), 'Cancellation requested. Already-admitted effects cannot be undone.')}>Cancel activity</button></Show>
-            <Show when={item.executionStatus === 'waiting'}><button class="admin-secondary-button" disabled={busy() || uncertain()} aria-label={`Continue ${item.activityId}`} onClick={() => void perform(() => api.continueOwnedActivity(item.activityId), 'Continuation requested with current authorization.')}>Continue activity</button></Show>
-          </div>
-        </li>}</For></ul>
+        <ul ref={activityList} class="operator-card-list operator-owned-activities"><For each={items()}>{item => {
+          const id = createUniqueId();
+          return <li><article class="operator-card" aria-labelledby={id} aria-current={detail()?.activityId === item.activityId ? 'true' : undefined}>
+            <RunHeader run={item} id={id} />
+            <Show when={item.progress}><p>{item.progress}</p></Show>
+            <OperatorImpact counts={item.resultSummary} />
+            <small>Updated {formatOperatorTimestamp(item.updatedAt)}{Date.now() - new Date(item.updatedAt).getTime() > 120000 ? ' · Stale observation — refresh before acting' : ''}</small>
+            <Show when={item.authFailure}>{failure => <p class="operator-activity-attention">{piAuthFailureTitle(failure())}</p>}</Show>
+            <Show when={item.attention && !item.authFailure}><p class="operator-activity-attention">Needs attention</p></Show>
+            <p class="operator-run-state">Execution: {item.executionStatus} · Cleanup: {item.cleanupStatus} · Collection: {item.collectionStatus}</p>
+            <footer class="operator-card-actions">
+              <Show when={working.has(item.executionStatus)}>
+                <button type="button" class="admin-secondary-button operator-card-remove" disabled={busy() || uncertain() || item.executionStatus === 'cancel-requested'}
+                  aria-label={`Cancel ${item.activityId}`} aria-describedby={id} onClick={() => void perform(() => api.cancelOwnedActivity(item.activityId), 'Cancellation requested. Already-admitted effects cannot be undone.')}>
+                  <Icon path={mdiStopCircleOutline} size={17} aria-hidden="true" />{item.executionStatus === 'cancel-requested' ? 'Stop requested' : 'Cancel run'}</button>
+              </Show>
+              <Show when={item.executionStatus === 'waiting'}><button type="button" class="admin-primary-button" disabled={busy() || uncertain()}
+                aria-label={`Continue ${item.activityId}`} aria-describedby={id} onClick={() => void perform(() => api.continueOwnedActivity(item.activityId), 'Continuation requested with current authorization.')}>
+                <Icon path={mdiPlay} size={17} aria-hidden="true" />Continue</button></Show>
+              <button type="button" class="admin-secondary-button operator-card-open" disabled={busy()} data-view={item.activityId} aria-label={`View ${item.activityId}`}
+                aria-describedby={id} onClick={() => void read(item.activityId, true)}>
+                {item.executionStatus === 'completed' ? 'View result' : working.has(item.executionStatus) ? 'View progress' : 'View details'}
+                <Icon path={mdiChevronRight} size={16} aria-hidden="true" /></button>
+            </footer>
+          </article></li>;
+        }}</For></ul>
       </Show></Show>
     </section>
-    <Show when={detailLoading()}><p class="admin-status-text" role="status">Loading activity detail…</p></Show>
-    <Show when={detail()}>{value => <section class="admin-panel operator-panel"><h2>Activity detail</h2><p>Activity ID: {value().activityId}</p>
-      <p>Execution: {value().executionStatus} · Cleanup: {value().cleanupStatus}</p>
-      <Show when={nativeSelection(value().inferenceSelection)}>{selection => <p>Inference: Pi built-in providers · {selection().provider} / {selection().model} · {nativeReasoningLabel(selection())}</p>}</Show>
-      <Show when={value().authFailure}>{failure => <div role="alert"><p>{piAuthFailureTitle(failure())}</p><p>{piLoginRecoveryCopy}</p></div>}</Show>
-      <Show when={value().checkpoint != null}><h3>Progress</h3><pre class="operator-result">{JSON.stringify(value().checkpoint, null, 2)}</pre></Show>
-      <Show when={value().result != null} fallback={<p>No result available.</p>}><h3>Result</h3><pre class="operator-result">{JSON.stringify(value().result, null, 2)}</pre></Show>
-      <Show when={value().sessionId}><a href={`/app?session=${encodeURIComponent(value().sessionId!)}`}>Open owned session</a></Show>
-      <OperatorActivityDiagnostics activityId={value().activityId} />
-    </section>}</Show>
   </>;
 };
 export default OperatorManagementActivity;

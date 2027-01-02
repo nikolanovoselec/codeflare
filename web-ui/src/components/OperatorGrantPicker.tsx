@@ -20,7 +20,7 @@ const OperatorGrantPicker: Component<{
   const prompt = () => groups() ? 'Search users or groups' : 'Search users';
   const directory = createMemo(() => [...(props.choices?.users ?? []), ...(groups() ? props.choices?.groups ?? [] : [])]);
   const listed = createMemo(() => new Set(directory().map(key)));
-  const selectionLabel = (item: Identity) => listed().has(key(item)) ? label(item)
+  const selectionLabel = (item: Identity) => !props.choices || listed().has(key(item)) ? label(item)
     : `${label(item)} · not listed in this session, retained until removed`;
   const selected = createMemo(() => [...props.value.users, ...props.value.groups]);
   const selectedKeys = createMemo(() => new Set(selected().map(key)));

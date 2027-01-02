@@ -46,6 +46,12 @@ const button = (name: string) => screen.getByRole('button', { name });
 // The unlabelled shade is intentionally outside the accessibility tree. Its actual
 // stacking over a live iframe requires the Chromium hit test, not a jsdom click.
 const shade = () => document.querySelector<HTMLElement>('.operator-activity-backdrop')!;
+// jsdom implements the open attribute but not the native dialog methods or top layer.
+function enableDialog() {
+  const dialog = screen.getByRole('dialog').querySelector('dialog')!;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+}
 async function openInstalled() {
   render(() => <OperatorActivityButton enabled />);
   await fireEvent.click(button('Operator activity'));
@@ -92,14 +98,43 @@ describe('REQ-OPERATOR-086 AC1/7: outside activation and responsive focus', () =
     vi.stubGlobal('innerWidth', 500);
     await fireEvent.resize(window);
     expect(field).toHaveFocus();
-    vi.stubGlobal('confirm', () => false);
+    enableDialog();
     await fireEvent.click(shade());
+    const confirm = await screen.findByRole('alertdialog', { name: 'Discard your changes?' });
+    expect(confirm).toHaveAccessibleDescription(/last saved settings/i);
+    expect(button('Keep editing')).toHaveFocus();
+    await fireEvent.click(button('Keep editing'));
     expect(field).toHaveValue('acme/updated');
     expect(field).toHaveFocus();
-    vi.stubGlobal('confirm', () => true);
     await fireEvent.click(shade());
+    await fireEvent.click(await screen.findByRole('button', { name: 'Discard edits' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(button('Operator activity')).toHaveFocus();
+  });
+
+  it('focuses the named copy settings and lets the owner keep or discard only that editor', async () => {
+    const installed = await openInstalled();
+    const row = within(await installed.findByRole('article', { name: 'Weekly brief' }));
+    const configure = row.getByRole('button', { name: 'Configure' });
+    enableDialog();
+    await fireEvent.click(configure);
+    const heading = await row.findByRole('heading', { name: 'Configure Weekly brief' });
+    expect(heading).toHaveFocus();
+    const field = await row.findByRole('textbox', { name: 'Project' });
+    await fireEvent.input(field, { target: { value: 'acme/draft' } });
+    await fireEvent.click(configure);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(field).toHaveValue('acme/draft');
+    await fireEvent.click(row.getByRole('button', { name: 'Cancel configuration' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Discard edits' }));
+    expect(configure).toHaveFocus();
+    expect(configure).toHaveAttribute('aria-expanded', 'false');
+    expect(row.queryByRole('textbox', { name: 'Project' })).toBeNull();
+    await fireEvent.click(configure);
+    expect(await row.findByRole('textbox', { name: 'Project' })).toHaveValue('acme/web');
+    await fireEvent.click(row.getByRole('button', { name: 'Cancel configuration' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(configure).toHaveFocus();
   });
 
   it('dismisses on a phone backdrop tap without a compatibility mousedown and returns to Profile after its menu closes', async () => {
@@ -161,11 +196,16 @@ describe('REQ-OPERATOR-086 AC1/7: outside activation and responsive focus', () =
     await fireEvent.resize(window);
     expect(prompt).toHaveFocus();
     expect(prompt).toHaveValue(draft);
-    vi.stubGlobal('confirm', () => false);
+    enableDialog();
     await fireEvent.click(shade());
+    const discard = await screen.findByRole('alertdialog');
+    expect(discard).toHaveAccessibleDescription(/draft/i);
+    await fireEvent.keyDown(discard, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(prompt).toHaveValue(draft);
-    vi.stubGlobal('confirm', () => true);
+    expect(prompt).toHaveFocus();
     await fireEvent.keyDown(document, { key: 'Escape' });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Discard edits' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(button('Operator activity')).toHaveFocus();
   });
@@ -211,12 +251,18 @@ it('REQ-OPERATOR-243/249: focuses Cancel and describes the exact scope of each r
     ['Team brief', /Shared.*Release brief.*v1.*only your list.*Shared schedules.*unchanged/i],
   ] as const) {
     const row = within(await installed.findByRole('article', { name }));
-    const remove = row.getByRole('button', { name: /^Remove/ });
+    const actions = within(row.getByRole('group', { name: `Actions for ${name}` }));
+    const remove = actions.getByRole('button', { name: /^Remove/ });
+    expect(remove).toBeVisible();
+    expect(remove).toHaveTextContent(/^Remove$/);
+    expect(actions.getByRole('button', { name: 'Configure' })).toBeVisible();
+    expect(actions.getByRole('button', { name: 'Run once' })).toBeVisible();
     await fireEvent.click(remove);
     const warning = within(row.getByRole('group', { name: `Remove ${name}?` }));
     const cancel = warning.getByRole('button', { name: 'Cancel' });
     await waitFor(() => expect(cancel).toHaveFocus());
-    expect(warning.getByRole('button', { name: 'Confirm removal' })).toHaveAccessibleDescription(effects);
+    const decision = name === 'Team brief' ? 'Remove from my list' : 'Remove copy and settings';
+    expect(warning.getByRole('button', { name: decision })).toHaveAccessibleDescription(effects);
     expect(row.getByRole('button', { name: 'Configure' })).toBeDisabled();
     await fireEvent.click(cancel);
     await waitFor(() => expect(remove).toHaveFocus());

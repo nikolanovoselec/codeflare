@@ -1,28 +1,45 @@
-import { For, Show, createSignal, type Component } from 'solid-js';
-import { mdiCheck, mdiCheckCircleOutline, mdiTagOutline } from '@mdi/js';
-import { listSubmissions, reviewSubmission, type ManagementChoices, type SubmissionReview } from '../api/operator-management';
+import { Show, createSignal, createUniqueId, type Component } from 'solid-js';
+import { mdiArrowRight, mdiCheck, mdiCheckCircleOutline, mdiChevronLeft, mdiSendOutline } from '@mdi/js';
+import { OperatorMark } from './OperatorCardTitle';
+import { getSubmissionReview, reviewSubmission, type ManagementChoices, type SubmissionReview, type SubmissionSummary } from '../api/operator-management';
 import { createRequest } from '../hooks/createRequest';
 import Icon from './Icon';
 import OperatorPublication, { SubmittedPackageFacts, type AudiencePicker } from './OperatorPublication';
-import OperatorActivityPages from './OperatorActivityPages';
+import OperatorSubmissionQueue from './OperatorSubmissionQueue';
+import '../styles/operator-submissions.css';
 
 const OperatorSubmissions: Component<{
   Picker: AudiencePicker; choices?: ManagementChoices; choicesError: boolean; retryChoices: () => void;
   busy: boolean; setBusy: (busy: boolean) => void;
 }> = props => {
-  const [cursor, setCursor] = createSignal<string | null>(null);
-  const [previous, setPrevious] = createSignal<Array<string | null>>([]);
+  const [selected, setSelected] = createSignal<SubmissionSummary | null>(null);
+  const [revision, setRevision] = createSignal(0);
+  const [published, setPublished] = createSignal<string | null>(null);
+  const [requesting, setRequesting] = createSignal(false);
+  let trigger: HTMLButtonElement | undefined;
+  let back: HTMLButtonElement | undefined;
+  let refresh: HTMLButtonElement | undefined;
   const [target, setTarget] = createSignal('');
   const [notice, setNotice] = createSignal('');
   const [uncertain, setUncertain] = createSignal(false);
-  const { data: page, loading, failed, refetch } = createRequest(() => ({ cursor: cursor() }), value => listSubmissions(value.cursor),
-    () => setUncertain(false));
+  const { data: current, loading, failed, refetch } = createRequest(selected, getSubmissionReview, () => { setUncertain(false); setRequesting(false); });
   const locked = () => props.busy || loading() || uncertain();
+  const select = (item: SubmissionSummary, button: HTMLButtonElement, live: string | null) => {
+    if (props.busy || uncertain() || requesting()) return;
+    trigger = button; setSelected(item); setPublished(live); setNotice('');
+    queueMicrotask(() => back?.focus());
+  };
+  const close = () => {
+    if (props.busy) return;
+    setSelected(null); setUncertain(false); setRequesting(false); setNotice('');
+    queueMicrotask(() => (trigger?.isConnected ? trigger : refresh)?.focus());
+  };
   const perform = async (id: string, action: () => Promise<unknown>, message: string) => {
     if (locked()) return;
     setTarget(id); props.setBusy(true); setNotice('');
     try {
       await action();
+      setRevision(value => value + 1);
       if (await refetch()) setNotice(message);
     } catch { setUncertain(true); }
     finally { props.setBusy(false); }
@@ -38,27 +55,49 @@ const OperatorSubmissions: Component<{
   };
   return <section class="operator-submissions" aria-label="Submissions">
     <div class="operator-section-heading"><h2>Submissions</h2>
-      <button type="button" class="admin-secondary-button" disabled={props.busy || loading()} onClick={() => { setNotice(''); void refetch(); }}>Refresh submissions</button>
+      <button ref={refresh} type="button" class="admin-secondary-button" disabled={props.busy || loading() || requesting() && !uncertain()} onClick={() => {
+        setNotice(''); setPublished(null); setRequesting(false); setRevision(value => value + 1); if (selected()) void refetch();
+      }}>Refresh submissions</button>
     </div>
-    <Show when={notice() && !page()?.items.some(item => item.id === target())}><p role="status">{notice()}</p></Show>
-    <Show when={!loading()} fallback={<p class="operator-activity-state" role="status">Loading submissions…</p>}>
-      <Show when={!failed()} fallback={<p class="operator-activity-state" role="alert">Submissions unavailable. Refresh to try again.</p>}>
-        <Show when={!page()?.items.length}><p class="operator-activity-state" role="status">No submissions on this page.</p></Show>
-        <Show when={props.choicesError && page()?.items.some(item => item.status === 'approved' && item.valid)}>
+    <div class="operator-review-workspace" data-selected={!!selected()}>
+      <OperatorSubmissionQueue revision={revision()} selectedId={selected()?.operatorId} select={select} locked={props.busy || uncertain() || requesting()} />
+      <Show when={selected()}><div class="operator-version-detail">
+        <button ref={back} type="button" class="admin-secondary-button" disabled={props.busy || requesting() && !uncertain()} onClick={close}>
+          <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />Back to submissions</button>
+        <Show when={loading()}><p role="status" class="operator-activity-state">Checking the selected version…</p></Show>
+        <Show when={failed()}><p role="alert" class="operator-activity-state">Version unavailable. Refresh submissions to try again.</p></Show>
+        <Show when={props.choicesError && current()?.status === 'approved' && current()?.valid}>
           <div class="operator-message" role="alert"><p>Audience choices are unavailable.</p>
             <button type="button" class="admin-secondary-button" disabled={props.busy} onClick={() => void props.retryChoices()}>Retry choices</button>
           </div>
         </Show>
-        <For each={page()?.items}>{item => {
+        <Show when={current()} keyed>{item => {
           const [feedback, setFeedback] = createSignal('');
+          const help = createUniqueId();
+          let field: HTMLTextAreaElement | undefined;
+          let request: HTMLButtonElement | undefined;
+          const showFeedback = (value: boolean) => {
+            if (locked()) return;
+            setFeedback(''); setRequesting(value);
+            queueMicrotask(() => (value ? field : request)?.focus());
+          };
           const detail = { operator: { id: item.operatorId, revision: item.operatorRevision, name: item.name, repositoryUrl: item.repositoryUrl ?? '' },
             releases: [item], catalog: { controlsRevision: item.controlsRevision, publications: item.publication ? [item.publication] : [] } };
           return <article class="admin-panel operator-panel operator-publication" aria-label={`Review ${item.name} ${item.version}`}>
-            <header class="operator-publication-version"><Icon path={mdiTagOutline} size={20} aria-hidden="true" />
+            <header class="operator-publication-version"><OperatorMark kind={item.source === 'local-build' ? 'local' : 'dispatcher'} />
               <div><h3>{item.name} <span>{item.version}</span></h3><small>SHA-256 · {item.bundleDigest.slice(0, 8)}…{item.bundleDigest.slice(-8)}</small></div>
               <span class={item.status !== 'approved' ? 'is-pending' : undefined}>{item.status === 'pending' ? 'In review' : item.status === 'changes' ? 'Changes requested' : 'Approved'}</span>
             </header>
-            <h4>{item.catalogUpdate ? 'Administrator Catalog update' : 'Release review'}</h4><SubmittedPackageFacts item={item} changes={item.changes} />
+            <Show when={!requesting()}>
+            <h4>{item.catalogUpdate ? 'Administrator Catalog update' : selected()?.update ? 'New in this version' : 'Release review'}</h4>
+            <Show when={item.status === 'pending' && published()}>{live =>
+              <div class="operator-version-comparison" role="group" aria-label="Version comparison">
+                <div><small>Published</small><strong>{live()}</strong></div>
+                <Icon path={mdiArrowRight} size={18} aria-hidden="true" />
+                <div><small>Submitted</small><strong>{item.version}</strong></div>
+              </div>}
+            </Show>
+            <SubmittedPackageFacts item={item} changes={item.changes} />
             <Show when={item.valid} fallback={<p role="alert">Package or capability checks failed. This version cannot be published.</p>}>
               <p class="operator-submission-verified"><Icon path={mdiCheckCircleOutline} size={16} aria-hidden="true" />Package and capability checks passed</p>
             </Show>
@@ -72,14 +111,26 @@ const OperatorSubmissions: Component<{
               </details>
             </section>}</Show>
             <Show when={item.feedback}><p>Feedback: {item.feedback}</p></Show>
+            </Show>
             <Show when={item.status === 'pending'}>
-              <label class="admin-form-field">Feedback for changes<textarea rows="2" maxlength="2048" disabled={locked()}
-                value={feedback()} onInput={event => setFeedback(event.currentTarget.value)} /></label>
-              <p>Approving this version does not publish it.</p>
-              <div class="operator-actions"><button type="button" class="admin-secondary-button" disabled={locked() || !feedback().trim()}
-                onClick={() => decide(item, feedback())}>Request changes</button>
-                <button type="button" class="admin-primary-button" disabled={locked() || !item.valid || !!feedback().trim()}
-                  onClick={() => decide(item)}><Icon path={mdiCheck} size={16} aria-hidden="true" />Approve {item.version}</button></div>
+              <Show when={requesting()} fallback={<>
+                <p>Approving {item.version} does not publish it.</p>
+                <div class="operator-actions">
+                  <button type="button" ref={request} class="admin-secondary-button" disabled={locked()} onClick={() => showFeedback(true)}>Request changes</button>
+                  <button type="button" class="admin-primary-button" disabled={locked() || !item.valid}
+                    onClick={() => decide(item)}><Icon path={mdiCheck} size={16} aria-hidden="true" />Approve {item.version}</button>
+                </div>
+              </>}>
+                <h4>Request changes</h4>
+                <label class="admin-form-field">Feedback for the creator<textarea ref={field} rows="5" maxlength="2048" aria-describedby={help} disabled={locked()}
+                  value={feedback()} onInput={event => setFeedback(event.currentTarget.value)} /></label>
+                <p id={help}>Applies only to {item.version}. The creator can see this feedback. Published versions stay available.</p>
+                <div class="operator-actions">
+                  <button type="button" class="admin-secondary-button" disabled={locked()} onClick={() => showFeedback(false)}>Cancel</button>
+                  <button type="button" class="admin-primary-button" disabled={locked() || !feedback().trim()} onClick={() => decide(item, feedback())}>
+                    <Icon path={mdiSendOutline} size={16} aria-hidden="true" />Request changes</button>
+                </div>
+              </Show>
             </Show>
             <Show when={item.status === 'approved' && (item.valid || item.publication)}>
               <OperatorPublication inSubmission Picker={props.Picker} detail={detail} choices={item.valid ? props.choices : undefined}
@@ -91,12 +142,9 @@ const OperatorSubmissions: Component<{
               <Show when={notice()}><p class="operator-message" data-state="saved" role="status">{notice()}</p></Show>
             </Show>
           </article>;
-        }}</For>
-        <Show when={!locked()}><OperatorActivityPages label="Submission pages" hasNewer={previous().length > 0} hasNext={!!page()?.cursor}
-          onNewer={() => { setNotice(''); setCursor(previous()[previous().length - 1] ?? null); setPrevious(values => values.slice(0, -1)); }}
-          onNext={() => { setNotice(''); setPrevious(values => [...values, cursor()]); setCursor(page()!.cursor); }} /></Show>
-      </Show>
-    </Show>
+        }}</Show>
+      </div></Show>
+    </div>
   </section>;
 };
 export default OperatorSubmissions;

@@ -81,7 +81,9 @@ describe('REQ-OPERATOR-049: operator task hierarchy', () => {
     document.head.append(styles);
     try {
       serve = url => url.pathname.endsWith('/access')
-        ? json({ revision: 1, managers: grant, ceiling: choices.ceiling }) : json({ items: [], cursor: null });
+        ? json({ revision: 1, managers: grant, ceiling: choices.ceiling })
+        : url.searchParams.get('view') === 'operators' ? json({ items: [], cursor: null, totals: { all: 0, pending: 0, approved: 0 } })
+          : json({ items: [], cursor: null });
       render(() => <><div class="admin-panel-heading"><h2>Reference section</h2></div>
         <span style={{ color: 'var(--color-accent)' }}>Selected accent</span><OperatorManagement isAdmin /></>);
       const reference = getComputedStyle(screen.getByText('Reference section'));
@@ -105,6 +107,7 @@ describe('REQ-OPERATOR-049: operator task hierarchy', () => {
           expect(catalog.getByText(/manage shared registrations or inspect approved submissions/i)).toBeVisible();
           expect(getComputedStyle(await catalog.findByText(/no operators match/i)).textAlign).toBe('center');
         } else if (label === 'Access & Permissions') {
+          await fireEvent.click(await screen.findByRole('button', { name: 'Capability limits' }));
           expect(getComputedStyle(await screen.findByText(/upper limits.*not.*run/i)).textAlign).not.toBe('center');
         } else {
           const empty = await screen.findByText(label === 'Submissions' ? /no submissions on this page/i : /no owned activity/i);
@@ -417,6 +420,8 @@ describe('REQ-OPERATOR-049: operator task hierarchy', () => {
     serve = url => url.pathname.endsWith('/access')
       ? json({ revision: 1, managers: grant, ceiling: choices.ceiling }) : json({ items: [], cursor: null });
     render(() => <ManagementAccessPanel />);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Capability limits' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Advanced limits' }));
     const advanced = await screen.findByText('Conductor request IDs (advanced)', { selector: 'summary' });
     fireEvent.click(advanced);
     expect(advanced.parentElement).toHaveTextContent(/not create a session or configure storage/i);

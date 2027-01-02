@@ -207,10 +207,12 @@ describe('Dispatcher operator-owned capacities', () => {
 if (partition === 'controls') describe('Dispatcher source response allowance', () => {
   it.each([1048577, Number.MAX_SAFE_INTEGER])('REQ-OPERATOR-045/049: source capacity %i roundtrips through the hierarchy while guidance recommends 1 MiB', async limit => {
     render(() => <ManagementAccessPanel />);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Capability limits' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Advanced limits' }));
     const environment = await screen.findByRole('spinbutton', { name: 'Largest Dispatcher source response (bytes)' });
     fireEvent.input(environment, { target: { value: String(limit) } });
-    expect(screen.getByRole('button', { name: 'Save management access' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Save management access' }));
+    expect(screen.getByRole('button', { name: 'Save limits' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
     await screen.findByText('Management access saved. Operator ownership and invocation grants remain separate.');
     expect(access.ceiling.sourceResponseBytes).toBe(limit);
     expect(environment).toHaveValue(limit);
@@ -606,27 +608,31 @@ if (partition === 'controls') describe('Dispatcher source response allowance', (
 
   it.each(['', '0', '-1', '1.5', '9007199254740992'])('rejects Environment value %s outside the supported integer allowance', async value => {
     render(() => <ManagementAccessPanel />);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Capability limits' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Advanced limits' }));
     const field = await screen.findByRole('spinbutton', { name: 'Largest Dispatcher source response (bytes)' });
     fireEvent.input(field, { target: { value } });
-    expect(screen.getByRole('button', { name: 'Save management access' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save limits' })).toBeDisabled();
   });
 
   it('edits Environment bytes, preserves other ceiling fields and locks stale saves', async () => {
     delete access.ceiling.sourceResponseBytes;
     render(() => <ManagementAccessPanel />);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Capability limits' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Advanced limits' }));
     const field = await screen.findByRole('spinbutton', { name: 'Largest Dispatcher source response (bytes)' });
     expect(field).toHaveValue(1048576);
-    fireEvent.click(screen.getByRole('button', { name: 'Save management access' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
     await screen.findByText('Management access saved. Operator ownership and invocation grants remain separate.');
     expect(saved.ceiling).toEqual({ capabilities: ['fetch'], resourceProfileIds: [] });
     fireEvent.input(field, { target: { value: '262144' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save management access' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
     await waitFor(() => expect(saved.ceiling?.sourceResponseBytes).toBe(262144));
     expect(saved.managers).toEqual(grant);
     rejectSave = true;
     await waitFor(() => expect(field).toBeEnabled());
     fireEvent.input(field, { target: { value: '131072' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save management access' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
     await screen.findByRole('alert');
     expect(field).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh management access' }));

@@ -6,6 +6,26 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2027-01-02
 
+- [REQ-OPERATOR-234](operators.md#req-operator-234-administrator-catalog-publication), [240](operators.md#req-operator-240-personal-schedule-consent), [248](operators.md#req-operator-248-personal-catalog-updates): confirm exact-version withdrawals, review schedule authority before activation and open settings only on confirmed batch results.
+
+- [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface): summarize independent permissions, stage one audience at a time and separate environment, source-specific and advanced limits without changing the saved policy contract. Group owned activity by run and return focus from detail to its card.
+
+- [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction), [238](operators.md#req-operator-238-owner-delegation-to-a-coding-session): show the active chat and request scope before sending, and make selected package files visible and removable before private import.
+
+- [REQ-OPERATOR-235](operators.md#req-operator-235-personal-catalog-activation), [086](operators.md#req-operator-086-dropdown-runs-and-installed-workspace): pair each release with its origin and review action, and each run with its target, status and result or diagnosis. Keep the named copy and settings together on wide screens. Protect drafts with a focused Keep editing / Discard edits dialog.
+
+- [REQ-OPERATOR-242](operators.md#req-operator-242-administrator-catalog-inventory-and-labels): keep the initial administrator inventory independent of setup previews, cancel superseded reads and surface slow requests with numeric stage timings.
+
+- [REQ-OPERATOR-237](operators.md#req-operator-237-administrator-submission-review): group the human queue by Operator before paging. Filter, expand version history, compare the live and submitted versions and review one exact release. Request changes has a separate feedback step. The agent cursor is unchanged.
+
+- [REQ-OPERATOR-249](operators.md#req-operator-249-shared-installation-dismissal): put Remove in each Operator's action row next to Configure and Run once, with separate personal and shared confirmation language.
+
+- [REQ-MOB-021 AC3](terminal.md#req-mob-021-terminal-follows-visible-container-changes): reclaim the xterm scrollbar gutter in Regular and Fullscreen. Keep scrollback and the renderer's final column across resize and buffer switches.
+
+- [REQ-OPERATOR-059](operators.md#req-operator-059-new-activity-observation): Count active and actionable runs, personal updates, returned changes and administrator reviews once on Operators. Show scoped counts on the corresponding tabs without refreshing open work.
+
+- [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface): Show saved permissions while current directory choices load, without waiting for Dispatcher routing or model settings. Keep editing locked until both reads succeed.
+
 - [REQ-OPS-054](operations.md#req-ops-054-committed-npm-runtime-lock-integrity): Require `ws` 8.x ≥8.23.4 in Landing, root and workflow Wrangler locks so test dependencies cannot reintroduce either WebSocket advisory.
 
 - [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface), [REQ-OPERATOR-086](operators.md#req-operator-086-dropdown-runs-and-installed-workspace): Operator screens follow your type size and accent, with larger touch targets and keyboard navigation. Review actions, permission changes and save results stay beside the copy or submission they affect.

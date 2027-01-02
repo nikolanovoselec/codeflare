@@ -1152,6 +1152,8 @@ Decorative WebGL canvases retire permanently on coarse-pointer backgrounding or 
 
 #### FitAddon Management
 
+Regular and Fullscreen use the full grid width. `scrollbar.showScrollbar: false` disables xterm's gutter without disabling scrollback. Keep the fit add-on paired with the pinned xterm release: older fitters subtract a scrollbar even if it is hidden. Fullscreen's own indicator stays in the last terminal column.
+
 Browser events own keyboard geometry; refitting is not a continuous keyboard-state poll. Initial fitting retries a zero-height container for at most 20 animation frames. Keyboard refit (150-ms debounce), active-state RAF, ResizeObserver RAF and Herdr visibility-return RAF coordinate. A timer ID (`kbDebounceTimer`), not boolean, suppresses competing observer fits and clears safely on cancellation. Every fit requires mounted nonzero-height container; visibility return also requires visible document.
 
 Keyboard refits and activation explicitly own mobile bottom anchoring; terminal output writes have no anchoring callback, and generic scroll correction stays inactive while a touch keyboard is open. Mobile open keyboard intentionally fit/bottom-anchors using buffer-authoritative `scrollBufferToBottom()`. Herdr Pi fullscreen history instead receives trusted End after pane activation and before opening focus; already-open taps preserve viewport. Without keyboard, fit preserves manual reader position and follows bottom only if previously there.

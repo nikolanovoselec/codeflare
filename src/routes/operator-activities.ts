@@ -124,6 +124,21 @@ app.post('/installations/:installationId/dismiss', requireMutationCsrf, bodyLimi
   return c.json({ id, removed: true });
 });
 
+// An administrator can review submissions without permission to run Operators. Establish
+// the platform role independently of the verified human before returning any counts.
+app.get('/notifications/counts', async c => {
+  if (new URL(c.req.url).search) return c.json({ error: 'Invalid notification request' }, 400);
+  const { human, sessionJwt } = c.get('operatorHuman');
+  const { user } = await authenticateRequest(c.req.raw, c.env);
+  const controls = c.get('controls');
+  if (user.email.toLowerCase() !== human.email.toLowerCase() || c.req.raw.signal.aborted
+    || sessionJwt !== undefined && (controls.managers.groups.length || controls.boundaryActions?.length)) return c.notFound();
+  const platformAdmin = user.role === 'admin';
+  if (!platformAdmin && !c.get('rights').sharedUse) return c.notFound();
+  const counts = await c.get('registry').operatorNotifications({ human, platformAdmin });
+  return counts ? c.json(counts) : c.notFound();
+});
+
 app.use('*', async (c, next) => {
   // Managers may inspect assigned shared installations. They never inherit a private run or history.
   if (!c.get('rights').sharedUse && !(c.req.method === 'GET' && c.req.path.endsWith('/installations'))) return c.notFound();
