@@ -22,7 +22,7 @@ const claimsSchema = z.strictObject({
   issuedAt: z.number().int().nonnegative(), expiresAt: z.number().int().positive(),
 });
 /** Server-issued, original-lifetime scheduling consent; never part of the child projection. */
-export const operatorDelegationSchema = z.strictObject({ version: z.literal(1),
+export const operatorDelegationSchema = z.strictObject({ version: z.literal(1), catalogReview: z.literal(true).optional(),
   routingGroups: z.array(z.string().min(1).max(256)).max(1024) });
 export type OperatorDelegation = z.infer<typeof operatorDelegationSchema>;
 export type OperatorExecutionAuthority = OperatorCredential & {

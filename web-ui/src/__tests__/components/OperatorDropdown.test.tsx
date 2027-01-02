@@ -573,6 +573,18 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
     expect(await screen.findByRole('button', { name: 'Check for a newer release' })).toBeVisible();
   });
+  it('REQ-OPERATOR-247: names the delegated decision before starting a review schedule', async () => {
+    server.installations = [installation({ origin: 'catalog', canManage: false, automaticRuns: true, automaticRunStatus: 'inactive',
+      requestedCapabilities: ['catalog-review'], canActivateAutomaticRuns: true, repetitionIntervalSeconds: 1800 })];
+    await open('My Operators');
+    const start = await screen.findByRole('button', { name: 'Delegate review and activate' });
+    expect(screen.getByText(/approve submitted versions.*flag concerns.*cannot publish or install/i)).toBeVisible();
+    expect(server.mutations).toEqual([]);
+    await fireEvent.click(start);
+    await waitFor(() => expect(server.mutations).toEqual([
+      { kind: 'activate', command: { installationId: 'install-1', revision: 7, catalogReview: true } },
+    ]));
+  });
   it('REQ-OPERATOR-209/216: expired personal consent requires reauthorization and an uncertain response needs refresh before stopping', async () => {
     const pin = installation({ origin: 'catalog', canManage: false, automaticRuns: true, automaticRunStatus: 'expired',
       canActivateAutomaticRuns: true, repetitionIntervalSeconds: 1800 });

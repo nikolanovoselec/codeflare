@@ -15,6 +15,13 @@ type PublicationDetail = { operator: Pick<ManagementDetail['operator'], 'id' | '
   catalog: ManagementDetail['catalog']; releases: PublicationRelease[] };
 const versionLabel = (item: PublicationRelease) => 'githubReleaseId' in item
   ? item.tagName ?? item.version ?? `Release #${item.githubReleaseId}` : item.version;
+export function catalogStatus(publication: SubmissionReview['publication']) {
+  const audience = publication?.audience;
+  if (!audience) return 'Not published';
+  if (audience.mode === 'nobody') return 'Withdrawn';
+  return audience.mode === 'everyone' ? 'Published · Everyone with Operator access'
+    : `Published · ${audience.users.length + audience.groups.length} selected`;
+}
 function audienceLabel(audience?: Audience) {
   if (!audience || audience.mode === 'nobody') return 'No audience. Publishing applies only to this version.';
   if (audience.mode === 'everyone') return 'Everyone with Operator access';
@@ -54,6 +61,8 @@ const OperatorPublication: Component<{
   const valid = () => eligible() && !!props.choices && (draft().mode === 'everyone' || draft().mode === 'selected'
     && !!(draft().users.length || (groups() && draft().groups.length)));
   createEffect(() => props.detail, () => { setEditing(false); setDraft(empty()); });
+  // A new Catalog approval must not leave the editor targeting an earlier audience.
+  createEffect(() => versions()[0]?.id, () => { setSelected(''); });
   const save = (audience: Audience) => {
     const pin = release();
     const { operator, catalog } = props.detail;

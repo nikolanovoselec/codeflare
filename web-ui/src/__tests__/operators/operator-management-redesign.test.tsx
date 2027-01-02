@@ -43,6 +43,35 @@ async function open() {
 }
 
 describe('REQ-OPERATOR-049: operator task hierarchy', () => {
+  it('an administrator can require one assignment without activating or scheduling it', async () => {
+    const changes: unknown[] = [];
+    let saved = { persistent: false, persistenceRevision: 0 };
+    serve = (url, init) => {
+      if (init?.method === 'POST') {
+        changes.push([url.pathname, JSON.parse(String(init.body))]);
+        saved = { persistent: true, persistenceRevision: 1 };
+        return json(saved);
+      }
+      return url.pathname.endsWith('/operator-1') ? json({ operator, releases: [release],
+        installations: [{ ...installed, ...saved }], grants: { managers: grant, invokers: grant } })
+        : json({ items: [operator], cursor: null });
+    };
+    render(() => <OperatorManagement isAdmin />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage Conductor Review' }));
+    const toggle = await screen.findByRole('switch', { name: 'Persistent' });
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(/My Operators/);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Persistent' })).toBeChecked());
+    expect(changes).toEqual([['/api/operator-management/installations/installation-1/persistence', {
+      revision: 2, operatorRevision: 3, persistenceRevision: 0, persistent: true }]]);
+  });
+
+  it('does not offer Persistent to a delegated manager', async () => {
+    await open();
+    expect(screen.queryByRole('switch', { name: 'Persistent' })).toBeNull();
+  });
+
   it('REQ-OPERATOR-008/049: uses Administration section typography and centered navigation across all four admin views', async () => {
     // Exercise the cascade on visible controls. Actual line wrapping and hit targets need viewport acceptance.
     const styles = document.createElement('style');
@@ -72,7 +101,7 @@ describe('REQ-OPERATOR-049: operator task hierarchy', () => {
         expect(nav.getAllByRole('link').filter(item => item !== link).every(item => getComputedStyle(item).color !== accent)).toBe(true);
         if (label === 'Catalog') {
           const catalog = within(screen.getByRole('region', { name: 'Operator catalog' }));
-          expect(catalog.getByText(/installing a version does not enable/i)).toBeVisible();
+          expect(catalog.getByText(/manage shared registrations or inspect approved submissions/i)).toBeVisible();
           expect(getComputedStyle(await catalog.findByText(/no operators match/i)).textAlign).toBe('center');
         } else if (label === 'Access & Permissions') {
           expect(getComputedStyle(await screen.findByText(/upper limits.*not.*run/i)).textAlign).not.toBe('center');

@@ -6,9 +6,10 @@ import * as api from '../api/operator-management';
 import { capabilityTitle, denied, failure, isCloudflareChallenge } from '../lib/operator-presentation';
 import { ApiError } from '../api/fetch-helper';
 import OperatorManagementActivity from './OperatorManagementActivity';
-import OperatorPublication, { type AudiencePicker } from './OperatorPublication';
+import OperatorPublication, { catalogStatus, type AudiencePicker } from './OperatorPublication';
 import OperatorGrantPicker from './OperatorGrantPicker';
 import OperatorSubmissions from './OperatorSubmissions';
+import OperatorCatalogUpdates, { CatalogUpdateChecks, CatalogUpdateStatus, catalogUpdateFailure, createCatalogUpdates } from './OperatorCatalogUpdates';
 import { activateApplicationRuns } from '../api/operator-activities';
 import { runSettingsHelp, runSettingsSaved } from './OperatorRunSettings';
 import OperatorApplicationFields from './OperatorApplicationFields';
@@ -77,7 +78,7 @@ const CatalogDisplayName: Component<{ detail: api.CatalogDetail; locked: boolean
   perform: (action: () => Promise<unknown>, message: string, section: string) => Promise<void> }> = props => {
   const [draft, setDraft] = createSignal('');
   const current = () => name(props.detail.operator);
-  createEffect(() => props.detail, () => { setDraft(current()); });
+  createEffect(() => props.detail, detail => { setDraft(name(detail.operator)); });
   const valid = () => !props.locked && !!props.detail.catalog && !!draft().trim() && draft().trim().length <= 256 && draft().trim() !== current();
   function save() {
     const { operator, catalog } = props.detail;
@@ -100,13 +101,6 @@ const CatalogDisplayName: Component<{ detail: api.CatalogDetail; locked: boolean
   </form>;
 };
 
-function catalogStatus(publication: api.SubmissionReview['publication']) {
-  const audience = publication?.audience;
-  if (!audience) return 'Not published';
-  if (audience.mode === 'nobody') return 'Withdrawn';
-  return audience.mode === 'everyone' ? 'Published · Everyone with Operator access'
-    : `Published · ${audience.users.length + audience.groups.length} selected`;
-}
 function catalogMetadata(operator: api.ManagementSummary) {
   if ('catalogOnly' in operator) return <>
     <span>Approved submission</span><span>{operator.version}</span><span>{catalogStatus(operator.publication)}</span>
@@ -138,6 +132,11 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   const [search, setSearch] = createSignal(initialQuery.query);
   const [searchOpen, setSearchOpen] = createSignal(!!(initialQuery.query || initialQuery.profile || initialQuery.state));
   const [items, setItems] = createSignal<api.ManagementSummary[]>([]);
+  const updates = createCatalogUpdates();
+  const rowAction = (operator: api.ManagementSummary) => {
+    if (!('catalogOnly' in operator)) return 'Manage';
+    return updates.checking() !== operator.id && updates.result(operator)?.status === 'available' ? 'Review update' : 'Inspect';
+  };
   const [cursor, setCursor] = createSignal<string | null>(null);
   const [loading, setLoading] = createSignal(true);
   const [catalogError, setCatalogError] = createSignal<unknown>();
@@ -194,10 +193,12 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   }
   function navigate(id: string) {
     if (recoveryPending()) return;
+    updates.stop();
     cancelSearch(); setRegistering(false); setPat(''); setError(''); setNotice(''); setStale(false);
     setSelected(id); syncUrl(id, query()); queueMicrotask(() => heading?.focus());
   }
   const popstate = () => {
+    updates.reset();
     const url = initial();
     setSelected(url.searchParams.get('operator') ?? '');
     const invoke = url.searchParams.get('invoke') ?? '';
@@ -215,7 +216,8 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     window.addEventListener('popstate', popstate);
     return () => { active = false; cancelSearch(); setPat(''); window.removeEventListener('popstate', popstate); };
   });
-  async function loadCatalog(filter: api.CatalogQuery) {
+  async function loadCatalog(filter: api.CatalogQuery, refreshedOperator?: string) {
+    updates.reset(refreshedOperator);
     const sequence = ++listRequest;
     setLoading(true); setCatalogError(undefined); setItems([]); setCursor(null);
     try {
@@ -255,7 +257,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   createEffect(() => catalogVisible() ? query() : null, filters => { if (filters) void loadCatalog({ ...filters }); });
   createEffect(() => catalogVisible() ? selected() : null, id => { if (id !== null) void loadDetail(id, true); });
   async function refresh() {
-    const [catalog, current] = await Promise.all([loadCatalog(query()), loadDetail(selected()), loadChoices()]);
+    const [catalog, current] = await Promise.all([loadCatalog(query(), selected()), loadDetail(selected()), loadChoices()]);
     if (active && catalog && current) { setStale(false); setError(''); }
   }
   async function perform(action: () => Promise<unknown>, message: string, section = '') {
@@ -267,9 +269,10 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
       if (active) { setNotice(message); await refresh(); }
     } catch (cause) {
       if (active) {
+        if (section === 'catalog-update') updates.reset(selected());
         setError(section === 'operator-capabilities' && cause instanceof ApiError && cause.status === 400
           ? 'Operator capabilities must fit current Environment limits. Refresh and review before trying again.'
-          : failure(cause, true)); setStale(true);
+          : section === 'catalog-update' ? catalogUpdateFailure(cause, true) : failure(cause, true)); setStale(true);
         if (denied(cause)) { setDetail(undefined); setDetailError(cause); setCatalogError(cause); setItems([]); setRegistering(false); }
       }
     } finally { if (active) { setPat(''); setBusy(false); } }
@@ -305,6 +308,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     if (recoveryPending() || busy()) { event.preventDefault(); return; }
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    updates.reset();
     cancelSearch(); setActivityView(view === 'activity'); setSubmissions(view === 'submissions'); setAccessOpen(view === 'permissions');
     setSelected(''); setInvocationId(''); setRegistering(false); setPat('');
     if (view === 'catalog') {
@@ -344,6 +348,9 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
           <section class="admin-panel operator-panel" aria-label="Operator overview">
             <div class="operator-identity"><h2>{name(value().operator)}</h2><span class="settings-beta-badge operator-type-pill">Dispatcher</span></div>
             <p class="admin-help-text">Approved submission. Choose an audience separately for each version.</p>
+            <OperatorCatalogUpdates detail={value()} updates={updates} locked={locked()} perform={perform} refresh={refresh}>
+              {feedback('catalog-update')}
+            </OperatorCatalogUpdates>
             <CatalogDisplayName detail={value()} locked={locked()} perform={perform}>{feedback('display-name')}</CatalogDisplayName>
           </section>
           <OperatorPublication Picker={GrantFields} detail={value()} choices={choices()} locked={locked()} perform={perform}>
@@ -358,7 +365,8 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
               <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={mdiLayersSearch} /></svg></button>
             <Show when={!denied(catalogError()) && choices()?.canRegister !== false}><button ref={registerButton} class="admin-primary-button" disabled={busy()} onClick={register}>Register operator</button></Show>
           </div></div>
-          <p>Choose a verified operator. Installing a version does not enable new runs.</p>
+          <p>{props.isAdmin ? 'Manage shared registrations or inspect approved submissions. Each version has its own audience.'
+            : 'Choose a verified operator. Installing a version does not enable new runs.'}</p>
           <Show when={searchOpen()}><div id="operator-search" class="admin-form-grid">
             <label class="admin-form-field"><span>Search operators</span><input ref={searchInput} type="search" maxlength="256" value={search()} onInput={event => typeSearch(event.currentTarget.value)} /></label>
             <label class="admin-form-field"><span>Category</span><select value={query().profile ?? ''} onChange={event => filter('profile', event.currentTarget.value)}>
@@ -372,11 +380,13 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
             <Show when={denied(catalogError()) && !isCloudflareChallenge(catalogError())}><a href="/auth/logout" rel="external">Sign in again</a></Show></div></Show>
           <Show when={!loading() && !catalogError()}>
             <Show when={items().length} fallback={<p role="status" class="operator-activity-state">No operators match this catalog view.</p>}>
+              <Show when={props.isAdmin}><CatalogUpdateChecks items={items()} updates={updates} locked={locked()} refresh={refresh} /></Show>
               <ul class="operator-list"><For each={items()}>{operator => <li class="admin-area-row">
                 <div><div class="operator-identity"><strong>{name(operator)}</strong><span class="settings-beta-badge operator-type-pill">{category(operator)}</span></div><p class="admin-help-text">{operator.description || 'Open this operator to review its verified versions and purpose.'}</p>
-                  <div class="operator-catalog-meta">{catalogMetadata(operator)}</div></div>
-                <button class="admin-secondary-button" disabled={busy()} aria-label={`${'catalogOnly' in operator ? 'Inspect' : 'Manage'} ${name(operator)}`}
-                  onClick={() => navigate(operator.id)}>{'catalogOnly' in operator ? 'Inspect' : 'Manage'}</button>
+                  <div class="operator-catalog-meta"><Show when={props.isAdmin && !('catalogOnly' in operator)}><span>Shared registration</span></Show>{catalogMetadata(operator)}</div>
+                  <Show when={props.isAdmin}><CatalogUpdateStatus operator={operator} updates={updates} /></Show></div>
+                <button class={rowAction(operator) === 'Review update' ? 'admin-primary-button' : 'admin-secondary-button'} disabled={busy()} aria-label={`${rowAction(operator)} ${name(operator)}`}
+                  onClick={() => navigate(operator.id)}>{rowAction(operator)}</button>
               </li>}</For></ul>
             </Show>
             <Show when={query().cursor || cursor()}><nav class="operator-actions" aria-label="Catalog pages"><Show when={query().cursor}>
@@ -438,6 +448,7 @@ const capabilityHelp: Record<string, string> = {
   session: 'Use an authorized session within its selected scope.',
   pi: 'Run the installed coding-agent interface within an authorized session.',
   storage: 'Use authorized, scoped storage.',
+  'catalog-review': 'Allow assigned managers to delegate approval or escalation on a personal Catalog schedule. No publication or installation.',
   inference: 'Use the invoking person’s permitted inference route.',
   fetch: 'Make parent-mediated requests allowed by the current human and operator policies; not unrestricted network access.',
 };
@@ -666,6 +677,15 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
   const canChangeAvailability = () => !props.locked && !!installation()
     && (deactivate() || currentRelease()?.approved === true
       && (!savedAutomatic() || automaticConsentEligible() && validRunSettings() && !dirtyRunSettings()));
+  const changePersistence = (persistent: boolean) => {
+    const selected = installation();
+    if (!props.isAdmin || !selected || props.locked) return;
+    const command = { revision: selected.revision, operatorRevision: operator().revision,
+      persistenceRevision: selected.persistenceRevision ?? 0, persistent };
+    void props.perform(() => api.setSharedPersistence(selected.id, command), persistent
+      ? 'Assigned runners cannot remove this configuration while it is active.'
+      : 'Assigned runners can remove this configuration from My Operators.', 'installed-persistence');
+  };
   const changeAvailability = () => {
     if (!canChangeAvailability()) return;
     const selected = installation()!;
@@ -781,6 +801,11 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
           <button type="button" class="admin-secondary-button" disabled={props.locked} onClick={() => void props.perform(
             () => api.refreshManagedReleases(operator().id, operator().revision), 'Release details refreshed; the installed version and enablement are unchanged.', 'installed-metadata')}>Refresh release details</button>
           {props.feedback('installed-metadata')}</div></Show>
+        <Show when={props.isAdmin && installation()}>{selected => <>
+          <OperatorSwitch label="Persistent" checked={!!selected().persistent} disabled={props.locked} onChange={changePersistence}
+            help="When active, this configuration stays in My Operators for all users and groups assigned under Runners. They can’t remove it. This doesn’t start runs." />
+          {props.feedback('installed-persistence')}
+        </>}</Show>
         <div class="operator-actions" role="group" aria-label="Installed actions"><button class="admin-primary-button" type="button" disabled={!canChangeAvailability()}
           onClick={changeAvailability}>{deactivate() ? 'Deactivate' : 'Activate'}</button>
           <Show when={installation() && application()?.recovery}><OperatorRecovery

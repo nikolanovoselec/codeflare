@@ -6,6 +6,18 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2027-01-02
 
+- [REQ-OPERATOR-247](operators.md#req-operator-247-delegated-scheduled-catalog-review): Assigned managers can explicitly delegate approval of exact submitted versions to a scheduled Catalog copy. Flagged concerns remain pending for an administrator. Approval never publishes or installs.
+
+- [REQ-OPERATOR-246](operators.md#req-operator-246-read-only-catalog-update-safety-review): Ask for a read-only, build-specific safety assessment in Catalog, Vibe or Code before deciding whether to approve an update.
+
+- [REQ-MEM-028](memory.md#req-mem-028-pi-active-transcript-size-retention): Advanced Pi now schedules managed transcript maintenance at 50 MB, even during extended tool use. Memory and Vault still use the twenty-prompt cadence.
+
+- [REQ-OPERATOR-237](operators.md#req-operator-237-administrator-submission-review): Separate submissions into individual review cards, each headed by its Operator and version and containing its own evidence and actions.
+
+- [REQ-OPERATOR-235](operators.md#req-operator-235-personal-catalog-activation): Catalog and My Operators flag newer eligible releases for personal Catalog copies. Review one update or use Update All across pages, confirm each permission change and check individual results. Updated copies retain their settings but require fresh enablement and schedule consent.
+
+- [REQ-OPERATOR-243](operators.md#req-operator-243-personal-copy-identity-and-removal): Every My Operators row can be removed at the correct scope. Shared removals affect only the viewer. An administrator can require the active shared configuration for its assigned runners without changing personal copies, work or consent.
+
 - [REQ-AUTH-009](authentication.md#req-auth-009-logout-dispatches-by-mode), [REQ-AUTH-022](authentication.md#req-auth-022-session-expiry-on-resume-produces-a-clean-sign-in-redirect-never-a-blank-page), [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction): Distinguish a Cloudflare challenge from an expired login. A challenged catalog offers neither logout nor registration, and a challenged import keeps its files and copy name without replaying the upload.
 
 - [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface), [224](operators.md#req-operator-224-installation-permission-choices-and-explanation), REQ-OPERATOR-068/223: Align the four Administration sections, searchable identity selections and labeled switches. Show missing prerequisites for independent private and curated limits before saving.
@@ -16,6 +28,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 - [REQ-OPERATOR-081](operators.md#req-operator-081-retained-dispatcher-causal-evidence), REQ-OPERATOR-063, REQ-OPERATOR-231: Keep the original protected read refusal and timing across restart, distinguish an interrupted status check from failed work, and show which write still needs verification. A normal prior-receipt miss or blocked replay is not a new failed attempt.
 - [REQ-OPERATOR-091](operators.md#req-operator-091-protected-raw-logging-transport-and-delivery): Report zero recorded capture losses separately from an unavailable counter, even when optional timeline evidence is missing.
 
+- [REQ-OPERATOR-237](operators.md#req-operator-237-administrator-submission-review), [242](operators.md#req-operator-242-administrator-catalog-inventory-and-labels): Administrators can check approved GitHub submissions from Catalog using their own connection, compare the verified release with the latest approval and approve the exact build without publishing it, changing earlier audiences or needing the creator’s copy.
 - [REQ-OPERATOR-043](operators.md#req-operator-043-catalog-and-installations), [234](operators.md#req-operator-234-administrator-catalog-publication), [237](operators.md#req-operator-237-administrator-submission-review): Administrators can find approved submissions beside registrations, inspect version history and change or withdraw each audience without accessing the creator’s installation.
 - [REQ-OPERATOR-067](operators.md#req-operator-067-verified-catalog-identity-and-search), [235](operators.md#req-operator-235-personal-catalog-activation): An administrator can set one searchable Catalog display name across versions. Verified package identity and personal installation names remain unchanged.
 

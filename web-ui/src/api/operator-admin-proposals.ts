@@ -7,7 +7,7 @@ import { parseAdminCommand, safeLabel, safeRepository, type AdminCommand } from 
 type Prompt = { title: string; facts: string[]; confirm: string; credential?: 'github'; destructive?: boolean; audience?: boolean };
 type Decision = { githubPat?: string; audience?: 'everyone' | 'individual' };
 type Review = (prompt: Prompt) => Promise<Decision | null>;
-type Context = { io<T>(request: () => Promise<T>): Promise<T>; ask(prompt: Prompt): Promise<Decision> };
+type Context = { io<T>(request: () => Promise<T>): Promise<T>; ask(prompt: Prompt): Promise<Decision>; signal: AbortSignal };
 type Action<T extends AdminCommand['action']> = Extract<AdminCommand, { action: T }>;
 type Release = api.CatalogDetail['releases'][number];
 type Installation = api.ManagementDetail['installations'][number];
@@ -148,6 +148,27 @@ async function access(ctx: Context, cmd: Action<'admin.access' | 'admin.setAcces
   const saved = await ctx.io(() => api.getManagementAccess());
   verify(saved, expected);
   return accessSummary(saved);
+}
+
+async function assessUpdate(ctx: Context, cmd: Action<'admin.assessUpdate'>, detail: api.CatalogDetail) {
+  const { operator, releases, catalog } = detail;
+  ensure('catalogOnly' in operator && operator.source === 'github-release' && operator.updatePin
+    && operator.updatePin.controlsRevision === catalog?.controlsRevision && operator.updatePin.releaseId === cmd.releaseId
+    && releases[0]?.id === cmd.releaseId && safeRepository(operator.repositoryUrl));
+  const baseline = { releaseId: cmd.releaseId, revision: operator.revision, controlsRevision: operator.updatePin.controlsRevision };
+  const { candidate } = await ctx.io(() => api.checkCatalogUpdate(operator.id, baseline, ctx.signal));
+  ensure(candidate && candidate.repositoryUrl === operator.repositoryUrl && (!cmd.fingerprint || cmd.fingerprint === candidate.fingerprint));
+  const report = await ctx.io(() => api.assessCatalogUpdate(operator.id, baseline, candidate, ctx.signal));
+  // Project only bounded evidence. Do not copy release prose, module text, setup labels or authored change strings into chat.
+  const safe = (values: string[]) => values.map(value => safeLabel(value) ?? '[withheld]').slice(0, 32);
+  return { operatorId: operator.id, releaseId: cmd.releaseId, githubReleaseId: candidate.githubReleaseId,
+    version: safeLabel(candidate.version), repository: safeRepository(operator.repositoryUrl), workflowId: candidate.workflowId,
+    runId: candidate.runId, artifactDigest: candidate.artifactDigest, manifestDigest: candidate.manifestDigest,
+    fingerprint: report.fingerprint, bundleDigest: report.bundleDigest, sourceCommit: report.sourceCommit,
+    recommendation: report.recommendation, modulesChecked: report.modulesChecked, signals: report.signals,
+    addedPermissions: safe(report.addedPermissions), addedCapabilities: safe(report.addedCapabilities),
+    addedDestinations: safe(report.addedDestinations), addedSetupCount: report.addedSetup.length,
+    scope: 'Verified release and static module indicators only. No execution, repository diff, approval or publication.' };
 }
 
 async function submissions(ctx: Context, cmd: Action<'admin.submissions' | 'admin.review'>) {
@@ -524,6 +545,7 @@ async function dispatch(ctx: Context, cmd: AdminCommand) {
   const { operatorId, revision } = cmd;
   ensure(detail.operator.revision === revision);
   switch (cmd.action) {
+    case 'admin.assessUpdate': return assessUpdate(ctx, cmd, detail);
     case 'admin.publish': case 'admin.withdraw': return publish(ctx, cmd, detail);
     case 'admin.rename': {
       const controlsRevision = detail.catalog?.controlsRevision;
@@ -559,7 +581,7 @@ export async function adminProposal(command: unknown, review: Review, signal: Ab
   }
   try {
     signal.throwIfAborted();
-    const result = await dispatch({ io, ask }, parseAdminCommand(command));
+    const result = await dispatch({ io, ask, signal }, parseAdminCommand(command));
     signal.throwIfAborted();
     return result;
   } catch (error) {

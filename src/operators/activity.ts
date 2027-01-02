@@ -41,6 +41,8 @@ import { inferenceRequestBytes } from './dispatcher-inference-limits';
 import { dispatcherCapacities } from './dispatcher-capacity-limits';
 import { DEFAULT_DISPATCHER_OPERATION_LIMIT, dispatcherOperationLimit } from './dispatcher-operation-limits';
 import { prepareDispatcherStorage } from './dispatcher-storage';
+import { catalogReviewRequest } from './catalog-review';
+import { loadDispatcherRoutes } from '../lib/operator-identity';
 import { DispatcherAuthorityUnavailable, authorizeDispatcherDestination, authorizeDispatcherPlan, createDispatcherOperation, parseDispatcherOperation, prepareDispatcherPortal,
   readDispatcherBody, dispatcherGithubApiOrigin, dispatcherWireRules, parseRetainedDispatcherSource,
   type DispatcherBodyOverflowObservation } from './operator-runtime-capability';
@@ -2820,17 +2822,20 @@ export class OperatorActivity extends Agent {
 
   /** Derive state scope from the current private application invocation. A tool
    * cannot acquire coordination authority by knowing a key or a previous receipt. */
-  async #applicationState(generation: number, request: Request, step: ScopedDispatcherStep, execution: boolean,
+  async #applicationState(generation: number, request: Request, step: ScopedDispatcherStep, path: string,
     trace?: InferenceDiagnosticContext): Promise<Response> {
+    const execution = path === '/v1/dispatcher/execution';
+    const review = path === '/v1/dispatcher/catalog-review';
     const noStore = { 'cache-control': 'no-store' };
-    const current = async () => {
+    const current = async (write = false) => {
       const plan = await this.#readRuntimePlan();
       if (!plan || !isManagementReceipt(plan.receipt)) throw new Error('Application plan unavailable');
-      const authorization = await authorizeDispatcherPlan(plan, this.#appEnv);
+      const authorization = await authorizeDispatcherPlan(plan, this.#appEnv, review ? 'catalog-review' : undefined);
       const lease = await this.ctx.storage.transaction(async tx => {
         const record = await tx.get<AdmissionState>('admission');
         const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-        if (request.signal.aborted || !this.#operationMatches(record, live, generation, step, 'state')) {
+        if (request.signal.aborted || !this.#operationMatches(record, live, generation, step, write ? 'write' : 'state')
+          || write && (await loadDispatcherJournal(tx, generation)).unresolved) {
           throw new Error('Application state authority expired');
         }
         return live!;
@@ -2841,8 +2846,8 @@ export class OperatorActivity extends Agent {
     if (!isManagementReceipt(plan.receipt)) return dispatcherRefusal('execution-inactive');
     const { installation, operator, release, controlsRevision } = plan.receipt.selection;
     if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') return dispatcherRefusal('request-invalid');
-    const value: unknown = JSON.parse(await readDispatcherBody(request, request.signal, 1024 * 1024));
-    if (trace) emitRaw(trace, 'dispatcher-application-request', () => ({ path: new URL(request.url).pathname, body: value }));
+    const value: unknown = JSON.parse(await readDispatcherBody(request, request.signal, review ? 16 * 1024 : 1024 * 1024));
+    if (trace && !review) emitRaw(trace, 'dispatcher-application-request', () => ({ path, body: value }));
     const key = z.string().min(1).refine(value => new TextEncoder().encode(value).byteLength <= 1024);
     const executionRequest: ApplicationExecutionRequest | undefined = execution ? z.discriminatedUnion('operation', [
       z.strictObject({ operation: z.literal('read'), key, activityId: syncIdentity, version: syncDigest }),
@@ -2851,7 +2856,7 @@ export class OperatorActivity extends Agent {
       z.strictObject({ operation: z.literal('read-coordination'), key, version: syncDigest }),
       z.strictObject({ operation: z.literal('release-coordination'), key, version: syncDigest }),
     ]).parse(value) : undefined;
-    const parsed = !execution ? z.discriminatedUnion('operation', [
+    const parsed = !execution && !review ? z.discriminatedUnion('operation', [
       z.strictObject({ operation: z.literal('read'), keys: z.array(key).min(1).max(64) }),
       z.strictObject({ operation: z.literal('compare-exchange'),
         expected: z.array(z.strictObject({ key, version: z.string().regex(/^[a-f0-9]{64}$/).nullable() })).min(1).max(64),
@@ -2867,6 +2872,23 @@ export class OperatorActivity extends Agent {
       controlsRevision, intentDigest: lease.inputDigest, deliveryToken: step.delivery,
       originDelivery: { deliveryDigest: hashDiagnostic(step.delivery) },
     };
+    if (review) {
+      const command = catalogReviewRequest.safeParse(value);
+      if (!command.success) return dispatcherRefusal('request-invalid');
+      const input = command.data;
+      const deciding = input.operation === 'decide';
+      if (deciding && lease.application.settlement?.status !== 'answered') return dispatcherRefusal('policy-denied');
+      const routes = deciding && input.decision === 'approve'
+        ? (await loadDispatcherRoutes(this.#appEnv, authorization.routingGroups)).routeCatalog : [];
+      const fresh = await current(deciding);
+      if (!sameApplicationValue(authorization.authority.human, fresh.authorization.authority.human)
+        || !sameApplicationValue(authorization.routingGroups, fresh.authorization.routingGroups)) return dispatcherRefusal('authority-unverified');
+      const result = await this.#appEnv.OPERATOR_REGISTRY.getByName('registry').applyCatalogReview(binding, input, routes);
+      await current();
+      if ('status' in result && result.status === 'denied') return dispatcherRefusal('policy-denied');
+      if ('status' in result && result.status === 'conflict') return dispatcherRefusal('operation-conflict', 409);
+      return Response.json(result, { headers: noStore });
+    }
     await current();
     const registry: {
       applyApplicationState(binding: RuntimeApplicationStateBinding, request: ApplicationStateRequest): Promise<unknown>;
@@ -3484,10 +3506,10 @@ export class OperatorActivity extends Agent {
       if ((loggingEnabled || grant) && lease.generation === generation && deliveryToken === lease.application.delivery.token) {
         preparationCorrelation = { ...operationScope(lease), ...(step.scope === 'tool' ? { taskId: step.taskId, toolCallDigest: step.toolCallDigest } : {}) };
       }
-      if (preparationUrl.pathname === '/v1/dispatcher/state' || preparationUrl.pathname === '/v1/dispatcher/execution') {
+      if (['/v1/dispatcher/state', '/v1/dispatcher/execution', '/v1/dispatcher/catalog-review'].includes(preparationUrl.pathname)) {
         if (preparationUrl.origin !== 'https://operator.internal' || preparationUrl.search || preparationUrl.hash
           || request.method !== 'POST' || step.scope !== 'application') return denied('policy-denied');
-        return await this.#applicationState(generation, request, step, preparationUrl.pathname.endsWith('/execution'), trace);
+        return await this.#applicationState(generation, request, step, preparationUrl.pathname, trace);
       }
       const plan = await this.#readRuntimePlan();
       if (!plan || !matches(diagnosticState, lease)) return denied();
@@ -4258,7 +4280,7 @@ export class OperatorDispatcherCapability extends WorkerEntrypoint<Env> {
       const url = new URL(request.url);
       if (!step || request.headers.has('x-codeflare-dispatcher-delivery') || request.headers.has('x-codeflare-native-inference')
         || url.origin === 'https://operator.internal' && !['/v1/dispatcher/source', '/v1/dispatcher/publisher', '/v1/dispatcher/mcp', '/v1/dispatcher/storage',
-          '/v1/dispatcher/receipt', '/v1/dispatcher/resolve', '/v1/dispatcher/state', '/v1/dispatcher/execution'].includes(url.pathname)) {
+          '/v1/dispatcher/receipt', '/v1/dispatcher/resolve', '/v1/dispatcher/state', '/v1/dispatcher/execution', '/v1/dispatcher/catalog-review'].includes(url.pathname)) {
         return dispatcherRefusal('policy-denied');
       }
       if (request.headers.has('authorization') || request.headers.has('x-codeflare-operator-installation')) {

@@ -34,6 +34,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 describe('REQ-OPERATOR-245: existing Operators', () => {
   it.each([prompt, 'Install Operator ABC from the Catalog', 'Please add these Operators from GitHub to the Catalog',
     'Add https://github.com/acme/alerts to the Operator catalog', 'Deactivate my Weekly Operator', 'List my Operators',
+    'Review the GitHub update for the Release Brief Operator in the Catalog and assess its safety.',
     'Rename the Dispatcher to Weekly', 'Stop automatic runs for my operator', 'Show diagnostics for operator run abc'])('matches %s as a proposal only in both writers', text => {
     expect(directOperatorRequest(text)).toBeNull();
     const line = privateRequestLine();

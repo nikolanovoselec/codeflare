@@ -162,8 +162,8 @@ export function deactivateApplicationRuns(command: z.infer<typeof applicationAct
     { credentials: 'same-origin', schema: applicationDeactivationResponse });
 }
 /** Explicit consent enables generic delivery; the application owns discovery and admission. */
-export function activateApplicationRuns(command: z.infer<typeof applicationActivationCommand>): Promise<z.infer<typeof applicationActivationResponse>> {
+export function activateApplicationRuns(command: z.infer<typeof applicationActivationCommand> & { catalogReview?: true }): Promise<z.infer<typeof applicationActivationResponse>> {
   return baseFetch(new URL('/api/operator-activities/automatic/activation', window.location.origin).href,
-    { method: 'POST', body: JSON.stringify(applicationActivationCommand.parse(command)) },
+    { method: 'POST', body: JSON.stringify(applicationActivationCommand.extend({ catalogReview: z.literal(true).optional() }).parse(command)) },
     { credentials: 'same-origin', schema: applicationActivationResponse });
 }

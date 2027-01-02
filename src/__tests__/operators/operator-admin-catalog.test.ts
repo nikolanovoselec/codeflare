@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { compileOperatorPackage } from '../../../scripts/operator-package/compiler.mjs';
 import type { Env } from '../../types';
 import { SESSION_JWT_AUD, signSessionJWT } from '../../lib/session-jwt';
+import { storeGithubConnection } from '../../lib/github-token';
 import { createMockKV } from '../helpers/mock-kv';
 import { createOperatorGitHubFixture } from '../helpers/operator-github-fixture';
 import { releaseBriefGitHub, releaseBriefPackage } from './fixtures/release-brief';
@@ -27,6 +28,7 @@ vi.mock('../../lib/access', async importOriginal => ({
       audiences: ['app'], issuedAt: 1, expiresAt: Math.floor(Date.now() / 1000) + 3600 } }),
 }));
 import { acquirePrivateGithubRelease } from '../../operators/github-release-management';
+import type { CatalogUpdateCandidate } from '../../operators/catalog-update';
 import { OperatorRegistry, type CatalogPublication, type OperatorRegistryResult } from '../../operators/registry';
 import worker from '../../index';
 
@@ -66,7 +68,7 @@ const page = (request: RequestApi, query = '') => read<{ items: Entry[]; cursor:
 const browse = (request: RequestApi, query = '') => read<{ items: Array<{ name: string; releaseId: string; revision: number;
   operatorId: string; controlsRevision: number; publicationRevision: number }>; total: number }>(request, dropdown + query);
 
-async function withCatalog(test: (request: RequestApi, registry: OperatorRegistry, reopen: () => void) => Promise<void>, onboarding = false) {
+async function withCatalog(test: (request: RequestApi, registry: OperatorRegistry, reopen: () => void, bindings: Env) => Promise<void>, onboarding = false) {
   const namespace = (env as unknown as { OPERATOR_REGISTRY: DurableObjectNamespace }).OPERATOR_REGISTRY;
   await runInDurableObject(namespace.get(namespace.newUniqueId()), async (_, ctx) => {
     as(admin);
@@ -88,13 +90,14 @@ async function withCatalog(test: (request: RequestApi, registry: OperatorRegistr
     value(await registry.setManagementControls({ revision: 0, managers, ceiling: { capabilities: ['fetch', 'inference'], resourceProfileIds: [] },
       permissions: { use: everyone, createPrivate: everyone, schedule: nobody, manageShared: { ...managers, mode: 'selected' } },
       capabilityLimits: { curated: limits, private: limits } }, { email: admin, expiresAt: person(admin).expiresAt * 1000 }));
-    await test(request, registry, () => { registry = new OperatorRegistry(ctx, bindings); });
+    await test(request, registry, () => { registry = new OperatorRegistry(ctx, bindings); }, bindings);
   });
 }
 
-async function githubBuild(offset: 0 | 1) {
+async function githubBuild(offset: 0 | 1 | 2, application = 'release-brief') {
   const input = releaseBriefPackage();
-  const sourceCommit = (offset ? 'b' : 'a').repeat(40), runId = 701 + offset;
+  input.manifest.id = application;
+  const sourceCommit = ['a', 'b', 'd'][offset].repeat(40), runId = 701 + offset;
   input.provenance.sourceCommit = input.bundle.sourceCommit = sourceCommit;
   input.provenance.workflow.runId = runId;
   const github = await releaseBriefGitHub((await compileOperatorPackage(input)).files, { sourceCommit, runId, offset });
@@ -105,7 +108,7 @@ async function githubBuild(offset: 0 | 1) {
     const response = await github.fetcher(request);
     if (!offset || !path.endsWith('/releases')) return response;
     const [release] = await response.json() as object[];
-    return Response.json([{ ...release, published_at: '2026-09-22T12:00:00Z' }]);
+    return Response.json([{ ...release, published_at: `2026-09-${21 + offset}T12:00:00Z` }]);
   });
   return acquirePrivateGithubRelease(github.repositoryUrl, 'fixture-read-only', creator, new AbortController().signal);
 }
@@ -255,6 +258,201 @@ describe('REQ-OPERATOR-043/045/067/234/237: administrator Catalog', () => {
   }));
 });
 
+const connectAdmin = (bindings: Env) => storeGithubConnection(bindings, admin, { source: 'pat', accessToken: 'fixture-admin-only' });
+async function adminRelease(offset: 0 | 1 | 2, fault = '', duringRead?: () => Promise<void>) {
+  const github = await githubBuild(offset, fault === 'application' ? 'different-app' : undefined);
+  const transport = globalThis.fetch;
+  vi.stubGlobal('fetch', async (request: Request) => {
+    if (request.headers.get('authorization') !== 'Bearer fixture-admin-only') return new Response(null, { status: 403 });
+    const path = new URL(request.url).pathname;
+    if (path.endsWith('/zip')) await duringRead?.();
+    const response = await transport(request);
+    if (fault === 'repository' && path.startsWith('/repos/')) return Response.json({ ...await response.json() as object, id: 418 });
+    if (fault === 'workflow' && path.endsWith('/release.yml')) return Response.json({ ...await response.json() as object, id: 10 });
+    if (path.endsWith('/releases')) {
+      const [release] = await response.json() as object[];
+      if (fault === 'mutable') return Response.json([{ ...release, immutable: false }]);
+      if (fault === 'retag') return Response.json([{ ...release, id: 999 }]);
+      if (fault === 'lower id') return Response.json([{ ...release, id: 12 }]);
+      if (fault === 'same time') return Response.json([{ ...release, published_at: '2026-09-21T12:00:00Z' }]);
+      return Response.json([release]);
+    }
+    return response;
+  });
+  return github.release;
+}
+const checkUpdate = (releaseId: string) => ({ action: 'check', releaseId, revision: 1, controlsRevision: 1 });
+type Update = { candidate: CatalogUpdateCandidate };
+
+describe('REQ-OPERATOR-237/242: administrator GitHub updates', () => {
+  it.each(['enterprise', 'onboarding'])('checks and approves from Catalog with only the administrator grant in %s, retaining both earlier audiences', mode => withCatalog(async (request, registry, reopen, bindings) => {
+    const { id, first, approve, privatePin, proposeUpgrade } = await submission(registry);
+    await approve();
+    const path = `${base}/${id}`;
+    const initial = await detail(request, id);
+    await read(request, `${path}/publication`, publication(initial, initial.releases[0], everyone));
+    const second = await proposeUpgrade();
+    await approve(second);
+    const reviewed = await detail(request, id);
+    await read(request, `${path}/publication`, publication(reviewed, reviewed.releases[0], selected));
+    const previous = await detail(request, id);
+    const original = await registry.privateSubmission(privatePin.id, creator);
+    const check = checkUpdate(second.id);
+    expect(await page(request)).toMatchObject({ items: [{ id, version: 'v2', updatePin: { releaseId: second.id, controlsRevision: 1 },
+      publication: { audience: selected } }] });
+    const endpoint = `${path}/catalog-update`;
+    await connectAdmin(bindings);
+    expect(await read(request, endpoint, check)).toEqual({ candidate: null });
+    const latest = await adminRelease(2, 'lower id');
+    const preview = await read<Update>(request, endpoint, check);
+    expect(preview.candidate).toMatchObject({ version: 'v3', githubReleaseId: 12, applicationId: 'release-brief', repositoryId: 417,
+      workflowId: 9, sourceCommit: latest.sourceCommit, publishedAt: latest.publishedAt, bundleDigest: latest.bundleDigest,
+      manifestDigest: latest.manifestDigest, permissions: ['GitHub read', 'Inference'], destinations: ['api.github.com'],
+      setup: ['repository'], changes: expect.arrayContaining(['Build', 'Version']), fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    for (const hidden of [privatePin.id, privatePin.operatorId, creator.email, 'fixture-admin-only', 'personal/never-share', 'manifestJson', 'bundleBytes']) {
+      expect(JSON.stringify(preview)).not.toContain(hidden);
+    }
+    expect(await detail(request, id)).toEqual(previous);
+    expect((await registry.listSubmissions(null, reviewer()))!.items).toHaveLength(2);
+    const { fingerprint, id: releaseId } = preview.candidate;
+    const assess = { ...check, action: 'assess', fingerprint };
+    const report = await read(request, endpoint, assess);
+    expect(report).toMatchObject({ fingerprint, bundleDigest: latest.bundleDigest, sourceCommit: latest.sourceCommit,
+      modulesChecked: expect.any(Number), recommendation: expect.stringMatching(/^(hold|review|low-risk)$/) });
+    expect(JSON.stringify(report)).not.toContain('manifestJson');
+    expect((await request(endpoint, { ...assess, fingerprint: '0'.repeat(64) })).status).toBe(409);
+    as(manager);
+    expect((await request(endpoint, assess)).status).toBe(404);
+    as(admin);
+    expect(await detail(request, id)).toEqual(previous);
+    expect((await registry.listSubmissions(null, reviewer()))!.items).toHaveLength(2);
+    expect(await registry.privateSubmission(privatePin.id, creator)).toEqual(original);
+    const decision = { ...check, action: 'approve', fingerprint };
+    expect(await read(request, endpoint, decision)).toEqual({ releaseId, fingerprint });
+    reopen();
+    expect((await request(endpoint, decision)).status).toBe(409);
+    const current = await detail(request, id);
+    expect(current.releases).toEqual([expect.objectContaining({ id: releaseId, version: 'v3', valid: true,
+      bundleDigest: latest.bundleDigest, manifestDigest: latest.manifestDigest }), ...previous.releases]);
+    expect(current.catalog).toEqual(previous.catalog);
+    expect(await registry.privateSubmission(privatePin.id, creator)).toEqual(original);
+    expect((await registry.listSubmissions(null, reviewer()))!.items).toContainEqual(expect.objectContaining({
+      id: releaseId, status: 'approved', valid: true, publication: null, catalogUpdate: true }));
+    expect(await browse(request)).toMatchObject({ total: 1, items: [{ releaseId: first.id }] });
+    expect(await page(request, '?query=v3')).toMatchObject({ items: [{ id, version: 'v3', publication: null }] });
+    expect(await read(request, endpoint, checkUpdate(releaseId))).toEqual({ candidate: null });
+    await read(request, `${path}/publication`, publication(current, current.releases[0], everyone));
+    expect((await browse(request)).items.map(item => item.releaseId).sort()).toEqual([first.id, releaseId].sort());
+  }, mode === 'onboarding'));
+
+  it('does not require private creation, use or a working creator review path for Catalog approval', () => withCatalog(async (request, registry, _reopen, bindings) => {
+    const { id, first, approve, privatePin } = await submission(registry);
+    await approve(); await connectAdmin(bindings);
+    value(await registry.changePersonalInstallation(privatePin.id, creator, 1, { revision: 2, expectedName: privatePin.name, confirmed: true }));
+    const controls = await registry.getManagementControls();
+    value(await registry.setManagementControls({ ...controls, permissions: { ...controls.permissions!, createPrivate: nobody, use: nobody },
+      capabilityLimits: { ...controls.capabilityLimits!, private: { ...controls.capabilityLimits!.private, inference: false } } },
+    { email: admin, expiresAt: person(admin).expiresAt * 1000 }));
+    expect(await registry.privateSubmission(privatePin.id, creator)).toBeNull();
+    await adminRelease(1);
+    const endpoint = `${base}/${id}/catalog-update`, check = { ...checkUpdate(first.id), controlsRevision: 2 };
+    const { candidate } = await read<Update>(request, endpoint, check);
+    await read(request, endpoint, { ...check, action: 'approve', fingerprint: candidate.fingerprint });
+    expect((await detail(request, id)).releases.map(item => item.id)).toEqual([candidate.id, first.id]);
+  }));
+
+  it('does not open a second review when Catalog approves a build after the creator previewed it', () => withCatalog(async (request, registry, _reopen, bindings) => {
+    const { id, first, approve, privatePin } = await submission(registry);
+    await approve(); await connectAdmin(bindings);
+    const github = await githubBuild(1);
+    const pin = { installationId: privatePin.id, releaseId: privatePin.releaseId!, revision: 2, controlsRevision: 1, submissionRevision: 2 };
+    const preview = value(await registry.githubSubmission({ ...pin, action: 'check' }, creator, github));
+    if (!('candidate' in preview) || !preview.candidate) throw new Error('Missing GitHub proposal');
+    const endpoint = `${base}/${id}/catalog-update`, check = checkUpdate(first.id);
+    const { candidate } = await read<Update>(request, endpoint, check);
+    await read(request, endpoint, { ...check, action: 'approve', fingerprint: candidate.fingerprint });
+    expect(await registry.githubSubmission({ ...pin, action: 'submit', fingerprint: preview.candidate.fingerprint,
+      description: 'Late proposal' }, creator, github)).toEqual({ ok: false, reason: 'revision-conflict' });
+    expect((await registry.listSubmissions(null, reviewer()))!.items).toHaveLength(2);
+    expect(await registry.privateSubmission(privatePin.id, creator)).toMatchObject({ version: 'v1', status: 'approved' });
+  }));
+
+  it('requires current administrator, CSRF, a closed command and the exact approved GitHub definition before acquisition', () => withCatalog(async (request, registry, _reopen, bindings) => {
+    const { id, first, approve, privatePin } = await submission(registry);
+    const shared = await central(request);
+    const endpoint = `${base}/${id}/catalog-update`, check = checkUpdate(first.id);
+    expect((await request(endpoint, check)).status).toBe(404);
+    await approve();
+    await storeGithubConnection(bindings, creator.email, { source: 'pat', accessToken: 'fixture-creator-only' });
+    expect(await read(request, endpoint, check, 409)).toMatchObject({ code: 'OPERATOR_GITHUB_READ_REQUIRED' });
+    await connectAdmin(bindings);
+    const before = await detail(request, id);
+    for (const target of [privatePin.operatorId, shared.id]) expect((await request(`${base}/${target}/catalog-update`, check)).status).toBe(404);
+    as(manager);
+    expect((await request(endpoint, check)).status).toBe(404);
+    as(admin); actor.revoked = true;
+    expect((await request(endpoint, check)).status).toBe(404);
+    as(admin);
+    expect((await request(endpoint, check, false)).status).toBe(403);
+    for (const change of [{ repositoryUrl: first.repositoryUrl }, { platformAdmin: true }, { action: 'approve' }, { audience: everyone }]) {
+      expect((await request(endpoint, { ...check, ...change })).status).toBe(400);
+    }
+    for (const change of [{ controlsRevision: 2 }, { revision: 2 }, { releaseId: privatePin.releaseId }]) {
+      expect(await read(request, endpoint, { ...check, ...change }, 409)).toMatchObject({ code: 'CONFLICT' });
+    }
+    expect(await detail(request, id)).toEqual(before);
+  }));
+
+  it('rejects source substitution, non-newer builds, competing reviews and changed releases without overwriting history', () => withCatalog(async (request, registry, _reopen, bindings) => {
+    const { id, first, approve, proposeUpgrade } = await submission(registry);
+    await approve(); await connectAdmin(bindings);
+    const endpoint = `${base}/${id}/catalog-update`, check = checkUpdate(first.id);
+    const before = await detail(request, id);
+    for (const fault of ['repository', 'workflow', 'application', 'mutable', 'same time']) {
+      await adminRelease(1, fault);
+      expect((await request(endpoint, check)).status, fault).toBe(409);
+    }
+    await adminRelease(1);
+    const { candidate } = await read<Update>(request, endpoint, check);
+    const decision = { ...check, action: 'approve', fingerprint: candidate.fingerprint };
+    expect((await request(endpoint, { ...decision, fingerprint: '0'.repeat(64) })).status).toBe(409);
+    await adminRelease(1, 'retag');
+    expect((await request(endpoint, decision)).status).toBe(409);
+    await adminRelease(2);
+    expect((await request(endpoint, decision)).status).toBe(409);
+    const pending = await proposeUpgrade();
+    await adminRelease(1);
+    expect((await request(endpoint, decision)).status).toBe(409);
+    expect(await detail(request, id)).toEqual(before);
+    expect((await registry.listSubmissions(null, reviewer()))!.items).toContainEqual(pending);
+    await approve(pending);
+    expect((await request(endpoint, decision)).status).toBe(409);
+  }));
+
+  it('fences grant rotation, role revocation, stale labels and curated limits even after GitHub verification', () => withCatalog(async (request, registry, _reopen, bindings) => {
+    const { id, first, approve } = await submission(registry);
+    await approve(); await connectAdmin(bindings);
+    const endpoint = `${base}/${id}/catalog-update`, check = checkUpdate(first.id);
+    await adminRelease(1);
+    const { candidate } = await read<Update>(request, endpoint, check);
+    const decision = { ...check, action: 'approve', fingerprint: candidate.fingerprint };
+    await adminRelease(1, '', async () => { actor.revoked = true; });
+    expect((await request(endpoint, decision)).status).toBe(404);
+    as(admin);
+    await adminRelease(1, '', () => connectAdmin(bindings));
+    expect((await request(endpoint, decision)).status).toBe(404);
+    await adminRelease(1);
+    await read(request, `${base}/${id}/display-name`, { revision: 1, controlsRevision: 1, displayName: 'Briefs' });
+    expect((await request(endpoint, decision)).status).toBe(409);
+    const controls = await registry.getManagementControls();
+    const limits = controls.capabilityLimits!;
+    value(await registry.setManagementControls({ ...controls, capabilityLimits: { ...limits, curated: { ...limits.curated, inference: false } } },
+      { email: admin, expiresAt: person(admin).expiresAt * 1000 }));
+    expect((await request(endpoint, { ...check, revision: 2, controlsRevision: 2 })).status).toBe(409);
+    expect((await detail(request, id)).releases.map(item => item.id)).toEqual([first.id]);
+  }));
+});
+
 describe('REQ-OPERATOR-043/045/067/235: Catalog display names', () => {
   it('rejects delegated managers, revoked admins, private targets, stale controls and invalid rename commands without changing the catalog', () => withCatalog(async (request, registry) => {
     const { privatePin, approve, id } = await submission(registry);
@@ -344,6 +542,11 @@ describe('REQ-OPERATOR-043/045/067/235: Catalog display names', () => {
     expect(versions.items.map(item => item.releaseId).sort()).toEqual(submitted ? [original.id, upgrade.id].sort() : [upgrade.id]);
     expect(versions.items.every(item => item.name === displayName)).toBe(true);
     const next = versions.items.find(item => item.releaseId === upgrade.id)!;
+    // REQ-OPERATOR-235: both visible approved submissions qualify. The shared v1 was withdrawn on promotion.
+    const updates = await browse(request, '?updates=1');
+    if (submitted) expect(updates).toMatchObject({ total: 1, items: [{ name: displayName, releaseId: upgrade.id,
+      update: { fromReleaseId: original.id, version: 'v2' }, installed: { id: copy.id, revision: copy.revision } }] });
+    else expect(updates).toEqual({ items: [], total: 0, cursor: null });
     expect(await activate(next, { id: copy.id, revision: copy.revision, reviewed: true })).toMatchObject({ id: copy.id, enabled: false });
     expect(await personal()).toMatchObject({ items: [{ id: copy.id, installationName: before.items[0].installationName, version: 'v2' }] });
   }));

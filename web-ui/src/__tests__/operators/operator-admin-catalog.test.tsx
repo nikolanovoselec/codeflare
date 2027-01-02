@@ -23,7 +23,7 @@ const sharedDetail = { operator: central, catalog, releases: [{ id: 'alerts-v1',
   tagName: 'v1', interfaceVersion: 1, approved: false }], installations: [], grants };
 const submittedDetail = { operator: submitted, catalog, releases: [approved] };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-let serve: (url: URL, init: RequestInit) => Response;
+let serve: (url: URL, init: RequestInit) => Response | Promise<Response>;
 beforeEach(() => {
   window.history.replaceState({}, '', '/operators');
   vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
@@ -38,6 +38,206 @@ const inspect = () => screen.findByRole('button', { name: /inspect.*release brie
 const availability = () => within(screen.getByRole('region', { name: 'Catalog availability' }));
 const displayName = /catalog display name/i;
 const saveName = /save (?:catalog )?(?:display )?name/i;
+
+const githubFacts = { name: 'Release brief', description: 'Report tagged releases.', source: 'github-release', repositoryUrl,
+  capabilities: ['fetch'], permissions: ['GitHub read'], setup: ['repository'], destinations: ['api.github.com'] };
+const previous = { ...approved, ...githubFacts, id: 'release-1', version: 'v0.3.1' };
+const earlier = { ...previous, id: 'release-0', version: 'v0.3.0', bundleDigest: '4'.repeat(64) };
+const everyone = { releaseId: earlier.id, revision: 1, audience: { mode: 'everyone', users: [], groups: [] } };
+const selected = { releaseId: previous.id, revision: 1, audience: { mode: 'selected', users: choices.users, groups: [] } };
+const githubRow = { ...submitted, source: 'github-release', repositoryUrl, version: previous.version, publication: selected,
+  updatePin: { releaseId: previous.id, controlsRevision: 7, publishedAt: '2026-10-10T00:00:00Z' } };
+const githubDetail = { operator: githubRow, releases: [previous, earlier], catalog: { ...catalog, publications: [selected, everyone] } };
+const candidate = { ...githubFacts, id: 'update-2', version: 'v0.3.2', applicationId: 'release-brief', repositoryId: 417,
+  bundleDigest: '5'.repeat(64), manifestDigest: '6'.repeat(64), fingerprint: '7'.repeat(64), githubReleaseId: 42,
+  workflowId: 9, workflowRef: '.github/workflows/release.yml@refs/heads/main', sourceCommit: 'c'.repeat(40),
+  compilerCommit: 'a'.repeat(40), publishedAt: '2026-10-11T00:00:00Z', runId: 701, runAttempt: 1, artifactDigest: '8'.repeat(64),
+  permissions: ['GitHub read', 'Inference'], capabilities: ['fetch', 'inference'], changes: ['Version', 'Build', 'Permissions added: Inference'] };
+const updatePath = `${base}/${githubRow.id}/catalog-update`;
+const check = { action: 'check', releaseId: previous.id, revision: githubRow.revision, controlsRevision: 7 };
+const checkButton = () => screen.findByRole('button', { name: 'Check for updates' });
+const approveUpdate = () => screen.findByRole('button', { name: 'Approve v0.3.2' });
+
+describe('REQ-OPERATOR-242: Catalog update inspection', () => {
+  it('reviews the exact update without approval and refuses mismatched evidence', async () => {
+    const actions: unknown[] = [];
+    const report = { fingerprint: candidate.fingerprint, bundleDigest: candidate.bundleDigest, sourceCommit: candidate.sourceCommit,
+      modulesChecked: 3, signals: ['dynamic-code'], addedPermissions: ['Inference'], addedCapabilities: ['inference'],
+      addedDestinations: [], addedSetup: [], recommendation: 'hold' };
+    serve = (url, init) => {
+      if (init.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        actions.push(body);
+        if (body.action === 'check') return json({ candidate });
+        return json(actions.length === 2 ? report : { ...report, fingerprint: '9'.repeat(64) });
+      }
+      return url.pathname === base ? json({ items: [githubRow], cursor: null }) : json(githubDetail);
+    };
+    render(() => <OperatorManagement isAdmin canUse={false} />);
+    fireEvent.click(await checkButton());
+    fireEvent.click(await screen.findByRole('button', { name: /review update.*release brief/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review safety with Codeflare' }));
+    const result = await screen.findByRole('region', { name: 'Codeflare safety review' });
+    expect(result).toHaveTextContent(/hold approval/i);
+    expect(result).toHaveTextContent(/dynamic code/i);
+    expect(result).toHaveTextContent(/Inference/);
+    expect(result).toHaveTextContent(/not.*run/i);
+    expect(result).toHaveTextContent(candidate.sourceCommit);
+    fireEvent.click(screen.getByRole('button', { name: 'Review again' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/check for updates again/i);
+    expect(screen.queryByRole('region', { name: 'Codeflare safety review' })).toBeNull();
+    expect(await approveUpdate()).toBeDisabled();
+    const assessment = { ...check, action: 'assess', fingerprint: candidate.fingerprint };
+    expect(actions).toEqual([check, assessment, assessment]);
+  });
+
+  it('checks only approved GitHub submissions on this page and compares before approving without publishing', async () => {
+    const commands: unknown[] = [];
+    const local = { ...submitted, id: 'local', name: 'Local brief', source: 'local-build' };
+    const next = { ...previous, id: candidate.id, version: candidate.version, manifestDigest: candidate.manifestDigest,
+      bundleDigest: candidate.bundleDigest, capabilities: candidate.capabilities, permissions: candidate.permissions };
+    let saved = false;
+    serve = (url, init) => {
+      if (init.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        commands.push({ path: url.pathname, body });
+        if (body.action === 'check') return json({ candidate });
+        saved = true;
+        return json({ releaseId: candidate.id, fingerprint: candidate.fingerprint });
+      }
+      const operator = saved ? { ...githubRow, version: next.version, publication: null,
+        updatePin: { ...githubRow.updatePin, releaseId: next.id, publishedAt: candidate.publishedAt } } : githubRow;
+      if (url.pathname === base) return json({ items: [central, local, operator], cursor: 'next' });
+      return json({ ...githubDetail, operator, releases: saved ? [next, previous, earlier] : [previous, earlier] });
+    };
+    render(() => <OperatorManagement isAdmin canUse={false} />);
+    expect((await screen.findByRole('button', { name: 'Manage Alerts' })).closest('li')).toHaveTextContent(/shared registration/i);
+    expect((await inspect()).closest('li')).toHaveTextContent(/v0.3.1.*1 selected/i);
+    expect(commands).toEqual([]);
+    fireEvent.click(await checkButton());
+    const review = await screen.findByRole('button', { name: /review update.*release brief/i });
+    expect(review.closest('li')).toHaveTextContent(/update available.*v0.3.2/i);
+    fireEvent.click(review);
+    const panel = await screen.findByRole('region', { name: 'GitHub updates' });
+    await approveUpdate();
+    expect(panel).toHaveTextContent(/v0.3.1.*1 selected.*v0.3.2.*not approved/i);
+    expect(panel).toHaveTextContent('Permissions added: Inference');
+    expect(panel).toHaveTextContent('api.github.com');
+    expect(panel).toHaveTextContent(candidate.bundleDigest);
+    expect(panel).toHaveTextContent(candidate.sourceCommit);
+    expect(panel).toHaveTextContent(/does not publish/i);
+    expect(commands).toEqual([{ path: updatePath, body: check }]);
+    expect(availability().queryByText(/v0.3.2/)).toBeNull();
+    fireEvent.change(availability().getByRole('combobox'), { target: { value: earlier.id } });
+    expect(availability().getByText(/everyone with operator access/i)).toBeVisible();
+    fireEvent.click(await approveUpdate());
+    await waitFor(() => expect(availability().getByRole('button', { name: 'Choose audience' })).toBeEnabled());
+    expect(availability().getByRole('combobox')).toHaveValue(candidate.id);
+    expect(availability().getByText(/approved.*not published/i)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Approve v0.3.2' })).toBeNull();
+    expect(commands).toEqual([{ path: updatePath, body: check }, { path: updatePath,
+      body: { ...check, action: 'approve', fingerprint: candidate.fingerprint } }]);
+    fireEvent.change(availability().getByRole('combobox'), { target: { value: previous.id } });
+    expect(availability().getByText(/user@example.test/)).toBeVisible();
+  });
+
+  it('keeps other checked rows after an approval but discards changed pins', async () => {
+    const other = { ...githubRow, id: 'other', name: 'Another operator' };
+    const changed = { ...githubRow, id: 'changed', name: 'Changed operator' };
+    let saved = false;
+    serve = (url, init) => {
+      if (init.method === 'POST') {
+        if (JSON.parse(String(init.body)).action === 'check') return json({ candidate: url.pathname === updatePath ? candidate : null });
+        saved = true;
+        return json({ releaseId: candidate.id, fingerprint: candidate.fingerprint });
+      }
+      const operator = saved ? { ...githubRow, version: candidate.version, publication: null,
+        updatePin: { ...githubRow.updatePin, releaseId: candidate.id, publishedAt: candidate.publishedAt } } : githubRow;
+      if (url.pathname === base) return json({ items: [operator, other, { ...changed, revision: saved ? 3 : 2 }], cursor: null });
+      const next = { ...previous, id: candidate.id, version: candidate.version, bundleDigest: candidate.bundleDigest, manifestDigest: candidate.manifestDigest };
+      return json({ ...githubDetail, operator, releases: saved ? [next, previous, earlier] : [previous, earlier] });
+    };
+    render(() => <OperatorManagement isAdmin />);
+    fireEvent.click(await checkButton());
+    await screen.findByText(/1 update.*2 up to date/);
+    fireEvent.click(screen.getByRole('button', { name: /review update.*release brief/i }));
+    fireEvent.click(await approveUpdate());
+    const back = screen.getByRole('button', { name: /back to catalog/i });
+    await waitFor(() => expect(back).toBeEnabled());
+    fireEvent.click(back);
+    expect((await screen.findByRole('button', { name: 'Inspect Another operator' })).closest('li')).toHaveTextContent(/up to date/i);
+    expect(screen.getByRole('button', { name: 'Inspect Changed operator' }).closest('li')).not.toHaveTextContent(/up to date/i);
+    expect((await inspect()).closest('li')).not.toHaveTextContent(/update available/i);
+  });
+
+  it('distinguishes no update from a failed check and isolates late results after navigation', async () => {
+    const other = { ...githubRow, id: 'other', name: 'Another operator' };
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    let retry = false;
+    serve = url => {
+      if (url.pathname === base) return json({ items: [githubRow, other], cursor: null });
+      if (url.pathname === updatePath) return retry ? pending : json({ candidate: null });
+      if (url.pathname.endsWith('/catalog-update')) return json({ code: 'OPERATOR_GITHUB_READ_REQUIRED' }, 409);
+      return json(githubDetail);
+    };
+    render(() => <OperatorManagement isAdmin />);
+    fireEvent.click(await checkButton());
+    expect(await screen.findByText(/connect github/i)).toBeVisible();
+    expect(await screen.findByText(/1 up to date.*1 failed/i)).toBeVisible();
+    expect((await inspect()).closest('li')).toHaveTextContent(/up to date/i);
+    retry = true;
+    fireEvent.click(await checkButton());
+    expect(await checkButton()).toBeDisabled();
+    fireEvent.click(screen.getByRole('link', { name: 'Catalog' }));
+    await inspect();
+    finish(json({ candidate }));
+    await pending;
+    fireEvent.click(await inspect());
+    await screen.findByRole('region', { name: 'Catalog availability' });
+    expect(screen.queryByRole('button', { name: /approve v/i })).toBeNull();
+  });
+
+  it.each(['conflict', 'mismatched receipt', 'competing review'])('requires refresh and a new check after %s, never replaying approval', async fault => {
+    const actions: string[] = [];
+    serve = (url, init) => {
+      if (url.pathname === base) return json({ items: [githubRow], cursor: null });
+      if (url.pathname !== updatePath) return json(githubDetail);
+      const { action } = JSON.parse(String(init.body));
+      actions.push(action);
+      if (action === 'check') return json({ candidate });
+      if (fault === 'competing review') return json({ code: 'OPERATOR_CATALOG_REVIEW_EXISTS' }, 409);
+      return fault === 'conflict' ? json({ code: 'CONFLICT' }, 409) : json({ releaseId: earlier.id, fingerprint: candidate.fingerprint });
+    };
+    render(() => <OperatorManagement isAdmin />);
+    fireEvent.click(await inspect());
+    fireEvent.click(await checkButton());
+    fireEvent.click(await approveUpdate());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/refresh/i);
+    if (fault === 'competing review') expect(alert).toHaveTextContent(/submissions/i);
+    expect(screen.queryByRole('button', { name: 'Approve v0.3.2' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh current state' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Approve v0.3.2' })).toBeNull();
+    expect(actions).toEqual(['check', 'approve']);
+    expect(await checkButton()).toBeEnabled();
+  });
+
+  it('offers no update checks for local submissions, shared registrations or delegated managers', async () => {
+    serve = url => url.pathname === base ? json({ items: [central, submitted], cursor: null }) : json(submittedDetail);
+    const view = render(() => <OperatorManagement isAdmin />);
+    fireEvent.click(await inspect());
+    await screen.findByRole('region', { name: 'Catalog availability' });
+    expect(screen.queryByRole('button', { name: /check for updates/i })).toBeNull();
+    view.unmount();
+    window.history.replaceState({}, '', '/operators');
+    serve = () => json({ items: [central], cursor: null });
+    render(() => <OperatorManagement />);
+    await screen.findByRole('button', { name: 'Manage Alerts' });
+    expect(screen.queryByRole('button', { name: /check for updates/i })).toBeNull();
+  });
+});
 
 describe('REQ-OPERATOR-242: administrator Catalog', () => {
   it('finds an approved submission in the paged catalog and inspects its release without offering shared management', async () => {

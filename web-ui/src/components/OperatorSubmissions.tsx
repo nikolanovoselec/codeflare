@@ -32,7 +32,7 @@ const OperatorSubmissions: Component<{ Picker: AudiencePicker; choices?: Managem
       if (response.revision !== revision + 1) throw new Error('Review not confirmed');
     }, feedback === undefined ? 'Version approved. Choose an audience separately to publish it.' : 'Changes requested. The creator can read your feedback.');
   };
-  return <section class="admin-panel operator-panel operator-submissions" aria-label="Submissions">
+  return <section class="operator-submissions" aria-label="Submissions">
     <div class="operator-section-heading"><h2>Submissions</h2>
       <button type="button" class="admin-secondary-button" disabled={props.busy || loading()} onClick={() => { setNotice(''); void refetch(); }}>Refresh submissions</button>
     </div>
@@ -45,15 +45,24 @@ const OperatorSubmissions: Component<{ Picker: AudiencePicker; choices?: Managem
           const [feedback, setFeedback] = createSignal('');
           const detail = { operator: { id: item.operatorId, revision: item.operatorRevision, name: item.name, repositoryUrl: item.repositoryUrl ?? '' },
             releases: [item], catalog: { controlsRevision: item.controlsRevision, publications: item.publication ? [item.publication] : [] } };
-          return <article class="operator-publication" aria-label={`Review ${item.name} ${item.version}`}>
-            <div class="operator-publication-version"><Icon path={mdiTagOutline} size={20} aria-hidden="true" />
-              <div><strong>{item.name}</strong><small>{item.version} · {item.bundleDigest.slice(0, 8)}…{item.bundleDigest.slice(-8)}</small></div>
+          return <article class="admin-panel operator-panel operator-publication" aria-label={`Review ${item.name} ${item.version}`}>
+            <header class="operator-publication-version"><Icon path={mdiTagOutline} size={20} aria-hidden="true" />
+              <div><h3>{item.name} <span>{item.version}</span></h3><small>SHA-256 · {item.bundleDigest.slice(0, 8)}…{item.bundleDigest.slice(-8)}</small></div>
               <span class={item.status !== 'approved' ? 'is-pending' : undefined}>{item.status === 'pending' ? 'In review' : item.status === 'changes' ? 'Changes requested' : 'Approved'}</span>
-            </div>
-            <h3>Release review</h3><SubmittedPackageFacts item={item} changes={item.changes} />
+            </header>
+            <h4>{item.catalogUpdate ? 'Administrator Catalog update' : 'Release review'}</h4><SubmittedPackageFacts item={item} changes={item.changes} />
             <Show when={item.valid} fallback={<p role="alert">Package or capability checks failed. This version cannot be published.</p>}>
               <p class="operator-submission-verified"><Icon path={mdiCheckCircleOutline} size={16} aria-hidden="true" />Package and capability checks passed</p>
             </Show>
+            <Show when={item.automaticReview}>{trace => <section aria-label="Scheduled review">
+              <strong>{trace().decision === 'approve' ? 'Approved by Operator'
+                : item.status === 'pending' ? 'Administrator review needed' : 'Flagged by Operator'}</strong>
+              <p>{trace().reason}</p>
+              <small>Delegated by {trace().manager} · {new Date(trace().at).toLocaleString()}</small>
+              <details><summary>Review details</summary>
+                <p>Operator: {trace().reviewerId}<br />Release: {trace().reviewerReleaseId}<br />Run: {trace().activityId}</p>
+              </details>
+            </section>}</Show>
             <Show when={item.feedback}><p>Feedback: {item.feedback}</p></Show>
             <Show when={item.status === 'pending'}>
               <label class="admin-form-field">Feedback for changes<textarea rows="2" maxlength="2048" disabled={locked()}

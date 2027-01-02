@@ -1,14 +1,18 @@
 import { For, Show, createEffect, createMemo, createSignal, flush, onCleanup, type Component } from 'solid-js';
-import { mdiArrowRight, mdiAutoFix, mdiCheckCircleOutline, mdiChevronLeft, mdiChevronRight, mdiCogOutline, mdiLockOutline, mdiMagnify,
-  mdiPlus, mdiRefresh, mdiShieldCheckOutline, mdiShieldOutline, mdiTagOutline } from '@mdi/js';
+import { mdiCheckCircleOutline, mdiChevronLeft, mdiChevronRight, mdiCogOutline, mdiLockOutline, mdiMagnify,
+  mdiPlus, mdiRefresh, mdiShieldCheckOutline, mdiTagOutline } from '@mdi/js';
 import { ApiError } from '../api/fetch-helper';
-import { activateCatalogRelease, listPublishedReleases, type CatalogCard } from '../api/operator-management';
+import { activateCatalogRelease, listPublishedReleases, updateCatalogRelease, type CatalogCard } from '../api/operator-management';
+import OperatorUpdates, { CatalogAccess, PermissionChanges, UpdateSummary, type UpdateScope } from './OperatorUpdates';
 import { createRequest } from '../hooks/createRequest';
 import { formatOperatorTime } from '../lib/operator-time';
 import OperatorActivityPages from './OperatorActivityPages';
 import Icon from './Icon';
 
-const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: boolean) => void; configure: (id: string) => void }> = props => {
+const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: boolean) => void; configure: (id: string) => void;
+  hasDraft: () => boolean; changed: () => void }> = props => {
+  const [updateScope, setUpdateScope] = createSignal<UpdateScope>();
+  const [draftWarning, setDraftWarning] = createSignal(false);
   const [query, setQuery] = createSignal('');
   const [search, setSearch] = createSignal('');
   const [cursor, setCursor] = createSignal<string | null>(null);
@@ -78,23 +82,38 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
     // Restore focus after a page or release button disappears, not while typing or switching tabs.
     if (state && document.activeElement === document.body) recoveryButton?.focus();
   });
+  const reviewUpdate = (scope: UpdateScope) => {
+    if (props.hasDraft()) { setDraftWarning(true); return; }
+    setDraftWarning(false); setUpdateScope(scope);
+  };
+  const closeUpdates = (reload: boolean) => {
+    const scope = updateScope();
+    setUpdateScope(undefined);
+    if (reload) { refresh(); queueMicrotask(() => input?.focus()); return; }
+    const selector = scope && 'item' in scope ? `[data-release="${scope.item.update?.releaseId}"]` : '[data-update-all]';
+    queueMicrotask(() => (list?.querySelector<HTMLButtonElement>(selector) ?? input)?.focus());
+  };
   const replacing = (item: CatalogCard) => !!item.installed && item.installed.releaseId !== item.releaseId;
   const activate = async (item: CatalogCard) => {
     if (pending() || conflict() || loading() || item !== detail()) return;
     const { installed, revision, publicationRevision, controlsRevision, operatorId } = item;
     if (installed && !replacing(item)) { props.configure(installed.id); return; }
     if (installed && !reviewed()) return;
+    if (item.update && props.hasDraft()) { setDraftWarning(true); return; }
     // Publish both guards before another same-turn click or dismissal can run.
     setPending(true); props.locked(true); flush();
     try {
-      const result = await activateCatalogRelease(item.releaseId, { operatorId, revision, publicationRevision, controlsRevision,
+      const result = item.update ? await updateCatalogRelease(item) : await activateCatalogRelease(item.releaseId, {
+        operatorId, revision, publicationRevision, controlsRevision,
         ...(installed && { replace: { id: installed.id, revision: installed.revision, reviewed: true as const } }) });
-      if (result.revision !== (installed?.revision ?? 0) + 1 || installed && result.id !== installed.id) throw new Error('Unconfirmed change');
+      if (result.enabled !== false || result.revision !== (installed?.revision ?? 0) + 1
+        || installed && result.id !== installed.id) throw new Error('Unconfirmed change');
       if (alive) props.configure(result.id);
     } catch { if (alive) setConflict(true); }
     finally { if (alive) { props.locked(false); setPending(false); } }
   };
-  return <>
+  return <Show when={updateScope()} fallback={<>
+    <Show when={draftWarning()}><p role="alert">Save or discard your changes in My Operators before updating.</p></Show>
     <Show when={!selected()}><label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" />
       <input ref={input} type="search" maxlength="256" aria-label="Search Catalog" placeholder="Search catalog…" value={query()}
         onInput={event => setQuery(event.currentTarget.value)} /></label></Show>
@@ -115,17 +134,23 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
         </Show>
         <Show when={!recovery()}>
           <Show when={detail()} fallback={<>
+            <Show when={page()?.updateCount}>{count => <UpdateSummary count={count()} review={() => reviewUpdate({ count: count() })} />}</Show>
             <Show when={page()?.items.length} fallback={<p class="operator-activity-state" role="status">{search() ? 'No matching releases.' : 'No releases available.'}</p>}>
               <div class="operator-dropdown-heading"><span class="operator-catalog-trust"><Icon path={mdiShieldCheckOutline} size={16} aria-hidden="true" />Approved by your administrator</span>
                 <small>{page()?.total} {page()?.total === 1 ? 'release' : 'releases'}</small></div>
             </Show>
             <For each={page()?.items}>{item =>
-              <button type="button" class="operator-catalog-card" aria-label={`Review ${item.name} ${item.version}`} data-release={item.releaseId}
-                onClick={() => { setSelected(item.releaseId); setReviewed(false); setConflict(false); }}>
+              <button type="button" class="operator-catalog-card" aria-label={`Review ${item.name} ${item.version}${item.update ? ' · Update Available' : ''}`} data-release={item.releaseId}
+                onClick={() => {
+                  if (item.update) { reviewUpdate({ item }); return; }
+                  setSelected(item.releaseId); setReviewed(false); setConflict(false);
+                }}>
                 <Icon path={mdiTagOutline} size={18} class="operator-catalog-mark" aria-hidden="true" />
                 <span><strong>{item.name}</strong> <small>{item.version}</small>
                   <span class="operator-catalog-purpose">{item.description}</span>
-                  <span class="operator-catalog-badges"><For each={item.permissions}>{permission => <small>{permission}</small>}</For>
+                  <span class="operator-catalog-badges">
+                    <Show when={item.update}><small class="operator-update-badge">Update Available</small></Show>
+                    <For each={item.permissions}>{permission => <small>{permission}</small>}</For>
                     <Show when={item.installed?.releaseId === item.releaseId}><small>Your Catalog copy</small></Show></span>
                 </span><Icon path={mdiChevronRight} size={16} aria-hidden="true" />
               </button>}
@@ -141,25 +166,13 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
                 <span>{item().version}</span></div>
               <p>{item().description}</p>
               <h4>Source and access</h4>
-              <dl class="operator-catalog-access">
-                <Show when={item().packageName}>{original => <><dt>Package name</dt><dd>{original()}</dd></>}</Show>
-                <dt><Icon path={mdiShieldCheckOutline} size={16} aria-hidden="true" />{item().repositoryUrl === 'https://local-build.invalid/' ? 'Local build' : 'GitHub release'}</dt><dd class="operator-catalog-allowed">Admin approved</dd>
-                <dt><Icon path={mdiShieldOutline} size={16} aria-hidden="true" />Actions</dt><dd>{item().permissions.join(' · ') || 'None'}</dd>
-                <dt><Icon path={mdiArrowRight} size={16} aria-hidden="true" />Allowed destinations</dt><dd>{item().destinations.join(', ') || 'None'}</dd>
-                <Show when={item().permissions.includes('Inference')}><dt><Icon path={mdiAutoFix} size={16} aria-hidden="true" />Inference</dt><dd>Your default model</dd></Show>
-                <dt><Icon path={mdiCogOutline} size={16} aria-hidden="true" />Setup</dt><dd>{item().setup.length ? `${item().setup.join(', ')} required` : 'No settings required'}</dd>
-                <dt>Operation limit</dt><dd>{item().limits.operationLimit} per run</dd>
-                <Show when={item().destinations.length}><dt>Response limit</dt><dd>{item().limits.sourceResponseBytes.toLocaleString()} bytes</dd></Show>
-                <Show when={item().limits.inferenceRequestBytes}>{bytes => <><dt>Inference request</dt><dd>{bytes().toLocaleString()} bytes</dd></>}</Show>
-                <dt>Scheduling</dt><dd>{item().limits.automatic ? 'Optional, off by default' : 'Manual only'}</dd>
-              </dl>
+              <CatalogAccess item={item()} />
               <p class="operator-catalog-trust operator-catalog-allowed"><Icon path={mdiCheckCircleOutline} size={16} aria-hidden="true" />Allowed by your organization</p>
               <Show when={replacing(item())} fallback={<p class="operator-catalog-note"><Icon path={mdiLockOutline} size={16} aria-hidden="true" />
                 {item().installed ? 'Your Catalog copy is installed. Configure it in My Operators.' : 'Activation creates a disabled Catalog copy. Review its settings before enabling it.'}</p>}>
                 <div class="operator-catalog-note"><div>
                   <strong>{item().installed!.version} → {item().version}</strong>
-                  <p>Added: {item().permissions.filter(value => !item().installed!.permissions.includes(value)).join(', ') || 'None'}</p>
-                  <p>Removed: {item().installed!.permissions.filter(value => !item().permissions.includes(value)).join(', ') || 'None'}</p>
+                  <PermissionChanges item={item()} />
                   <p>Only your Catalog copy changes. Review its saved settings before enabling this version. Any schedule will need new consent.</p>
                   <label><input type="checkbox" checked={reviewed()} disabled={pending() || conflict()}
                     onChange={event => setReviewed(event.currentTarget.checked)} /> I reviewed the changes</label>
@@ -183,6 +196,9 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
         {item().installed ? replacing(item()) ? `Switch to ${item().version}` : 'Configure' : 'Activate'}
       </button>}</Show>
     </div></Show>
-  </>;
+  </>}>
+    {scope => <OperatorUpdates scope={scope()} source="Catalog" locked={props.locked} configure={props.configure}
+      changed={props.changed} close={closeUpdates} />}
+  </Show>;
 };
 export default OperatorCatalog;

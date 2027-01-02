@@ -140,7 +140,35 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-submission textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .operator-submission .operator-dropdown-actions { border-top: 1px solid var(--color-border-default); padding-top: var(--space-2); }
 .operator-catalog-note input { vertical-align: middle; accent-color: var(--color-accent); }
+/* Updates sit next to copy identity, not in the enable, run or removal controls. */
+.operator-update-summary { display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: space-between;
+  gap: var(--space-1) var(--space-2); padding: var(--space-2); background: var(--color-accent-muted); border-radius: var(--radius-md); }
+.operator-update-summary > span { display: inline-flex; min-width: 0; flex: 1 1 8em; align-items: center; gap: var(--space-1) var(--space-2); }
+.operator-installed-item .operator-update-summary > span { flex-wrap: wrap; }
+.operator-dropdown .operator-update-badge, .operator-update-summary svg { color: var(--color-accent); font-weight: var(--font-semibold); }
+.operator-dropdown .operator-catalog-badges .operator-update-badge { border-color: transparent; background: var(--color-accent-muted); }
+.operator-dropdown .operator-update-summary button { margin-inline-start: auto; border-color: var(--color-accent); }
+.operator-update-heading { flex-shrink: 0; }
+.operator-update-heading h3:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.operator-updates .operator-update-item h4 { border: 0; padding: 0; margin: 0; }
+.operator-update-item > .operator-dropdown-heading { align-items: baseline; gap: var(--space-1) var(--space-2); }
+.operator-update-item > small { margin-top: calc(-1 * var(--space-1)); }
+.operator-update-item details { min-width: 0; border-top: 1px solid var(--color-border-subtle); }
+.operator-update-item details[open] > :is(dl, p, label) { margin-top: var(--space-2); }
+.operator-update-item summary .operator-catalog-allowed { display: inline-flex; gap: var(--space-1); align-items: center;
+  vertical-align: middle; margin-inline-start: var(--space-2); font-size: var(--text-sm); }
+.operator-dropdown .operator-update-consent { display: flex; align-items: center; gap: var(--space-2); min-height: 36px;
+  color: var(--color-text-primary); cursor: pointer; }
+.operator-update-consent input { flex-shrink: 0; margin: 0; width: 18px; height: 18px; }
+.operator-dropdown .operator-update-result[data-confirmed="true"] { color: var(--color-success); }
+.operator-dropdown .operator-update-result[data-confirmed="false"] { color: var(--color-warning); }
+.operator-update-actions > button:only-child { margin-inline-start: auto; }
 @media (max-width: 640px) {
+  .operator-dropdown :is(.operator-update-actions, .operator-update-heading, .operator-update-summary) button,
+  .operator-dropdown .operator-update-consent, .operator-update-item summary { min-height: 44px; }
+  .operator-update-item summary { box-sizing: border-box; }
+  .operator-dropdown .operator-update-actions button { flex: 1 1 auto; }
+  .operator-update-summary > span { font-size: var(--text-sm); }
   .operator-dropdown .operator-dropdown-segments [role="tab"] { padding-inline: var(--space-1); min-height: 44px; }
   .operator-dropdown .operator-catalog-card { padding: var(--space-2); gap: var(--space-2); }
   .operator-catalog-badges small { padding: 0; border: 0; background: transparent; }
@@ -232,8 +260,15 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-dropdown .operator-scheduling-fields > button { justify-self: start; }
 .operator-installed-manual { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2);
   padding-top: var(--space-2); border-top: 1px solid var(--color-border-subtle); }
-.operator-installed-manual > span { flex: 1; min-width: 0; }
-.operator-installed-manual > button { flex-shrink: 0; }
+.operator-installed-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; }
+.operator-installed-actions > span { min-width: 0; }
+.operator-installed-manual :is(.operator-remove, .operator-required) { margin-inline-end: auto; }
+.operator-installed-manual .operator-required { color: var(--color-text-secondary); }
+.operator-installed-manual .operator-remove-confirm {
+  order: 1; flex: 1 0 100%; min-inline-size: 0; margin: 0; padding: var(--space-3);
+  border: 1px solid var(--color-border-subtle); border-radius: var(--radius-sm); overflow-wrap: anywhere;
+}
+.operator-remove-confirm legend { max-width: 100%; color: var(--color-text-primary); font-weight: var(--font-semibold); }
 .operator-dropdown .operator-recovery-trigger { display: inline-grid; place-items: center; width: 44px; min-width: 44px; min-height: 44px; padding: 0; }
 .operator-run-status { flex-shrink: 0; max-width: 50%; font-size: var(--text-xs); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); background: var(--color-bg-muted); }
 .operator-run-status[data-status="Finished"] { color: var(--color-success); background: var(--color-success-muted); }

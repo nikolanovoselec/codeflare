@@ -22,6 +22,7 @@ import { createConductorProductionCapability } from './conductor-production';
 import type { OperatorRuntimePlan } from './activity';
 import type { OperatorAdmissionReceipt, ManagementAdmissionReceipt } from './registry';
 import { hasApplicationWorkflow } from './application-workflow';
+import { canDelegateCatalogReview } from './catalog-review';
 import { operatorOwnerKey } from './browser-activity';
 import { applicationWriteRepositories } from './application-configuration';
 import { assertAgentSession, type AgentScope } from './agent-request';
@@ -168,7 +169,7 @@ export class DispatcherAuthorityUnavailable extends Error {
 }
 
 /** Current management authority is re-opened for each effect; receipt pins are never refreshed. */
-export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: Env, capability?: 'fetch' | 'inference' | 'storage' | `mcp:${string}:${string}`) {
+export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: Env, capability?: 'fetch' | 'inference' | 'storage' | 'catalog-review' | `mcp:${string}:${string}`) {
   if (!isManagementReceipt(plan.receipt) || plan.receipt.selection.operator.profile !== 'dispatcher'
     || plan.deadline <= Date.now() || !env.OPERATOR_REGISTRY) throw new Error('Dispatcher authority denied');
   const mode = operatorDeployment(env);
@@ -232,7 +233,7 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
   const parent: unknown = JSON.parse(plan.invocationJson);
   if (pinned.installation.policy.resourceProfileId !== null) throw new DispatcherRefusal('policy-denied', 'Dispatcher resource profile unavailable');
   let delegation: OperatorDelegation | undefined;
-  const configured = capability === 'inference' && mode === 'enterprise'
+  const configured = (capability === 'inference' || capability === 'catalog-review') && mode === 'enterprise'
     ? parseAccessGroups(await env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP)) : undefined;
   let routingGroups: string[];
   if (ownerKey !== undefined && authority.agentRequest) {
@@ -248,7 +249,7 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
     if (observed.status !== 'current') throw new Error('Personal delegation revoked');
     human = observed.human;
     routingGroups = configured?.filter(group => observed.routingGroups.includes(group)) ?? [];
-    delegation = { version: 1, routingGroups: observed.routingGroups };
+    delegation = { ...authority.delegation, routingGroups: observed.routingGroups };
   } else if (authority.sessionJwt !== undefined) {
     const role = await recheckOperatorSession(authority, env);
     if (authority.delegation && (role !== 'admin' || authority.delegation.routingGroups.length)) {
@@ -272,6 +273,12 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
     if (configured?.length && !observed.routingGroups) throw new DispatcherAuthorityUnavailable();
     routingGroups = observed.routingGroups ?? [];
     human = { ...human, groups: observed.groups };
+  }
+  if (capability === 'catalog-review' || delegation?.catalogReview) {
+    if (!delegation?.catalogReview || !/^timer-[a-f0-9]{64}$/.test(plan.activityId)
+      || !canDelegateCatalogReview(human, pinned) || !canDelegateCatalogReview(human, selected.value)) {
+      throw new DispatcherRefusal('policy-denied', 'Catalog review delegation unavailable');
+    }
   }
   const schedule = selected.value.operator.scheduleAudience;
   if (human.expiresAt * 1000 <= Date.now() || plan.deadline <= Date.now()

@@ -14,7 +14,7 @@ import { createMockKV } from '../helpers/mock-kv';
 import { releaseBriefPackage } from '../operators/fixtures/release-brief';
 
 // The exact provenance emitted by Codeflare's managed private build, not a deployment SHA.
-const managedCompiler = '171063604818278a86d9d8a2bdcff1df7942682c';
+const managedCompiler = 'c475290a0d34e7d25e69da87dba8d270f98cb7e9';
 const email = 'owner@example.test';
 const nobody = { mode: 'nobody' as const, users: [], groups: [] };
 const owner = { mode: 'selected' as const, users: [email], groups: [] };

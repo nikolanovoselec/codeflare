@@ -303,6 +303,53 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
     expect(nav.getByRole('link', { current: 'page' })).toHaveAccessibleName('Catalog');
     expect(await screen.findByRole('region', { name: 'Operator catalog' })).toBeVisible();
   });
+  it('REQ-OPERATOR-247: distinguishes flagged submissions from automated approvals', async () => {
+    const item = { operatorId: 'catalog-1', operatorRevision: 1, revision: 2, controlsRevision: 7,
+      name: 'CI watch', source: 'local-build', repositoryUrl: null, bundleDigest: release.bundleDigest,
+      manifestDigest: release.manifestDigest, valid: true, permissions: [], capabilities: [], description: 'Check CI.',
+      destinations: [], setup: [], changes: [], publication: null };
+    const trace = { reviewerId: 'inspector', reviewerReleaseId: 'reviewer-v1', manager: 'manager@example.test',
+      activityId: 'timer-run', at: '2027-01-02T00:00:00.000Z' };
+    serve = url => url.pathname.endsWith('/submissions') ? json({ items: [
+      { ...item, id: 'release-2', version: 'v2', status: 'pending', automaticReview: { ...trace, decision: 'flag', reason: 'Extra access.' } },
+      { ...item, id: 'release-1', version: 'v1', status: 'approved', automaticReview: { ...trace, decision: 'approve', reason: 'Verified.' } },
+    ], cursor: null }) : json({ items: [], cursor: null });
+    render(() => <OperatorManagement isAdmin />);
+    await fireEvent.click(await screen.findByRole('link', { name: 'Submissions' }));
+    const flagged = within(await screen.findByRole('article', { name: 'Review CI watch v2' }));
+    expect(flagged.getByText('Administrator review needed')).toBeVisible();
+    expect(flagged.getByText('Extra access.')).toBeVisible();
+    expect(flagged.getByText(/manager@example.test/)).toBeVisible();
+    expect(flagged.getByRole('button', { name: 'Approve v2' })).toBeEnabled();
+    expect(flagged.queryByRole('button', { name: 'Choose audience' })).toBeNull();
+    expect(within(screen.getByRole('article', { name: 'Review CI watch v1' })).getByText('Approved by Operator')).toBeVisible();
+  });
+
+  it('keeps adjacent versions and their decisions in separate submission cards', async () => {
+    const item = { operatorId: 'catalog-1', operatorRevision: 1, revision: 1, controlsRevision: 7,
+      name: 'CI watch', source: 'local-build', repositoryUrl: null, bundleDigest: release.bundleDigest,
+      manifestDigest: release.manifestDigest, valid: true, permissions: ['GitHub read'], capabilities: ['fetch'],
+      destinations: ['api.github.com'], setup: ['repository'], changes: ['Description'], publication: null };
+    serve = url => url.pathname.endsWith('/submissions') ? json({ items: [
+      { ...item, id: 'release-2', version: 'v2', status: 'pending', description: 'Pending changes.' },
+      { ...item, id: 'release-1', version: 'v1', status: 'approved', description: 'Approved release.' },
+    ], cursor: null }) : json({ items: [], cursor: null });
+    render(() => <OperatorManagement isAdmin />);
+    await fireEvent.click(await screen.findByRole('link', { name: 'Submissions' }));
+    const pending = within(await screen.findByRole('article', { name: 'Review CI watch v2' }));
+    const published = within(screen.getByRole('article', { name: 'Review CI watch v1' }));
+    expect(pending.getByRole('heading', { name: 'CI watch v2' })).toBeVisible();
+    expect(pending.getByText('Pending changes.')).toBeVisible();
+    expect(pending.getByRole('button', { name: 'Approve v2' })).toBeEnabled();
+    expect(pending.queryByRole('button', { name: 'Choose audience' })).toBeNull();
+    expect(published.getByRole('heading', { name: 'CI watch v1' })).toBeVisible();
+    expect(published.getByText('Approved release.')).toBeVisible();
+    expect(published.queryByRole('button', { name: /Approve v/ })).toBeNull();
+    await fireEvent.click(published.getByRole('button', { name: 'Choose audience' }));
+    expect(published.getByRole('button', { name: 'Publish to Catalog' })).toBeDisabled();
+    expect(pending.queryByRole('button', { name: 'Publish to Catalog' })).toBeNull();
+  });
+
   it('REQ-OPERATOR-045/046: reviews submissions separately from audience publication', async () => {
     const decisions: unknown[] = [];
     const item = { id: 'submission-1', operatorId: 'catalog-1', operatorRevision: 1, controlsRevision: 7,

@@ -237,7 +237,8 @@ const OperatorActivityButton: Component<Props> = props => {
               } }}>{name === 'Installed' ? 'My Operators' : name}</button>}</For>
           </div>
           <div id="operator-catalog-panel" role="tabpanel" aria-labelledby="operator-catalog-tab" hidden={segment() !== 'Catalog'} class="operator-dropdown-view">
-            <Show when={segment() === 'Catalog'}><OperatorCatalog initialRelease={directRelease()} locked={setLocked} configure={configureCopy} /></Show>
+            <Show when={segment() === 'Catalog'}><OperatorCatalog initialRelease={directRelease()} locked={setLocked} configure={configureCopy}
+              hasDraft={hasDraft} changed={() => { setInstalledVisited(false); setFocusCopy(undefined); }} /></Show>
           </div>
           <div id="operator-runs-panel" role="tabpanel" aria-labelledby="operator-runs-tab" hidden={segment() !== 'Runs'} class="operator-dropdown-view">
             <Show when={selected() || directDiagnostics()} fallback={<>
@@ -309,8 +310,8 @@ const OperatorActivityButton: Component<Props> = props => {
           </div>
           <div id="operator-installed-panel" role="tabpanel" aria-labelledby="operator-installed-tab" hidden={segment() !== 'Installed'} class="operator-dropdown-view">
             <Show when={installedVisited()}>
-              <Show when={focusCopy()} keyed fallback={<OperatorInstalled dirty={setDirty} locked={setLocked} opened={id => { select(id); setSegment('Runs'); void refetch(); }} />}>
-                {copy => <OperatorInstalled dirty={setDirty} locked={setLocked} focusId={copy.id} back={() => setFocusCopy(undefined)}
+              <Show when={focusCopy()} keyed fallback={<OperatorInstalled dirty={setDirty} locked={setLocked} configureCopy={configureCopy} opened={id => { select(id); setSegment('Runs'); void refetch(); }} />}>
+                {copy => <OperatorInstalled dirty={setDirty} locked={setLocked} configureCopy={configureCopy} focusId={copy.id} back={() => setFocusCopy(undefined)}
                   opened={id => { select(id); setSegment('Runs'); void refetch(); }} />}
               </Show>
             </Show>

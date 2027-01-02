@@ -238,8 +238,9 @@ export async function verifyGithubProposalAccess(repositoryUrl: string, reposito
   }
 }
 
-async function resolveSource(repositoryUrl: string, pat: GithubRead, deadline: number) {
+async function resolveSource(repositoryUrl: string, pat: GithubRead, deadline: number, expectedId?: number) {
   const { repository, resolved } = await resolveRepository(repositoryUrl, pat, deadline);
+  if (expectedId !== undefined && resolved.id !== expectedId) throw new Error('GitHub repository changed');
   const workflow = z.object({ id: positive, path: z.literal(workflowPath), state: z.literal('active') }).parse(
     await githubJson(`/repositories/${resolved.id}/actions/workflows/release.yml`, pat, deadline));
   // Registration is an explicit trust decision for this repository's release workflow,
@@ -355,21 +356,23 @@ async function verifyCompilerPin(repositoryId: number, release: ManagementReleas
   if (pin.commit !== release.provenance.compilerCommit) throw new Error('Compiler pin mismatch');
 }
 
-/** One owner-initiated read. No PAT persistence, catalog writes or fallback to an older release. */
+/** A caller-grant read. No PAT persistence, catalog writes or fallback to an older release. */
 export async function acquirePrivateGithubRelease(repositoryUrl: string, token: string, human: VerifiedHumanAccessClaims,
-  signal: AbortSignal): Promise<PrivateGithubPackage> {
+  signal: AbortSignal, pinned?: { repositoryId: number; approvedWorkflow: { id: number; ref: string } }): Promise<PrivateGithubPackage> {
   requireCurrentAuthority(human);
   const deadline = deadlineFor(human);
   const read = { token, signal };
   try {
-    const source = await resolveSource(repositoryUrl, read, deadline);
+    const source = await resolveSource(repositoryUrl, read, deadline, pinned?.repositoryId);
+    if (pinned && (source.approvedWorkflow.id !== pinned.approvedWorkflow.id
+      || source.approvedWorkflow.ref !== pinned.approvedWorkflow.ref)) throw new Error('GitHub source changed');
     const newest = async () => z.array(releaseSchema).length(1).parse(await githubJson(
       `/repositories/${source.repositoryId}/releases?per_page=1`, read, deadline))[0];
     const selected = await newest();
     const candidate = await acquireRelease(selected, { ...source, sourceRevision: 1, profile: 'dispatcher',
       id: crypto.randomUUID() }, read, deadline, { reproduce: true });
     await verifyCompilerPin(source.repositoryId, candidate.release, read, deadline);
-    const current = await resolveSource(repositoryUrl, read, deadline);
+    const current = await resolveSource(repositoryUrl, read, deadline, source.repositoryId);
     if (JSON.stringify(source) !== JSON.stringify(current) || JSON.stringify(selected) !== JSON.stringify(await newest())
       || await releaseTagCommit(source.repositoryId, selected.tag_name, read, deadline) !== candidate.release.sourceCommit
       || signal.aborted || Date.now() >= deadline) throw new Error('Release changed');

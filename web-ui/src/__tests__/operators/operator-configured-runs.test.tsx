@@ -487,7 +487,7 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
   const path = `${base}/installations/copy`;
   const label = 'Nightly · QA';
   const remove = { revision: 4, confirmed: true, expectedName: 'Primary' };
-  async function personal(origin: 'private' | 'catalog', mutate: (path: string) => Response | Promise<Response>, submissionStatus?: string) {
+  async function personal(origin: 'private' | 'catalog' | 'shared', mutate: (path: string) => Response | Promise<Response>, submissionStatus?: string, legacy = false) {
     const fallback = window.fetch;
     const copy = { id: 'copy', operatorId: 'operator-1', name: 'Synthetic Application', installationName: 'Primary',
       origin, version: 'v1', profile: 'dispatcher', revision: 4, enabled: true, approved: true, canInvoke: true, canManage: false,
@@ -495,6 +495,8 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
       application, guidedMode: null, repository: null };
     const inventory = { items: [copy, { ...copy, id: 'second', installationName: 'Secondary', origin: 'catalog' }],
       cursor: null, canImportGithub: true, canImportLocal: true };
+    if (legacy) Object.assign(copy, { enabled: false, approved: false, version: null, application: null,
+      automaticRunStatus: 'inactive', automaticRuns: null, canInvoke: false, canManage: true });
     if (submissionStatus) Object.assign(copy, { trust: 'local-build', submissionStatus });
     vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
       const url = new URL(input, window.location.origin);
@@ -555,6 +557,42 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Refresh installations' }));
     expect(await screen.findByRole('button', { name: 'Enable' })).toBeEnabled();
     expect(writes).toEqual([{ path: `${path}/enable`, body: { revision: 4, enabled: false } }]);
+  });
+
+  it('a required shared assignment explains the restriction without locking a personal copy', async () => {
+    const { copy } = await personal('shared', () => json({}, 409));
+    Object.assign(copy, { persistent: true });
+    await fireEvent.click(screen.getByRole('button', { name: 'Refresh installations' }));
+    const badge = await screen.findByText('Required by administrator');
+    expect(badge).toBeVisible();
+    expect(within(screen.getByRole('article', { name: 'Primary' })).queryByRole('button', { name: /remove/i })).toBeNull();
+    expect(within(screen.getByRole('article', { name: 'Secondary' })).getByRole('button', { name: 'Remove copy' })).toBeEnabled();
+    expect(writes).toEqual([]);
+  });
+
+  it.each(['legacy', 'active'])('removes a shared %s entry from My Operators without deleting the shared configuration', async state => {
+    const { card, inventory } = await personal('shared', () => {
+      inventory.items = inventory.items.filter(value => value.id !== 'copy');
+      return json({ id: 'copy', removed: true });
+    }, undefined, state === 'legacy');
+    const button = card.getByRole('button', { name: /remove from my operators/i });
+    await fireEvent.click(button);
+    const warning = card.getByRole('group', { name: /remove.*primary/i });
+    expect(warning).toHaveTextContent(/only your list/i);
+    expect(warning).toHaveTextContent(/shared schedules/i);
+    expect(warning).toHaveTextContent(/history/i);
+    await fireEvent.click(card.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(button).toHaveFocus());
+    expect(writes).toEqual([]);
+    await fireEvent.click(button);
+    const confirm = card.getByRole('button', { name: 'Confirm removal' });
+    confirm.click(); confirm.click();
+    await waitFor(() => expect(screen.queryByRole('article', { name: 'Primary' })).toBeNull());
+    expect(await screen.findByRole('article', { name: 'Secondary' })).toBeVisible();
+    expect(writes).toEqual([{ path: `${path}/dismiss`, body: remove }]);
+    await fireEvent.click(screen.getByRole('button', { name: 'Refresh installations' }));
+    expect(await screen.findByRole('article', { name: 'Secondary' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'Primary' })).toBeNull();
   });
 
   it.each(['private', 'catalog'] as const)('requires confirmation for the named %s copy, supports Cancel, and removes only that copy', async origin => {

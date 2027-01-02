@@ -27,6 +27,8 @@ export interface SubmissionFacts {
 export interface SubmissionRecord {
   id: string; revision: number; operatorId: string; status: 'pending' | 'changes' | 'approved';
   source: SubmissionSource; originalId: string; originalReleaseId: string; fingerprint: string;
+  /** Acquired directly into an existing approved Catalog definition by an administrator. */
+  catalogUpdate?: true;
   /** Follow-up reviews belong to this private pin, not a later delegated replacement. */
   baseReleaseId?: string;
   facts: SubmissionFacts; changes: string[]; feedback?: string;
@@ -51,6 +53,7 @@ export function catalogPermissions(manifest: OperatorManifest, limits: OperatorS
   }
   if (manifest.requiredCapabilities.includes('inference')) actions.push('Inference');
   if (manifest.requiredCapabilities.includes('storage')) actions.push('Scoped R2 storage (read and write)');
+  if (manifest.requiredCapabilities.includes('catalog-review')) actions.push('Approve or flag Catalog submissions (delegated schedule only)');
   return [...actions, ...manifest.requiredCapabilities.filter(value => value.startsWith('mcp:'))];
 }
 export function packageAccess(manifest: OperatorManifest, limits: OperatorSourceLimits) {

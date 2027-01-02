@@ -1,6 +1,7 @@
 import { ApiError, apiErrorMessage } from '../api/fetch-helper';
 
-export const capabilityTitle: Record<string, string> = { session: 'Session access', pi: 'Coding agent', storage: 'Scoped storage', inference: 'Inference', fetch: 'Mediated requests' };
+export const capabilityTitle: Record<string, string> = { session: 'Session access', pi: 'Coding agent', storage: 'Scoped storage', inference: 'Inference', fetch: 'Mediated requests',
+  'catalog-review': 'Catalog submission review' };
 export const denied = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status);
 export const isCloudflareChallenge = (error: unknown) =>
   error instanceof ApiError && error.status === 403 && error.code === 'CLOUDFLARE_CHALLENGE';

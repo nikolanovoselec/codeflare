@@ -24,7 +24,7 @@ function canonicalPath(value: string, absolute: boolean): boolean {
 const relativePath = z.string().refine(value => canonicalPath(value, false));
 const artifactPath = z.string().refine(value => canonicalPath(value, true));
 const version = z.string().min(1).max(128);
-const capability = z.enum(['session', 'pi', 'storage', 'inference', 'fetch']);
+const capability = z.enum(['session', 'pi', 'storage', 'inference', 'fetch', 'catalog-review']);
 export const operatorCapabilityChoices = capability.options;
 export const portalTool = z.string().max(128).regex(/^mcp:[a-z][a-z0-9_-]{0,63}:[A-Za-z0-9_.-]+$/);
 
@@ -68,7 +68,9 @@ const manifestSchema = z.strictObject({
   requiredCapabilities: z.array(z.union([capability, portalTool])).max(5)
     .refine(values => new Set(values).size === values.length),
   artifact: z.strictObject({ path: artifactPath, sha256: z.string().regex(SHA256) }),
-}).refine(value => !value.requiredCapabilities.some(name => name.startsWith('mcp:'))
+}).refine(value => !value.requiredCapabilities.includes('catalog-review') || value.profile === 'dispatcher'
+    && !!value.application?.schedule && value.requiredCapabilities.includes('inference'))
+  .refine(value => !value.requiredCapabilities.some(name => name.startsWith('mcp:'))
   || value.profile === 'dispatcher' && value.requiredCapabilities.includes('fetch'));
 
 const moduleSchema = z.union([
@@ -208,7 +210,7 @@ async function approvedBundleJson(bytes: Uint8Array, digest: string): Promise<st
 export function validateDispatcherManifest(manifest: OperatorManifest) {
   if (manifest.profile !== 'dispatcher' || !manifest.application || !manifest.outputSchema
     || manifest.artifact.path !== '/operator-bundle.json'
-    || manifest.requiredCapabilities.some(value => value !== 'fetch' && value !== 'inference' && value !== 'storage'
+    || manifest.requiredCapabilities.some(value => value !== 'fetch' && value !== 'inference' && value !== 'storage' && value !== 'catalog-review'
       && !(manifest.requiredCapabilities.includes('fetch') && portalTool.safeParse(value).success))) {
     throw new ValidationError('Incompatible Dispatcher manifest');
   }
@@ -235,7 +237,12 @@ export function validateDispatcherData(schema: Record<string, unknown>, value: u
 }
 
 export async function parseDispatcherApplication(bytes: Uint8Array, digest: string, commit: string): Promise<DispatcherApplication> {
-  const application = parseJson(await approvedBundleJson(bytes, digest), dispatcherApplicationSchema, 'Invalid Dispatcher application');
+  return parseVerifiedDispatcherSource(await approvedBundleJson(bytes, digest), commit);
+}
+
+/** Parse only after the caller has verified the bundle digest. Never imports or evaluates modules. */
+export function parseVerifiedDispatcherSource(json: string, commit: string): DispatcherApplication {
+  const application = parseJson(json, dispatcherApplicationSchema, 'Invalid Dispatcher application');
   if (application.sourceCommit !== commit) throw new ValidationError('Dispatcher source mismatch');
   return application;
 }

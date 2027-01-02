@@ -42,6 +42,8 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('admin.list'), cursor, query: text().optional(), profile: profile.optional(),
     realm: z.enum(['internal', 'external']).optional(), state: z.enum(['enabled', 'disabled']).optional() }),
   z.strictObject({ action: z.literal('admin.detail'), operatorId: id }),
+  z.strictObject({ action: z.literal('admin.assessUpdate'), operatorId: id, revision: positive, releaseId: id,
+    fingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional() }),
   z.strictObject({ action: z.literal('admin.options') }),
   z.strictObject({ action: z.literal('admin.access') }),
   z.strictObject({ action: z.literal('admin.setAccess'), revision: counter, permissions: permissions.optional(),

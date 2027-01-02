@@ -192,7 +192,7 @@ function createSimpleTrimRequest(ctx: TrimContext, threshold: number, feedback =
   const owner=identity(ctx);if(!owner)throw new Error("missing-owner");
   const stamp=pathIdentity(owner.file,fs),stat=fs.lstatSync(owner.file);
   if(stat.uid!==process.getuid?.()||stat.nlink!==1)throw new Error("foreign-ownership");
-  if(stat.size<=threshold)return undefined;
+  if (threshold === CAP ? stat.size < CAP : stat.size <= threshold) return undefined;
   validateSessionHeader(owner.file,owner.sessionId);
   const sourceSha256=hashTranscriptPrefix(owner.file,stat.size);
   validateSessionHeader(owner.file,owner.sessionId);
@@ -370,6 +370,8 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
   let due: (Identity & { threshold: number }) | undefined, request: TranscriptTrimRequest | undefined;
   type AutomaticCheck = Identity & { requestId?: string; attemptOffset?: number; stallOffset?: number };
   let interrupted: (AutomaticCheck & { leaf: string }) | undefined;
+  // One crossing owns one delivery budget, even if admission is refused or a worker stops.
+  let aboveLimit = false;
   const receipts = new Map<string, TranscriptTrimRequest>();
   const receiptWorkers = new Map<string, AbortController>();
   registerTranscriptTrimTool(pi, ctx => {
@@ -431,6 +433,7 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
       if(!valid())return;
       if(!cleanupRequest(receipt,io))throw new Error("staging-cleanup-pending");
       receipts.delete(receipt.requestId);
+      aboveLimit = false;
       if(request===receipt){request=undefined;due=undefined;}
       try { checkpoint?.(receipt, "verified", ctx); } catch { /* Checkpoint failure keeps ordinary rebase recovery. */ }
       report({status:"trimmed",before:receipt.committed!.before,after:verified.after,currentBytes:verified.currentBytes,
@@ -451,7 +454,7 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
       }
       if (authorized.committed) {
         if (result.status !== "trimmed") receipts.set(authorized.requestId,authorized);
-        else receipts.delete(authorized.requestId);
+        else { receipts.delete(authorized.requestId); aboveLimit = false; }
         if (request === authorized) { request=undefined;due=undefined; }
       }
       if (result.status === "trimmed" && !ownerSignal.aborted && same(identity(ctx),authorized)) {
@@ -508,6 +511,23 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
   };
   return {
     cancel,
+    resetWatch() { aboveLimit = false; },
+    checkSize(ctx: TrimContext): boolean {
+      const owner = identity(ctx);
+      if (!owner || request || interrupted || (due && !same(owner, due))
+        || [...receipts.values()].some(receipt => same(owner, receipt))) return false;
+      const header = ctx.sessionManager.getHeader?.();
+      if (header && (header.id !== owner.sessionId || header.parentSession)) return false;
+      let stat: fs.Stats;
+      try { stat = io.lstatSync(owner.file); } catch { return false; } // Not yet persisted or no longer accessible.
+      if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid?.()) return false;
+      if (stat.size < CAP) { aboveLimit = false; return false; }
+      if (aboveLimit) return false;
+      aboveLimit = true;
+      // A manual request queued before the crossing shares the delivery, retaining its original threshold.
+      due ??= { ...owner, threshold: CAP };
+      return true;
+    },
     markDue(ctx: TrimContext) {
       const owner = identity(ctx);
       if (owner && !same(owner, due) && !request && ![...receipts.values()].some(receipt => same(owner, receipt))) due = { ...owner, threshold: CAP };
@@ -551,6 +571,7 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
           }
         }
         if (!due) return;
+        const initial = !request;
         if (!request) request = createSimpleTrimRequest(ctx, due.threshold);
         if (!request) { due = undefined; return; }
         if (trimActivations.get(request.requestId)?.busy) return;
@@ -571,7 +592,8 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
         const branch = ctx.sessionManager.getBranch();
         const lastCompaction = [...branch].reverse().find(e=>e.type === "compaction");
         const freshCoverage = !!lastCompaction && !request.branchIds.includes(lastCompaction.id);
-        const changed = hashTranscriptPrefix(request.file,request.sourceBytes,io) !== request.sourceSha256
+        // Admission just hashed this prefix. Revalidate it on every retry and at activation.
+        const changed = (!initial && hashTranscriptPrefix(request.file,request.sourceBytes,io) !== request.sourceSha256)
           || request.branchIds.some((id,i)=>branch[i]?.id!==id);
         if (changed || freshCoverage) {
           const previous=request;

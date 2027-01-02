@@ -78,6 +78,7 @@ const releaseSchema = z.object({ id, operatorId: id, githubReleaseId: z.number()
   tagName: z.string().min(1).max(256).optional(), publishedAt: z.string().datetime().optional(),
   requestedCapabilities: z.array(z.string()).max(32).optional(), application: applicationDefinitionSchema.optional() });
 const installationSchema = z.object({ id, operatorId: id, name: z.string(), releaseId: id.nullable(), revision,
+  persistent: z.boolean().optional(), persistenceRevision: z.number().int().nonnegative().safe().optional(),
   enabled: z.boolean(), policy: policySchema.strip(), configuration: z.record(z.string(), z.json()).optional(),
   piReasoningOverride: z.enum(piReasoningLevels).optional() });
 const audienceSchema = grantSchema.extend({ mode: z.enum(['nobody', 'everyone', 'selected']) });
@@ -90,6 +91,7 @@ const registeredSummary = summarySchema.extend({ approved: z.boolean().optional(
 const approvedSummary = z.strictObject({ id, revision, displayName, catalogOnly: z.literal(true), profile: z.literal('dispatcher'),
   name: z.string().max(256), description: z.string().max(4096), version: z.string().max(256), approved: z.literal(true).optional(),
   source: z.enum(['local-build', 'github-release']).optional(), repositoryUrl: z.string().max(2048).nullable().optional(),
+  updatePin: z.strictObject({ releaseId: id, controlsRevision: revision, publishedAt: z.string().datetime() }).optional(),
   publication: publicationSchema.nullable() });
 export type ManagementSummary = z.infer<typeof registeredSummary> | z.infer<typeof approvedSummary>;
 export type ManagementRelease = z.infer<typeof releaseSchema>;
@@ -98,10 +100,10 @@ export interface CatalogQuery { cursor?: string; query?: string; profile?: strin
 export interface RegistrationInput { repositoryUrl: string; githubPat: string; profile: 'conductor' | 'dispatcher';
   managers: ManagementGrant; invokers: ManagementGrant; policy: ManagementPolicy }
 const segment = (value: string) => encodeURIComponent(value);
-function request<T>(path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
+function request<T>(path: string, schema: z.ZodType<T>, body?: unknown, signal?: AbortSignal): Promise<T> {
   // Absolute same-origin URL also keeps the native Request boundary usable by tests.
   return baseFetch(new URL(`/api/operator-management${path}`, window.location.origin).href,
-    { method: body === undefined ? 'GET' : 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }) },
+    { method: body === undefined ? 'GET' : 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }), ...(signal && { signal }) },
     { credentials: 'same-origin', schema });
 }
 export function listManagedOperators(query: CatalogQuery = {}) {
@@ -182,6 +184,9 @@ export const createInstallation = (operatorId: string, input: { name: string; po
   request(`/operators/${segment(operatorId)}/installations`, installationSchema, input);
 export const promoteInstallation = (installationId: string, releaseId: string, revision: number) =>
   request(`/installations/${segment(installationId)}/promote`, installationSchema, { releaseId, revision });
+export const setSharedPersistence = (installationId: string, input: { revision: number; operatorRevision: number;
+  persistent: boolean; persistenceRevision: number }) => request(`/installations/${segment(installationId)}/persistence`,
+    z.strictObject({ persistent: z.literal(input.persistent), persistenceRevision: z.literal(input.persistenceRevision + 1) }), input);
 export const enableInstallation = (installationId: string, enabled: boolean, revision: number) =>
   request(`/installations/${segment(installationId)}/enable`, installationSchema, { enabled, revision });
 export const saveOperatorGrants = (operatorId: string, input: { managers: ManagementGrant; invokers: ManagementGrant; revision: number }) =>
@@ -196,7 +201,10 @@ function activityRequest<T>(suffix: string, schema: z.ZodType<T>, body?: unknown
     { credentials: 'same-origin', schema });
 }
 export const getOwnedActivities = () => activityRequest('', z.object({ items: z.array(operatorActivitySummarySchema).max(100) }));
+const catalogUpdate = z.strictObject({ releaseId: id, version: z.string().min(1).max(256), fromReleaseId: id, fromPublicationRevision: revision });
 const installedOperatorSchema = z.strictObject({ id, operatorId: id, name: z.string().max(256), testActivityId: id.optional(),
+  update: catalogUpdate.optional(),
+  persistent: z.literal(true).optional(),
   submissionStatus: z.enum(['draft', 'pending', 'changes', 'approved']).optional(),
   origin: z.enum(['private', 'shared', 'catalog']).optional(), requestedCapabilities: z.array(z.string().max(128)).max(32).optional(),
   trust: z.enum(['local-build', 'github-release']).optional(), repositoryUrl: z.string().max(2048).optional(),
@@ -220,7 +228,9 @@ export type CatalogDetail = ManagementDetail | z.infer<typeof approvedDetail>;
 export const getCatalogOperator = (operatorId: string) => request(`/operators/${segment(operatorId)}`, z.union([approvedDetail, detailSchema]));
 const submission = submissionFacts.extend({ releaseId: id, submissionRevision: z.number().int().nonnegative(),
   status: z.enum(['draft', 'pending', 'changes', 'approved']), published: z.boolean() });
-const review = submissionFacts.extend({ id, operatorId: id, operatorRevision: revision, changes: z.array(z.string()),
+const review = submissionFacts.extend({ id, operatorId: id, operatorRevision: revision, changes: z.array(z.string()), catalogUpdate: z.literal(true).optional(),
+  automaticReview: z.strictObject({ decision: z.enum(['approve', 'flag']), reason: z.string().min(1).max(2048),
+    manager: z.string().max(320), at: z.string().datetime(), reviewerId: id, reviewerReleaseId: id, activityId: id }).optional(),
   status: z.enum(['pending', 'changes', 'approved']), publication: publicationSchema.nullable() });
 export type SubmissionReview = z.infer<typeof review>;
 type SubmissionPin = Pick<SubmissionReview, 'bundleDigest' | 'manifestDigest' | 'revision' | 'controlsRevision'>;
@@ -230,6 +240,26 @@ export const submitPrivateRelease = (id: string, command: SubmissionPin & { rele
 type GithubSubmissionPin = Pick<z.infer<typeof submission>, 'releaseId' | 'revision' | 'controlsRevision' | 'submissionRevision'>;
 const githubCandidate = submissionFacts.omit({ controlsRevision: true, revision: true, valid: true, feedback: true })
   .extend({ source: z.literal('github-release'), repositoryUrl: z.string().min(1).max(2048), fingerprint: digest });
+const commit = z.string().regex(/^[a-f0-9]{40}$/);
+const catalogUpdateCandidate = githubCandidate.extend({ id, applicationId: id, repositoryId: revision, githubReleaseId: revision,
+  workflowId: revision, workflowRef: z.string().min(1).max(512), sourceCommit: commit, compilerCommit: commit,
+  publishedAt: z.string().datetime(), runId: revision, runAttempt: revision, artifactDigest: digest, changes: z.array(z.string()) });
+export type CatalogUpdateCandidate = z.infer<typeof catalogUpdateCandidate>;
+export type CatalogUpdatePin = Pick<GithubSubmissionPin, 'releaseId' | 'revision' | 'controlsRevision'>;
+export const checkCatalogUpdate = (operatorId: string, pin: CatalogUpdatePin, signal: AbortSignal) =>
+  request(`/operators/${segment(operatorId)}/catalog-update`, z.strictObject({ candidate: catalogUpdateCandidate.nullable() }),
+    { ...pin, action: 'check' }, signal);
+export const assessCatalogUpdate = (operatorId: string, pin: CatalogUpdatePin, candidate: CatalogUpdateCandidate, signal: AbortSignal) =>
+  request(`/operators/${segment(operatorId)}/catalog-update`, z.strictObject({
+    fingerprint: z.literal(candidate.fingerprint), bundleDigest: z.literal(candidate.bundleDigest), sourceCommit: z.literal(candidate.sourceCommit),
+    modulesChecked: revision.max(128), recommendation: z.enum(['hold', 'review', 'low-risk']),
+    signals: z.array(z.enum(['dynamic-code', 'encoded-data', 'hidden-text', 'network'])).max(4),
+    addedPermissions: z.array(z.string()), addedCapabilities: z.array(z.string()), addedDestinations: z.array(z.string()), addedSetup: z.array(z.string()),
+  }), { ...pin, action: 'assess', fingerprint: candidate.fingerprint }, signal);
+export type CatalogAssessment = Awaited<ReturnType<typeof assessCatalogUpdate>>;
+export const approveCatalogUpdate = (operatorId: string, pin: CatalogUpdatePin, candidate: CatalogUpdateCandidate) =>
+  request(`/operators/${segment(operatorId)}/catalog-update`, z.strictObject({ releaseId: z.literal(candidate.id), fingerprint: z.literal(candidate.fingerprint) }),
+    { ...pin, action: 'approve', fingerprint: candidate.fingerprint });
 export const checkGithubSubmission = (id: string, pin: GithubSubmissionPin) =>
   activityRequest(`/installations/${segment(id)}/submission/github`, z.strictObject({ candidate: githubCandidate.nullable() }), { ...pin, action: 'check' });
 export const submitGithubSubmission = (id: string, command: GithubSubmissionPin & { fingerprint: string; description: string }) =>
@@ -239,22 +269,35 @@ export const listSubmissions = (cursor: string | null) => request(`/submissions$
 export const reviewSubmission = (id: string, command: SubmissionPin & ({ decision: 'approve' } | { decision: 'changes'; feedback: string })) =>
   request(`/submissions/${segment(id)}`, z.strictObject({ revision }), command);
 const catalogCard = z.strictObject({ operatorId: id, releaseId: id, revision, controlsRevision: revision, publicationRevision: revision,
+  update: catalogUpdate.optional(),
   name: z.string().max(256), packageName: z.string().max(256).optional(), description: z.string().max(4096), version: z.string().max(256), bundleDigest: digest,
   repositoryUrl: z.string().max(2048), permissions: z.array(z.string()), destinations: z.array(z.string()), setup: z.array(z.string()),
   limits: z.strictObject({ automatic: z.boolean(), sourceResponseBytes: revision, operationLimit: revision, inferenceRequestBytes: revision.optional() }),
   installed: z.strictObject({ id, revision, releaseId: z.union([id, z.literal('')]), version: z.string().max(256), permissions: z.array(z.string()) }).nullable() });
 export type CatalogCard = z.infer<typeof catalogCard>;
+const catalogPage = z.strictObject({ items: z.array(catalogCard).max(5), cursor: id.nullable(), total: z.number().int().nonnegative(),
+  updateCount: revision.optional() });
 export const listPublishedReleases = (search: string, cursor: string | null, release: string | null) => {
   const params = new URLSearchParams(release ? { release } : { ...(search && { search }), ...(cursor && { cursor }) });
-  return activityRequest(`/catalog${params.size ? `?${params}` : ''}`,
-    z.strictObject({ items: z.array(catalogCard).max(5), cursor: id.nullable(), total: z.number().int().nonnegative() }));
+  return activityRequest(`/catalog${params.size ? `?${params}` : ''}`, catalogPage);
+};
+export const listCatalogUpdates = (cursor: string | null) =>
+  activityRequest(`/catalog?updates=1${cursor ? `&cursor=${segment(cursor)}` : ''}`, catalogPage);
+export const updateCatalogRelease = (item: CatalogCard) => {
+  const { installed, update, operatorId, releaseId, revision, controlsRevision, publicationRevision } = item;
+  if (!installed || !update || update.fromReleaseId !== installed.releaseId || update.releaseId !== releaseId
+    || update.version !== item.version || installed.releaseId === releaseId) throw new Error('Refresh the Catalog');
+  return activityRequest(`/catalog/${segment(releaseId)}/activate`, z.strictObject({ id: z.literal(installed.id),
+    operatorId: z.literal(operatorId), releaseId: z.literal(releaseId), revision: z.literal(installed.revision + 1), enabled: z.literal(false) }),
+  { operatorId, revision, controlsRevision, publicationRevision, replace: { id: installed.id, revision: installed.revision, reviewed: true,
+    updateFrom: { releaseId: installed.releaseId, publicationRevision: update.fromPublicationRevision } } });
 };
 export const activateCatalogRelease = (releaseId: string, command: Pick<CatalogCard, 'operatorId' | 'revision' | 'controlsRevision' | 'publicationRevision'>
   & { replace?: { id: string; revision: number; reviewed: true } }) => activityRequest(`/catalog/${segment(releaseId)}/activate`,
     z.strictObject({ id, revision, enabled: z.literal(false) }), command);
 export const listOperatorInstallations = (cursor: string | null = null, focus?: string) => activityRequest(
   `/installations${focus ? `?focus=${segment(focus)}` : cursor ? `?cursor=${segment(cursor)}` : ''}`,
-  z.strictObject({ items: z.array(installedOperatorSchema).max(5), cursor: id.nullable(),
+  z.strictObject({ items: z.array(installedOperatorSchema).max(5), cursor: id.nullable(), updateCount: revision.optional(),
     canImportGithub: z.boolean().optional(), canImportLocal: z.boolean().optional() }));
 const privateImportSchema = z.strictObject({ id, name: z.string().max(256), version: z.string().max(256),
   trust: z.literal('local-build'), requestedCapabilities: z.array(z.string().max(128)).max(5) });
@@ -284,9 +327,12 @@ export const renamePersonalInstallation = (item: InstalledOperator, installation
   activityRequest(`/installations/${segment(item.id)}/rename`, z.strictObject({ id: z.literal(item.id),
     revision: z.literal(item.revision), installationName: z.literal(installationName) }),
   { revision: item.revision, expectedName: item.installationName, installationName });
-export const removePersonalInstallation = (item: InstalledOperator) =>
-  activityRequest(`/installations/${segment(item.id)}/remove`, z.strictObject({ id: z.literal(item.id), removed: z.literal(true) }),
+function removeFromInventory(item: InstalledOperator, action: 'remove' | 'dismiss') {
+  return activityRequest(`/installations/${segment(item.id)}/${action}`, z.strictObject({ id: z.literal(item.id), removed: z.literal(true) }),
     { revision: item.revision, expectedName: item.installationName, confirmed: true });
+}
+export const removePersonalInstallation = (item: InstalledOperator) => removeFromInventory(item, 'remove');
+export const dismissSharedInstallation = (item: InstalledOperator) => removeFromInventory(item, 'dismiss');
 export const getInstallationActivityPreview = (installationId: string) => activityRequest(`/installations/${segment(installationId)}/preview`,
   z.object({ name: z.string(), description: z.string().optional(), version: z.string(), revision, guidedAssessment: z.boolean(),
     guidedMode: z.enum(['repository', 'legacy-pull-request']).nullable(), configuredRepository: z.string().max(201).optional(),

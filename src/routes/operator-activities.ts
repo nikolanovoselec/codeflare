@@ -6,6 +6,7 @@ import { SESSION_ID_PATTERN } from '../lib/constants';
 import { parsePinnedOperatorManifest, validateDispatcherData } from '../operators/distribution';
 import { checkDispatcherSetup, inspectDispatcherDefault } from '../operators/dispatcher-setup';
 import { sourceRestriction } from '../operators/policy';
+import { canDelegateCatalogReview } from '../operators/catalog-review';
 import { readPrivatePackage, type PrivatePackage } from '../operators/private-package';
 import { acquirePrivateGithubRelease, canonicalRepository, verifyGithubProposalAccess, type PrivateGithubPackage } from '../operators/github-release-management';
 import { getValidGithubToken, GITHUB_REFRESH_UNAVAILABLE, resolveGithubToken } from '../lib/github-token';
@@ -83,7 +84,7 @@ async function requireMutationCsrf(c: Context<ActivityRouteEnv>, next: () => Pro
   }
   return next();
 }
-// Transport precedes the shared-use gate only on these five browser routes. No management or run rights follow.
+// The browser transport and personal list preferences grant no management or run rights.
 app.post('/agent-requests/:sessionId/:operation{open|next|claim|answer|close}', requireMutationCsrf, async c => {
   const sessionId = c.req.param('sessionId');
   const operation = c.req.param('operation');
@@ -100,6 +101,27 @@ app.post('/agent-requests/:sessionId/:operation{open|next|claim|answer|close}', 
       operation, c.get('ownerKey'), human.expiresAt * 1000);
     return reply ? c.json(reply) : c.notFound();
   } catch { return c.notFound(); }
+});
+
+const personalRevision = z.number().int().positive().safe();
+const namedCopy = { revision: personalRevision, expectedName: z.string().min(1).max(256) };
+const personalRemove = z.strictObject({ ...namedCopy, confirmed: z.literal(true) });
+
+// A viewer can remove a shared item from their list even with management-only access.
+app.post('/installations/:installationId/dismiss', requireMutationCsrf, bodyLimit({ maxSize: 4096 }), async c => {
+  const id = c.req.param('installationId');
+  if (!ID.test(id)) return c.notFound();
+  const input = await parseJsonBody(c, personalRemove);
+  const { human } = c.get('operatorHuman');
+  const { user } = await authenticateRequest(c.req.raw, c.env);
+  if (user.email.toLowerCase() !== human.email.toLowerCase()) return c.notFound();
+  const saved = await c.get('registry').dismissSharedInstallation(id, { human, platformAdmin: user.role === 'admin' },
+    { ...input, controlsRevision: c.get('controls').revision });
+  if (!saved.ok) {
+    if (saved.reason === 'not-found') return c.notFound();
+    throw new AppError('CONFLICT', 409, 'Installation changed or unavailable');
+  }
+  return c.json({ id, removed: true });
 });
 
 app.use('*', async (c, next) => {
@@ -350,17 +372,20 @@ app.post('/installations/:installationId/submission/github', bodyLimit({ maxSize
 });
 
 const catalogActivation = z.strictObject({ operatorId: identifier, revision: catalogRevision, controlsRevision: catalogRevision,
-  publicationRevision: catalogRevision, replace: z.strictObject({ id: identifier, revision: catalogRevision, reviewed: z.literal(true) }).optional() });
+  publicationRevision: catalogRevision, replace: z.strictObject({ id: identifier, revision: catalogRevision, reviewed: z.literal(true),
+    updateFrom: z.strictObject({ releaseId: identifier, publicationRevision: catalogRevision }).optional() }).optional() });
 
 app.get('/catalog', async c => {
   if (!c.get('rights').use) return c.notFound();
   const params = new URL(c.req.url).searchParams;
   const search = params.get('search')?.trim() ?? '';
   const cursor = params.get('cursor'), release = params.get('release');
-  if ([...params.keys()].some(key => !['search', 'cursor', 'release'].includes(key) || params.getAll(key).length !== 1)
+  const updates = params.get('updates');
+  if ([...params.keys()].some(key => !['search', 'cursor', 'release', 'updates'].includes(key) || params.getAll(key).length !== 1)
+    || updates !== null && (updates !== '1' || params.has('search') || release !== null)
     || search.length > 256 || cursor !== null && !ID.test(cursor)
     || release !== null && (!ID.test(release) || cursor !== null || params.has('search'))) return c.json({ error: 'Invalid Catalog query' }, 400);
-  const page = await c.get('registry').listPublishedReleases({ human: c.get('operatorHuman').human, search, cursor, release });
+  const page = await c.get('registry').listPublishedReleases({ human: c.get('operatorHuman').human, search, cursor, release, updates: updates === '1' });
   if (!page) return c.notFound();
   return c.json(page);
 });
@@ -377,6 +402,7 @@ app.post('/catalog/:releaseId/activate', bodyLimit({ maxSize: 64 * 1024 }), asyn
     throw new AppError('CONFLICT', 409, 'Refresh the Catalog and review the current release');
   }
   const { id, revision, enabled } = result.value;
+  if (command.replace?.updateFrom) return c.json({ id, revision, enabled, operatorId: result.value.operatorId, releaseId: result.value.releaseId });
   return c.json({ id, revision, enabled }, command.replace ? 200 : 201);
 });
 
@@ -418,7 +444,7 @@ app.get('/installations', async c => {
   if (focused && (!focused.ok || !focused.value.catalog || focused.value.personalOwnerKey !== ownerKey)) return c.notFound();
   const page = focused ? { items: [focused.value], cursor: null } : await registry.listManagementInstallationPage({
     email: human.email, issuer: human.issuer, groups: [...(human.groups ?? [])],
-    platformAdmin, cursor, ownerKey, ...(onboarding && { profile: 'dispatcher' }),
+    platformAdmin, cursor, ownerKey, viewerKey: c.get('ownerKey'), ...(onboarding && { profile: 'dispatcher' }),
     managersEligible: rights.manageShared, useEligible: rights.sharedUse });
   const items = [];
   for (const installation of page.items) {
@@ -464,6 +490,7 @@ app.get('/installations', async c => {
       selection.release.requestedCapabilities, !!preview.application?.githubWriteRepositoriesPath) : undefined;
     const canActivateAutomaticRuns = !restriction && rights.schedule && invoke && approved && supportedAutomatic
       && selection !== null && selection.operator.enabled && settings?.automaticRuns === true
+      && (!selection.release.requestedCapabilities?.includes('catalog-review') || canDelegateCatalogReview(human, selection))
       && (personal ? installation.enabled && rights.use && selection.sourceLimits?.automatic === true
         : platformAdmin && selection.sourceLimits?.automatic !== false);
     const submission = personal && !catalog && selection && !restriction && canImportPrivate(c)
@@ -474,6 +501,7 @@ app.get('/installations', async c => {
       name: preview?.name ?? release?.name ?? operator.name ?? operator.id,
       installationName: installation.name, revision: installation.revision, enabled: installation.enabled, approved,
       origin: catalog ? 'catalog' : personal ? 'private' : 'shared', requestedCapabilities: release?.requestedCapabilities ?? [],
+      ...(!personal && installation.enabled && invoke && 'persistent' in installation && installation.persistent === true && { persistent: true }),
       ...(operator.source?.kind === 'local-build' && { trust: 'local-build' }),
       ...(personal && operator.source?.kind === 'github-release' && { trust: 'github-release', repositoryUrl: operator.repositoryUrl }),
       ...(restriction && { restriction }),
@@ -489,9 +517,14 @@ app.get('/installations', async c => {
   }
   if (focus && !items.length) return c.notFound();
   c.header('Cache-Control', 'no-store');
-  return c.json({ items, cursor: page.cursor, ...(canImportPrivate(c) && { canImportGithub: true }), ...(canImportLocal(c) && { canImportLocal: true }) });
+  const updates = rights.use && controls.capabilityLimits && (cursor || page.cursor || items.some(item => item.origin === 'catalog'))
+    ? await registry.installationUpdates(human, items.filter(item => item.origin === 'catalog').map(item => item.id)) : null;
+  return c.json({ items: items.map(item => {
+    const offer = updates?.items.find(entry => entry.id === item.id && entry.revision === item.revision);
+    return offer && item.origin === 'catalog' ? { ...item, update: offer.update } : item;
+  }), cursor: page.cursor, ...(updates?.total && { updateCount: updates.total }),
+    ...(canImportPrivate(c) && { canImportGithub: true }), ...(canImportLocal(c) && { canImportLocal: true }) });
 });
-const personalRevision = z.number().int().positive().safe();
 const personalSettings = z.strictObject({ revision: personalRevision, configuration: z.record(z.string().max(256), z.json()) });
 const personalEnable = z.strictObject({ revision: personalRevision, enabled: z.boolean() });
 
@@ -545,9 +578,7 @@ app.get('/installations/:installationId/settings', async c => {
   return c.json({ revision, configuration: JSON.parse(configurationJson) });
 });
 
-const namedCopy = { revision: personalRevision, expectedName: z.string().min(1).max(256) };
 const personalRename = z.strictObject({ ...namedCopy, installationName: copyName });
-const personalRemove = z.strictObject({ ...namedCopy, confirmed: z.literal(true) });
 app.post('/installations/:installationId/:action{configure|enable|rename|remove}', bodyLimit({ maxSize: 64 * 1024 }), async c => {
   const id = c.req.param('installationId');
   if (!ID.test(id) || !c.get('rights').use) return c.notFound();
@@ -616,7 +647,7 @@ app.post('/', async c => {
 
 /** Explicit consent enables a generic timer, never application discovery or work admission. */
 app.post('/automatic/activation', async c => {
-  const command = await parseJsonBody(c, applicationActivationBody);
+  const { catalogReview, ...command } = await parseJsonBody(c, applicationActivationBody.extend({ catalogReview: z.literal(true).optional() }));
   const authenticated = await authenticateRequest(c.req.raw, c.env);
   const authority = c.get('operatorHuman');
   if (!c.get('rights').schedule || authenticated.user.email.toLowerCase() !== authority.human.email.toLowerCase()
@@ -644,9 +675,15 @@ app.post('/automatic/activation', async c => {
       : !await operatorAccessSessionCurrent(authority.human, authority.accessJwt))) {
     throw new AppError('FORBIDDEN', 403, 'Schedule authority changed');
   }
+  const human = { ...authority.human, groups: observed.groups };
+  if (catalogReview || selected.value.release.requestedCapabilities?.includes('catalog-review')) {
+    if (!catalogReview || !c.get('rights').manageShared || !canDelegateCatalogReview(human, selected.value)) {
+      throw new AppError('FORBIDDEN', 403, 'Review delegation unavailable');
+    }
+  }
   const result = await c.get('registry').activateApplicationSchedule({ ...command,
-    authority: { ...authority, human: { ...authority.human, groups: observed.groups },
-      delegation: { version: 1, routingGroups: observed.routingGroups } } });
+    authority: { ...authority, human,
+      delegation: { version: 1, routingGroups: observed.routingGroups, ...(catalogReview && { catalogReview }) } } });
   if (!result.ok) throw new AppError('CONFLICT', 409, 'Automatic activation unavailable');
   return c.json({ activatedAt: result.activatedAt }, 202);
 });

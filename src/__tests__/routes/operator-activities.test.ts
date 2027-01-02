@@ -580,6 +580,35 @@ describe('REQ-OPERATOR-061: generic application controls', () => {
     expect(f.effects).toEqual([]);
   });
 
+  it('REQ-OPERATOR-247: only an eligible manager can opt in on a personal Catalog schedule', async () => {
+    const f = activationFixture();
+    const everyone = { mode: 'everyone', users: [], groups: [] };
+    const managers = { users: [claims.email], groups: [] };
+    const reviewManagers = { ...managers, mode: 'selected' };
+    const permissions = { use: everyone, schedule: everyone, createPrivate: everyone, manageShared: reviewManagers };
+    f.kv._set(`user:${claims.email}`, { role: 'user', subscriptionTier: 'standard' });
+    const policy = { capabilities: ['catalog-review', 'inference'], resourceProfileId: null };
+    Object.assign(f.registry, { getManagementControls: async () => ({ revision: 1, managers, permissions }) });
+    Object.assign(f.selected, { sourceLimits: { automatic: true }, reviewManagers,
+      manifestJson: JSON.stringify(manifest({ application, requiredCapabilities: policy.capabilities })) });
+    Object.assign(f.selected.installation, { personalOwnerKey: await operatorOwnerKey(claims), catalog: true, policy });
+    Object.assign(f.selected.operator, { policy, managers, useAudience: everyone, scheduleAudience: everyone, catalogAudience: everyone });
+    Object.assign(f.selected.release, { requestedCapabilities: policy.capabilities });
+    const activate = (command: object) => f.request('/automatic/activation', 'POST', command);
+    const consent = { ...f.command, catalogReview: true };
+    expect((await activate(f.command)).status).toBe(403);
+    expect((await activate(consent)).status).toBe(202);
+    expect(f.admitted).toMatchObject([{ authority: { delegation: { catalogReview: true } } }]);
+    managers.users = [];
+    expect((await activate(consent)).status).toBe(403);
+    managers.users = [claims.email];
+    reviewManagers.mode = 'nobody';
+    expect((await activate(consent)).status).toBe(403);
+    reviewManagers.mode = 'selected';
+    Object.assign(f.selected.installation, { catalog: false });
+    expect((await activate(consent)).status).toBe(403);
+  });
+
   it('activates only the declared schedule with revision and verified delegation, without a workspace or GitHub discovery', async () => {
     const f = activationFixture();
     const response = await f.request('/automatic/activation', 'POST', f.command);

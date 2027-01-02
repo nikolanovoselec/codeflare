@@ -21,7 +21,8 @@ import { parseJsonBody } from '../lib/request-helpers';
 import { createLogger } from '../lib/logger';
 import type { OperatorRegistry, ManagementOperatorProjection, ManagementPolicy, ManagementAuthority, ManagementControls,
   ManagementExecutionSelection, ManagementInstallation, ManagementRelease } from '../operators/registry';
-import { registerGithubOperator, refreshGithubReleases, updateGithubOperatorSource } from '../operators/github-release-management';
+import { acquirePrivateGithubRelease, registerGithubOperator, refreshGithubReleases, updateGithubOperatorSource } from '../operators/github-release-management';
+import { GITHUB_REFRESH_UNAVAILABLE, resolveGithubToken } from '../lib/github-token';
 import { proposeBoundaryWorkflow, verifyBoundaryWorkflow } from '../operators/boundary-action-installation';
 
 const logger = createLogger('operator-management');
@@ -146,7 +147,8 @@ async function managementContext(c: Context<RouteEnv>, fresh = false): Promise<H
   // New management authority uses the authenticated platform role or stable,
   // issuer-bound management grants. Legacy display-name admin groups do not
   // confer authority on this surface.
-  const setup = c.req.path.endsWith('/options') || c.req.path.endsWith('/enable') || c.req.path.includes('/submissions/');
+  const setup = c.req.path.endsWith('/options') || c.req.path.endsWith('/enable') || c.req.path.includes('/submissions/')
+    || c.req.path.endsWith('/catalog-update');
   const authenticated = fresh ? await authenticateRequest(c.req.raw, c.env) : undefined;
   if (setup && authenticated && authenticated.bucketName !== c.get('bucketName')) denied();
   const user = authenticated?.user ?? c.get('user');
@@ -308,7 +310,7 @@ app.get('/options', async c => {
     canRegister: context.platformAdmin || !context.controls.permissions, users: [...new Set(users.map(user => user.toLowerCase()))].sort(),
     groups: configuredGroups.filter(id => verifiedGroups.has(id)).map(id => ({ issuer: context.human.issuer, id })),
     unresolvedGroups: context.platformAdmin ? configuredGroups.filter(group => !verifiedGroups.has(group)) : [],
-    capabilities: [...(context.sessionJwt === undefined ? operatorCapabilityChoices : ['fetch', 'inference', 'storage']),
+    capabilities: [...(context.sessionJwt === undefined ? operatorCapabilityChoices : ['fetch', 'inference', 'storage', 'catalog-review']),
       ...context.controls.ceiling.capabilities.filter(value => portalTool.safeParse(value).success)],
     resourceProfileIds: context.sessionJwt === undefined ? context.controls.ceiling.resourceProfileIds : [],
     ceiling: context.controls.ceiling };
@@ -472,6 +474,47 @@ async function catalogAdministrator(c: Context<RouteEnv>) {
   return fresh;
 }
 
+const catalogUpdatePin = z.strictObject({ revision, controlsRevision: revision, releaseId: z.string().regex(ID) });
+const catalogUpdateBody = z.discriminatedUnion('action', [catalogUpdatePin.extend({ action: z.literal('check') }),
+  catalogUpdatePin.extend({ action: z.enum(['assess', 'approve']), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) })]);
+app.post('/operators/:operatorId/catalog-update', async c => {
+  c.header('Cache-Control', 'no-store');
+  const operatorId = c.req.param('operatorId');
+  const initial = c.get('operatorHuman');
+  const bucket = c.get('bucketName');
+  if (!initial.platformAdmin || !bucket || !ID.test(operatorId)) denied();
+  const command = await parseJsonBody(c, catalogUpdateBody);
+  const before = await catalogAdministrator(c);
+  const registry = c.get('registry');
+  const human = { ...before.human, expiresAt: Math.min(initial.human.expiresAt, before.human.expiresAt) };
+  const source = result(await registry.getCatalogUpdateSource(operatorId, command, { human, platformAdmin: true }));
+  const { signal } = c.req.raw;
+  const connection = async () => {
+    if (signal.aborted || human.expiresAt * 1000 <= Date.now()) denied();
+    const grant = await resolveGithubToken(c.env, bucket, { signal });
+    if (!grant || grant === GITHUB_REFRESH_UNAVAILABLE) {
+      throw new AppError('OPERATOR_GITHUB_READ_REQUIRED', 409, 'Connect GitHub to check Catalog updates');
+    }
+    return grant.connection;
+  };
+  const grant = await connection();
+  const github = await acquirePrivateGithubRelease(source.repositoryUrl, grant.accessToken, human, signal, source);
+  const routes = github.release.requestedCapabilities.includes('inference') ? (await dispatcherRoutes(c, before)).routeCatalog : [];
+  const fresh = await catalogAdministrator(c);
+  if (JSON.stringify(fresh.routingGroups) !== JSON.stringify(before.routingGroups)) denied();
+  const current = await connection();
+  if (signal.aborted || grant.accessToken !== current.accessToken || grant.grantRevision !== current.grantRevision) denied();
+  const reviewed = await registry.reviewCatalogUpdate(operatorId, command, { platformAdmin: true,
+    human: { ...fresh.human, expiresAt: Math.min(human.expiresAt, fresh.human.expiresAt) } }, github, routes);
+  if (!reviewed.ok && reviewed.reason === 'already-exists') {
+    throw new AppError('OPERATOR_CATALOG_REVIEW_EXISTS', 409, 'This build already has a review');
+  }
+  if (!reviewed.ok && reviewed.reason === 'artifact-unapproved') {
+    throw new AppError('OPERATOR_CATALOG_UPDATE_BLOCKED', 409, 'Check package identity and curated capability limits');
+  }
+  return c.json(result(reviewed));
+});
+
 app.post('/operators/:operatorId/display-name', async c => {
   const operatorId = c.req.param('operatorId');
   if (!c.get('operatorHuman').platformAdmin || !ID.test(operatorId)) denied();
@@ -583,6 +626,19 @@ app.post('/installations/:installationId/promote', async c => {
   withinCeiling(c.get('operatorHuman'), installation.policy);
   const promoted = result(await c.get('registry').promoteManagementInstallation(installation.id, input.releaseId, input.revision, authority(c, operator)));
   return c.json(presentInstallation(promoted));
+});
+
+const persistenceBody = z.strictObject({ revision, operatorRevision: revision,
+  persistenceRevision: z.number().int().nonnegative().safe(), persistent: z.boolean() });
+app.post('/installations/:installationId/persistence', async c => {
+  const id = c.req.param('installationId');
+  if (!ID.test(id) || !c.get('operatorHuman').platformAdmin) denied();
+  const command = await parseJsonBody(c, persistenceBody);
+  const admin = await catalogAdministrator(c);
+  const saved = result(await c.get('registry').setSharedPersistence(id, command, {
+    human: admin.human, platformAdmin: admin.platformAdmin, controlsRevision: admin.controls.revision }));
+  logger.info('Shared installation persistence changed', { actor: admin.human.email, installationId: id, ...saved });
+  return c.json(saved);
 });
 
 app.post('/installations/:installationId/enable', async c => {
