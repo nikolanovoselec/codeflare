@@ -140,7 +140,7 @@ function buildManifest(raw, bundleDigest, dispatcher) {
     || manifest.requiredCapabilities.some(value => !CAPABILITIES.has(value) && !(dispatcher && portalTool(value)))) fail('manifest capabilities are invalid');
   if (dispatcher) {
     if (!manifest.application || !manifest.outputSchema || manifest.requiredCapabilities.some(value =>
-      !['fetch', 'inference'].includes(value) && !(portalTool(value) && manifest.requiredCapabilities.includes('fetch')))) {
+      !['fetch', 'inference', 'storage'].includes(value) && !(portalTool(value) && manifest.requiredCapabilities.includes('fetch')))) {
       fail('Dispatcher requires an application, output schema and only private application capabilities');
     }
     for (const schema of [manifest.inputSchema, manifest.outputSchema, manifest.application.configurationSchema]) {

@@ -100,6 +100,8 @@ export declare class Operations implements ReadOperations {
   readonly state: ApplicationState;
   source(operationId: string, url: string, method?: 'GET'): Promise<SourceResult>;
   source(operationId: string, url: string, method: 'POST' | 'PUT', body: string): Promise<SourceResult>;
+  storageRead(operationId: string, key: string): Promise<string | null>;
+  storageWrite(operationId: string, key: string, body: string): Promise<void>;
   publisher(operationId: string, candidate: { id: number; login: string; type: string }): Promise<boolean>;
   mcp(operationId: string, portal: string, tool: string, args: Record<string, Json>): Promise<{ content: Json[]; [key: string]: Json }>;
   receipt(operationId: string): Promise<OperationReceipt>;

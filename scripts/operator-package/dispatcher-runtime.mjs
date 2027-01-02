@@ -169,6 +169,24 @@ export class Operations {
       throw new UnknownEffect(operationId, undefined, error);
     }
   }
+  async storageRead(operationId, key) {
+    id(operationId);
+    check(typeof key === 'string' && key.length > 0, 'Invalid storage key');
+    const value = success(await this.#send('/v1/dispatcher/storage', { operationId, operation: 'read', key }));
+    check(exact(value, ['body']) && (value.body === null || typeof value.body === 'string'));
+    return value.body;
+  }
+  async storageWrite(operationId, key, body) {
+    id(operationId);
+    check(typeof key === 'string' && key.length > 0 && typeof body === 'string', 'Invalid storage write');
+    try {
+      const value = success(await this.#send('/v1/dispatcher/storage', { operationId, operation: 'write', key, body }), operationId);
+      check(exact(value, ['written']) && value.written === true);
+    } catch (error) {
+      if (error instanceof TransportDenied || error instanceof UnknownEffect) throw error;
+      throw new UnknownEffect(operationId, undefined, error);
+    }
+  }
   async publisher(operationId, candidate) {
     id(operationId);
     const value = success(await this.#send('/v1/dispatcher/publisher', { candidate, operationId }));
