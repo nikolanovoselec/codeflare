@@ -99,10 +99,38 @@ describe('REQ-OPERATOR-053: exact-context preparation is one durable Registry re
     const counts = (viewer = human) => registry.operatorNotifications({ human: viewer, platformAdmin: false });
     const reservation = await registry.reserveBoundaryPreparation({ ...first, ownerKey });
     if (!reservation.ok) throw Error('Expected reservation');
-    return { registry, human, ownerKey, counts, activityId: reservation.value.activityId };
+    return { registry, bindings, human, ownerKey, counts, activityId: reservation.value.activityId };
   }
+  it('rejects stale notices and counts new attention once while a run remains working', () => withRegistry(async (_, ctx) => {
+    const { registry, ownerKey, human, activityId } = await interrupted(ctx);
+    const snapshot = () => registry.operatorNotifications({ human, platformAdmin: false }, true);
+    const run = { activityId, operatorId: first.operatorId, executionStatus: 'running' as const, cleanupStatus: 'pending' as const,
+      collectionStatus: 'unavailable' as const, attention: false, sessionId: null, source: null, updatedAt: Date.now() };
+    await registry.upsertOwnedActivity(ownerKey, run);
+    const running = await snapshot();
+    const blocked = { ...run, executionStatus: 'unknown' as const, attention: true };
+    await registry.upsertOwnedActivity(ownerKey, blocked);
+    expect(await registry.markRunNotificationsRead(human, running!.runReceipt!)).toBe(false);
+    expect(await snapshot()).toMatchObject({ runs: 1 });
+    expect(await registry.markRunNotificationsRead(human, (await snapshot())!.runReceipt!)).toBe(true);
+    await registry.upsertOwnedActivity(ownerKey, { ...blocked, updatedAt: blocked.updatedAt + 1 });
+    expect(await snapshot()).toMatchObject({ runs: 0 });
+    await registry.upsertOwnedActivity(ownerKey, run);
+    expect(await snapshot()).toMatchObject({ runs: 0 });
+    await registry.upsertOwnedActivity(ownerKey, { ...run, activityId: 'another' });
+    const other = await snapshot();
+    expect(other).toMatchObject({ runs: 1 });
+    await registry.upsertOwnedActivity(ownerKey, blocked);
+    expect(await registry.markRunNotificationsRead(human, other!.runReceipt!)).toBe(false);
+    expect(await snapshot()).toMatchObject({ runs: 2 });
+    await registry.upsertOwnedActivity(ownerKey, { ...blocked, activityId: 'another' });
+    expect(await snapshot()).toMatchObject({ runs: 2 });
+    expect(await registry.markRunNotificationsRead(human, (await snapshot())!.runReceipt!)).toBe(true);
+    expect(await snapshot()).toMatchObject({ runs: 0 });
+    expect(await registry.listOwnedActivityPage(ownerKey, null)).toMatchObject({ workingCount: 2, unreadCount: 0 });
+  }));
   it('marks the observed run notices across pages and restarts without suppressing new activity or a later failure', () => withRegistry(async (_, ctx) => {
-    const { registry, human, ownerKey, counts, activityId } = await interrupted(ctx);
+    const { registry, bindings, human, ownerKey, counts, activityId } = await interrupted(ctx);
     const actor = { human, platformAdmin: false };
     const snapshot = () => registry.operatorNotifications(actor, true);
     const run = { operatorId: first.operatorId, executionStatus: 'running' as const, cleanupStatus: 'pending' as const,
@@ -116,12 +144,22 @@ describe('REQ-OPERATOR-053: exact-context preparation is one durable Registry re
     const other = { ...human, email: 'elsewhere@example.test', subject: 'other' };
     expect(await registry.markRunNotificationsRead(other, before!.runReceipt!)).toBe(false);
     expect(await registry.markRunNotificationsRead(human, before!.runReceipt!)).toBe(true);
-    const reopened = new OperatorRegistry(ctx, { ...protectedEnv, ENTERPRISE_MODE: 'active' as const });
+    const reopened = new OperatorRegistry(ctx, bindings);
     expect(await reopened.operatorNotifications(actor)).toMatchObject({ runs: 0 });
     expect(await reopened.listOwnedActivityPage(ownerKey, null)).toMatchObject({ workingCount: 21, unreadCount: 0 });
     expect(await reopened.listOwnedActivities(ownerKey)).toContainEqual(expect.objectContaining({ activityId, attention: true }));
     await reopened.upsertOwnedActivity(ownerKey, { ...failed, updatedAt: failed.updatedAt + 1 });
     expect(await counts()).toMatchObject({ runs: 0 });
+    const history = async () => (await reopened.listOwnedActivities(ownerKey)).map(item => item.activityId);
+    const retained = await history();
+    expect(retained).not.toContain('work-1');
+    const cleared = await counts();
+    await reopened.upsertOwnedActivity(ownerKey, { ...failed, activityId: 'work-1' });
+    await reopened.upsertOwnedActivity(ownerKey, { ...failed, activityId: 'work-1', updatedAt: failed.updatedAt + 1 });
+    expect(await counts()).toEqual({ ...cleared, runs: 1 });
+    expect(await history()).toEqual(retained);
+    expect(await registry.markRunNotificationsRead(human, (await snapshot())!.runReceipt!)).toBe(true);
+    expect(await counts()).toEqual(cleared);
     await reopened.upsertOwnedActivity(ownerKey, { ...failed, activityId: 'work-4' });
     expect(await counts()).toMatchObject({ runs: 1 });
     const stale = await snapshot();

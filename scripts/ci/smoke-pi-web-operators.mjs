@@ -121,6 +121,7 @@ async function checkOperatorTour(id, name) {
   const before = writes.length;
   const launcher = await button('Tour this view');
   await waitFor(() => check(!launcher.disabled, `${name}: tour not ready`));
+  const view = launcher.closest('.operator-dropdown, .operator-management');
   launcher.focus();
   launcher.click();
   const progress = await ui.findByRole('progressbar', { name });
@@ -141,8 +142,10 @@ async function checkOperatorTour(id, name) {
   steps.getByRole('button', { name: 'Back' }).click();
   await waitFor(() => check(progress.getAttribute('aria-valuenow') === '1', `${name}: no previous step`));
   await fireEvent.keyDown(card, { key: 'Escape' });
-  await waitFor(() => check(!card.isConnected && launcher === document.activeElement && tourProgress.tours[id] === 'dismissed',
-    `${name}: dismissal lost the view, progress or focus`));
+  await waitFor(() => check(!card.isConnected, `${name}: Escape did not dismiss the tour`));
+  check(view?.isConnected && view.contains(launcher) && launcher.getClientRects().length, `${name}: Escape closed the enclosing view`);
+  await waitFor(() => check(launcher === document.activeElement, `${name}: focus remained on ${document.activeElement?.tagName} instead of the launcher`));
+  await waitFor(() => check(tourProgress.tours[id] === 'dismissed', `${name}: dismissal was not saved`));
   check(writes.length === before, `${name}: tour performed an Operator action`);
 }
 

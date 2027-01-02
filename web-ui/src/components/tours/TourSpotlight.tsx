@@ -101,6 +101,13 @@ function SpotlightLayer(props: TourSpotlightProps) {
   let card!: HTMLDivElement;
   const shields: HTMLDivElement[] = [];
   let flipped = false;
+  let launcher: HTMLButtonElement | undefined;
+  const dismiss = () => {
+    // Chromium can blur a focused portal child while it is still connected.
+    // Return focus before dismissal, but never take it back from the target.
+    if (launcher?.isConnected && card.contains(document.activeElement)) launcher.focus({ preventScroll: true });
+    props.onClose();
+  };
 
   onSettled(() => {
     let previous = document.activeElement;
@@ -116,7 +123,8 @@ function SpotlightLayer(props: TourSpotlightProps) {
     const left = () => { if (card.isConnected) focused = false; };
     card.addEventListener('focusin', entered);
     card.addEventListener('focusout', left);
-    if (!previous || previous === document.body || previous.matches('.operator-tour-button')) card.focus({ preventScroll: true });
+    if (previous instanceof HTMLButtonElement && previous.matches('.operator-tour-button')) launcher = previous;
+    if (!previous || previous === document.body || launcher) card.focus({ preventScroll: true });
     return () => {
       card.removeEventListener('focusin', entered);
       card.removeEventListener('focusout', left);
@@ -147,7 +155,7 @@ function SpotlightLayer(props: TourSpotlightProps) {
       )) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (!event.repeat) props.onClose();
+      if (!event.repeat) dismiss();
     };
     const windows = new Set<Window>([window]);
     for (let win = target.ownerDocument.defaultView; win && win !== window; win = win.frameElement?.ownerDocument.defaultView ?? null) {
@@ -232,7 +240,7 @@ function SpotlightLayer(props: TourSpotlightProps) {
     </svg>
     <div class="tour-card" role="dialog" tabindex={-1} ref={card}
       aria-labelledby={`${id}-title`} aria-describedby={`${id}-body`} onKeyDown={event => event.stopPropagation()}>
-      <button type="button" class="tour-close" aria-label="Close tour" onClick={() => props.onClose()}>
+      <button type="button" class="tour-close" aria-label="Close tour" onClick={dismiss}>
         <Icon path={mdiClose} size={20} aria-hidden="true" />
       </button>
       <div aria-live="polite" aria-atomic="true">

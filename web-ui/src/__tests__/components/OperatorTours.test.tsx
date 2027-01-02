@@ -38,6 +38,7 @@ const submission = { ...release, id: 'one', operatorId: 'brief', versions: 2, st
   capabilities: ['fetch'], bundleDigest: 'a'.repeat(64), manifestDigest: 'b'.repeat(64), source: 'github-release',
   automaticReview: { decision: 'escalate', reason: 'Check the destination.', manager: 'reviewer', at: Date.now() } };
 let empty: boolean;
+let ownedDetail: { result?: unknown; sessionId?: string };
 vi.mock('../../api/operator-activities', async importOriginal => ({
   ...await importOriginal<typeof import('../../api/operator-activities')>(),
   listOperatorActivities: async () => ({ items: empty ? [] : [run], workingCount: 0, unreadCount: 0, latestSequence: 1 }),
@@ -56,7 +57,7 @@ vi.mock('../../api/operator-management', async importOriginal => ({
   getManagedOperator: async () => shared, getCatalogOperator: async () => shared,
   listSubmissionGroups: async () => ({ items: empty ? [] : [submission], totals: { all: 1, approved: 0, pending: 1 } }),
   getSubmissionReview: async () => submission,
-  getOwnedActivities: async () => ({ items: empty ? [] : [run] }), getOwnedActivity: async () => run,
+  getOwnedActivities: async () => ({ items: empty ? [] : [run] }), getOwnedActivity: async () => ({ ...run, ...ownedDetail }),
 }));
 
 const caps = { demo: false, pi: false, github: false, vscode: false, operators: true };
@@ -102,6 +103,7 @@ function manage(query = '', isAdmin = true, canUse = true) {
 }
 beforeEach(() => {
   empty = false;
+  ownedDetail = {};
   mutations.length = 0;
   read.mockResolvedValue({ automatic: false, tours: {} });
   save.mockResolvedValue(undefined);
@@ -172,6 +174,15 @@ describe('Operator guided tours', () => {
     fireEvent.click(within(card()).getByRole('button', { name: 'Back' }));
     await close();
     await waitFor(() => expect(launcher).toHaveFocus());
+    await start();
+    await waitFor(() => expect(card()).toHaveFocus());
+    fireEvent.click(within(card()).getByRole('button', { name: 'Next' }));
+    fireEvent.click(within(card()).getByRole('button', { name: 'Back' }));
+    fireEvent.keyDown(card(), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('progressbar', { name: 'Operator runs' })).toBeNull());
+    expect(launcher).toHaveFocus();
+    expect(screen.getByRole('dialog', { name: 'Operator activity' })).toBeVisible();
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith({ tour: 'operator-runs', step: 'dismissed' }));
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Operator activity' })).toBeNull());
   });
@@ -308,6 +319,19 @@ describe('Operator guided tours', () => {
     await click('View run-1'); await button('View diagnostics');
     expect(await walk()).toMatch(/diagnos/i);
     expect(screen.queryByRole('region', { name: 'Activity Diagnostics' })).toBeNull();
+  });
+
+  it.each([false, true])('never presents a GitHub result as the owned session, linked=%s', async linked => {
+    ownedDetail = { result: { repository: 'acme/brief', results: [{ pullRequest: 12, outcome: 'MERGED' }] },
+      ...(linked ? { sessionId: 'owned-session' } : {}) };
+    manage('?view=activity');
+    await click('View run-1');
+    const github = await screen.findByRole('link', { name: 'PR #12' });
+    const steps = visibleSteps('operator-result', admin);
+    expect(steps.find(step => step.id === 'pull-request')?.target).toBe(github);
+    const session = steps.find(step => step.id === 'session');
+    if (linked) expect(session?.target).toBe(screen.getByRole('link', { name: 'Open owned session' }));
+    else expect(session).toBeUndefined();
   });
 
   it('explains bulk updates only in the visible tab and never checks consent or follows a hidden editor', () => {

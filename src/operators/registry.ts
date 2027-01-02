@@ -57,12 +57,12 @@ const workingActivity = (status: OperatorBrowserSummary['executionStatus']): boo
   status === 'queued' || status === 'running' || status === 'waiting'
   || status === 'cancel-requested' || status === 'unknown';
 
-/** The bounded read snapshot is independent of the run history and the actual working total. */
-interface RunReadSnapshot {
-  receipt: string;
-  attention: [string, string][];
+/** Marking read rotates the receipt, so old per-run markers need no scan or rewrite. */
+interface RunNotices {
+  receipt?: string;
   pending: string[];
-  newWorking: number;
+  outstanding: number;
+  revision: number;
 }
 function attentionReason(item: OperatorBrowserSummary) {
   if (!item.attention && !item.authFailure && item.executionStatus !== 'failed'
@@ -3707,22 +3707,26 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       }
       const wasWorking = prior ? workingActivity(prior.executionStatus) : false;
       const isWorking = workingActivity(summary.executionStatus);
-      if (wasWorking !== isWorking) {
-        count += isWorking ? 1 : -1;
-        // A working run may leave the browsing index before it settles. Only subtract
-        // it from the badge if it started since the most recent explicit mark.
+      if (wasWorking !== isWorking) count += isWorking ? 1 : -1;
+      const reason = attentionReason(summary);
+      if (wasWorking !== isWorking || (prior && attentionReason(prior)) !== reason) {
+        // A new problem invalidates the observed receipt even when the working
+        // total is unchanged or this run no longer appears in browsing history.
         const readKey = `owner-run-read:${ownerKey}`;
-        const read = await tx.get<RunReadSnapshot>(readKey);
-        if (read) {
-          const key = `owner-run-working:${ownerKey}:${summary.activityId}`;
-          if (isWorking) {
-            await tx.put(key, read.receipt);
-            await tx.put(readKey, { ...read, newWorking: read.newWorking + 1 });
-          } else {
-            if (await tx.get<string>(key) === read.receipt) await tx.put(readKey, { ...read, newWorking: read.newWorking - 1 });
+        const notices: RunNotices = await tx.get<RunNotices>(readKey) ?? { pending: [], outstanding: 0, revision: 0 };
+        let outstanding = notices.outstanding;
+        if (notices.receipt) {
+          const key = `owner-run-notice:${ownerKey}:${summary.activityId}`;
+          const counted = await tx.get<string>(key) === notices.receipt;
+          if (!isWorking && !reason) {
+            if (counted) outstanding--;
             await tx.delete(key);
+          } else if (!counted && (reason || !wasWorking)) {
+            await tx.put(key, notices.receipt);
+            outstanding++;
           }
         }
+        await tx.put(readKey, { ...notices, outstanding, revision: notices.revision + 1 });
       }
       // Status updates do not change admission order, even after a row leaves the index.
       if (prior) {
@@ -3809,29 +3813,28 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const [ids, index, admitted, seen, working, read] = await Promise.all([
       storage.get<string[]>(`owner-activities:${ownerKey}`), storage.get<[string, number][]>(`owner-admission-index:${ownerKey}`),
       storage.get<number>(`owner-admissions:${ownerKey}`), storage.get<number>(`owner-admissions-read:${ownerKey}`),
-      storage.get<number>(`owner-working-count:${ownerKey}`), storage.get<RunReadSnapshot>(`owner-run-read:${ownerKey}`),
+      storage.get<number>(`owner-working-count:${ownerKey}`), storage.get<RunNotices>(`owner-run-read:${ownerKey}`),
     ]);
     const pending = (await this.pendingOwnedPreparations(ownerKey, ids ?? [], storage)).map(row => row.activityId);
     const sequences = new Map(index);
     const keys = (ids ?? []).slice(0, 100).map(id => `owner-activity:${ownerKey}:${id}`);
     const summaries = keys.length ? await storage.get<OperatorBrowserSummary>(keys) : new Map<string, OperatorBrowserSummary>();
-    const attention: [string, string][] = [];
-    const acknowledged = new Map(read?.attention);
-    const active: string[] = [];
+    let active = 0;
     let terminal = 0;
     for (const [position, key] of keys.entries()) {
       const item = summaries.get(key);
       if (!item) continue;
-      if (workingActivity(item.executionStatus)) { active.push(item.activityId); continue; }
+      if (workingActivity(item.executionStatus)) { active++; continue; }
       const sequence = sequences.get(item.activityId) ?? (admitted ?? 0) - position;
-      const reason = attentionReason(item);
-      if (reason) attention.push([item.activityId, reason]);
-      if (sequence > (seen ?? 0) || reason && acknowledged.get(item.activityId) !== reason) terminal++;
+      // After an explicit mark, outstanding already counts all new attention,
+      // including unread admissions. Only ordinary unread results remain here.
+      if (attentionReason(item) ? !read?.receipt : sequence > (seen ?? 0)) terminal++;
     }
-    const count = (read?.newWorking ?? Math.max(active.length, working ?? 0)) + terminal
+    const count = (read?.receipt ? read.outstanding : Math.max(active, working ?? 0)) + terminal
       + pending.filter(id => !read?.pending.includes(id)).length;
-    const receipt = packageHash(JSON.stringify([ownerKey, admitted, seen, working, active, attention, pending, read?.receipt]));
-    return { count, through: admitted ?? 0, snapshot: { receipt, pending, attention, newWorking: 0 } };
+    const revision = read?.revision ?? 0;
+    const receipt = packageHash(JSON.stringify([ownerKey, admitted, seen, working, revision, pending, read?.receipt]));
+    return { count, through: admitted ?? 0, snapshot: { receipt, pending, revision, outstanding: 0 } };
   }
 
   async markRunNotificationsRead(human: VerifiedHumanAccessClaims, receipt: string) {

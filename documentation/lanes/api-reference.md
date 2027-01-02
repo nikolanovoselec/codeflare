@@ -682,7 +682,7 @@ For [administrator submission review](../../sdd/spec/operators.md#req-operator-2
 
 #### Remove or restore a Catalog listing
 
-`GET /api/operator-management/operators` defaults to listed entries for administrators. Use `?removed=1` for the separate administrator-only inventory. Each administrator row has a `listing` snapshot: `{action, revision, controlsRevision, count, fingerprint}`. `action` is `remove` or `restore`. `count` is the number of published versions and may be zero. Removed Operator and approved submission details include `catalogRemoved: true`.
+`GET /api/operator-management/operators` defaults to listed entries for administrators ([REQ-OPERATOR-253](../../sdd/spec/operators.md#req-operator-253-recoverable-catalog-removal)). Use `?removed=1` for the separate administrator-only inventory. Each administrator row has a `listing` snapshot: `{action, revision, controlsRevision, count, fingerprint}`. `action` is `remove` or `restore`. `count` is the number of published versions and may be zero. Removed Operator and approved submission details include `catalogRemoved: true`.
 
 Send that snapshot to `POST /api/operator-management/operators/:operatorId/listing` with CSRF protection. Codeflare rechecks the administrator, revisions, enabled state, versions and audiences before changing the listing. Removal withdraws all published versions atomically. Restoration never republishes. Neither changes shared execution privileges, configurations or history. Success returns `{removed, withdrawn}`. On 409, refresh and confirm the new snapshot. [Administrator instructions](operators.md#remove-an-operator-from-the-catalog). <!-- @impl: src/operators/registry.ts::setCatalogListing -->
 
@@ -1567,10 +1567,10 @@ Both methods ([REQ-TERM-058](../../sdd/spec/terminal.md#req-term-058-account-tou
 Send PATCH as JSON with `X-Requested-With: XMLHttpRequest`. Choose exactly one command:
 
 - `{"automatic":false}` disables automatic starts without clearing steps. Send `true` to enable them.
-- `{"tour":"dashboard","step":"create"}` updates just that tour. Valid IDs are `dashboard`, `vibe`, `code`, `tasks`, `storage`, `github`, `switcher`, `vscode`, `settings` and the [enumerated Operator tour IDs](../../src/lib/guided-tours.ts), such as `operator-runs` and `operator-review`. Use one slot per view, never per record. Steps match `^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$` and have at most 48 characters. The API checks syntax, not membership in the current UI catalogue.
+- `{"tour":"dashboard","step":"create"}` updates just that tour. Valid IDs are `dashboard`, `vibe`, `code`, `tasks`, `storage`, `github`, `switcher`, `vscode`, `settings` and the [enumerated Operator tour IDs](../../src/lib/guided-tours.ts), such as `operator-runs` and `operator-review`. Use one slot per view, never per record.
 - `{"reset":true}` removes all tour entries and the automatic preference, restoring the defaults. Guided Setup, dashboard tips and other preferences stay unchanged.
 
-Invalid IDs, malformed steps, extra fields (including an owner) and mixed commands return 400 without changes. [D1 migration 0017](../../migrations/usage/0017_guided_tours.sql) gives the switch and each tour separate rows per account. Account deletion removes that owner’s rows. See [Guided Tours](terminal-and-ide.md#guided-tours) for replay and authoring.
+Steps match `^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$` and have at most 48 characters. The API checks syntax, not membership in the current UI catalogue. Invalid IDs, malformed steps, extra fields (including an owner) and mixed commands return 400 without changes. [D1 migration 0017](../../migrations/usage/0017_guided_tours.sql) gives the switch and each tour separate rows per account. Account deletion removes that owner’s rows. See [Guided Tours](terminal-and-ide.md#guided-tours) for replay and authoring.
 
 ## Public (Onboarding)
 

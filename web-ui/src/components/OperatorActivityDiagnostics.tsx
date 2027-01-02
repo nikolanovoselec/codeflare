@@ -67,6 +67,14 @@ const Retention: Component<{ summary: DiagnosticSummary | DiagnosticHistory | Di
   </details>
 </div>;
 
+function conflictCause(d: DiagnosticSummary['diagnosis']) {
+  const first = d.firstFailure;
+  if (first?.id && first.id === d.failedId && (first.boundary === 'model' || first.boundary === 'inference-response')) {
+    return 'The platform refused an inference request with HTTP 409 (operation-conflict). No additional vendor send was authorized for that refusal; the exact conflict condition is not retained.';
+  }
+  return 'A local operation conflict blocked this request (HTTP 409). Compare the original operation with the requested inputs.';
+}
+
 function responseCause(d: DiagnosticSummary['diagnosis']) {
   if (d.childFailure) return childFailureText(d.childFailure);
   if (d.code === 'tool-failed' && d.transportStatus === 422 && !d.transportReason && !d.publicCode
@@ -329,7 +337,7 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
               {effect.correlation.logicalOrdinal == null ? '' : ` · operation ${effect.correlation.logicalOrdinal}`} · {effect.id}</p>}</For>
           </Show>
           <Show when={value().diagnosis.sdkService} fallback={<Show when={value().diagnosis.code !== 'none' && !(value().diagnosis.code === 'tool-failed' && value().diagnosis.firstFailure?.cause)}><p>{value().diagnosis.continuedId || value().diagnosis.state === 'recovered-failure' ? 'Earlier attempt: ' : ''}{value().diagnosis.transportStatus === 409 && value().diagnosis.transportReason === 'operation-conflict'
-            ? 'The platform refused an inference request with HTTP 409 (operation-conflict). No additional vendor send was authorized for that refusal; the exact conflict condition is not retained.'
+            ? conflictCause(value().diagnosis)
             : value().diagnosis.code === 'tool-failed' && value().diagnosis.publicCode === 'citation-provenance' ? 'A citation did not match retained source evidence.'
               : responseCause(value().diagnosis) ?? reasons[value().diagnosis.code]}</p></Show>}>
             {cause => <p>{value().diagnosis.continuedId || value().diagnosis.state === 'recovered-failure' ? 'Earlier attempt: ' : ''}{sdkServiceCause(cause())}</p>}

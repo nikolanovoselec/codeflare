@@ -1007,11 +1007,39 @@ describe('REQ-OPERATOR-081: AC6 retained Dispatcher diagnostics in Activity deta
     expect(state.mutations).toEqual([]);
   });
 
+  it('explains a protected tool read conflict without implying an inference request', async () => {
+    const { state } = ownedDiagnosticFixture();
+    state.summary.diagnosis = { state: 'observed-failure', code: 'tool-failed', lastConfirmedId: 'e-1',
+      failedId: 'e-2', nextCheck: 'inspect-failure', transportStatus: 409,
+      transportReason: 'operation-conflict', transportDisposition: 'operation-local' };
+    render(() => <OperatorManagement />);
+    await selectDiagnosticActivity();
+    const panel = await openDiagnostics(false);
+    expect(panel.getByText(/local operation conflict.*HTTP 409/i)).toBeVisible();
+    expect(panel.getByText(/Inspect the original operation and request comparison before retrying/)).toBeVisible();
+    expect(panel.queryByText(/inference request|vendor send|provider failed/i)).not.toBeInTheDocument();
+    expect(state.mutations).toEqual([]);
+  });
+
+  it('does not attribute a later operation conflict to an earlier model attempt', async () => {
+    const { state } = ownedDiagnosticFixture();
+    state.summary.diagnosis = { state: 'observed-failure', code: 'admission-denied', lastConfirmedId: null,
+      failedId: 'e-2', nextCheck: 'inspect-failure', transportStatus: 409,
+      transportReason: 'operation-conflict', transportDisposition: 'operation-local',
+      firstFailure: { id: 'e-1', generation: 3, boundary: 'model', code: 'admission-denied', correlation: {} } };
+    render(() => <OperatorManagement />);
+    await selectDiagnosticActivity();
+    const panel = await openDiagnostics(false);
+    expect(panel.getByText(/local operation conflict.*HTTP 409/i)).toBeVisible();
+    expect(panel.queryByText(/inference request|vendor send/i)).not.toBeInTheDocument();
+  });
+
   it('Task127: a private inference conflict shows HTTP409 and safe recovery without claiming a vendor failure', async () => {
     const { state } = ownedDiagnosticFixture();
     state.summary.diagnosis = { state: 'observed-failure', code: 'admission-denied', lastConfirmedId: 'e-1',
       failedId: 'e-2', nextCheck: 'inspect-failure', transportStatus: 409,
-      transportReason: 'operation-conflict', transportDisposition: 'operation-local' };
+      transportReason: 'operation-conflict', transportDisposition: 'operation-local',
+      firstFailure: { id: 'e-2', generation: 3, boundary: 'model', code: 'admission-denied', correlation: {} } };
     render(() => <OperatorManagement />);
     await selectDiagnosticActivity();
     const panel = await openDiagnostics(false);

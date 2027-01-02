@@ -1,7 +1,6 @@
-import type { operatorTourIds } from '../../../../src/lib/guided-tours';
-import type { Capabilities, Step, Tour } from './catalogue';
+import type { Capabilities, Step, Tour, TourId } from './catalogue';
 
-export type OperatorTourId = typeof operatorTourIds[number];
+export type OperatorTourId = Extract<TourId, `operator-${string}`>;
 const use = (caps: Capabilities) => caps.operators === true;
 const manage = (caps: Capabilities) => !!caps.operatorManagement;
 const admin = (caps: Capabilities) => caps.operatorManagement === 'admin';
@@ -292,7 +291,7 @@ export const operatorTours: Record<OperatorTourId, Tour> = {
       'Copy the full activity ID to correlate the run with authorized support records. Avoid sharing the rest of the result unnecessarily.'),
     step('diagnostics', '.operator-activity-detail > button[aria-expanded], .operator-diagnostics > .operator-actions button', 'Open diagnostics',
       'Review the last verified event, first failure and evidence gaps. Select Tour inside diagnostics to follow the retained records.'),
-    step('session', '.operator-owned-detail a', 'Inspect the owned session',
+    step('session', '[data-tour="operator-owned-session"]', 'Inspect the owned session',
       'Open the linked session for context. Check whether work is still in progress before starting another run.'),
     step('back', '[aria-label="Back to activities"], .operator-owned-detail > button', 'Return to your runs',
       'Return to the list to inspect another run. Refresh before acting on an older observation.'),

@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2027-01-02
 
+- [REQ-OPERATOR-059](operators.md#req-operator-059-new-activity-observation), [082](operators.md#req-operator-082-diagnostic-fence-noninterference), [REQ-TERM-065](terminal.md#req-term-065-operator-guidance): re-notify on new problems beyond visible history, distinguish local conflicts from inference refusals, and target only owned sessions in tours.
+
 - [REQ-OPERATOR-237](operators.md#req-operator-237-administrator-submission-review), [255](operators.md#req-operator-255-responsive-submission-review), [042](operators.md#req-operator-042-activity-overview-sizing-follows-working-state), [245](operators.md#req-operator-245-browser-approval-of-operator-proposals): separate review layout and focus, Configure placement and destructive confirmation styling from authorization checks. Keep manual viewport acceptance for the dropdown.
 
 - [REQ-TERM-065](terminal.md#req-term-065-operator-guidance), [058](terminal.md#req-term-058-account-tour-progress): guide each available Operator view using its live controls and separate account progress. Editors and confirmations require explicit tour entry.

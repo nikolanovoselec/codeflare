@@ -179,7 +179,7 @@ The compiler emits `operator-manifest.json`, `operator-bundle.json` and `operato
 <a id="historical-gate-1-distribution-and-installed-release-management"></a>
 ## Operator guided tours
 
-Choose **Tour** beside **Operators** to walk through the current view from the beginning. Open an editor, version, result or confirmation yourself, then choose **Tour** again for that decision. The guide skips hidden and unavailable controls. You only see actions your account can use.
+Choose **Tour** beside **Operators** to walk through the current view from the beginning ([REQ-TERM-065](../../sdd/spec/terminal.md#req-term-065-operator-guidance)). Open an editor, version, result or confirmation yourself, then choose **Tour** again for that decision. The guide skips hidden and unavailable controls. You only see actions your account can use.
 
 **Next** and **Back** explain controls without activating them. Selecting the highlighted control performs its normal action. Use **Move tour** if the card covers what you need. **Close tour** or Escape dismisses the guide. Typing pauses guidance without discarding your draft. **Finish** records completion for this view.
 
@@ -215,7 +215,7 @@ A personal checkpoint belongs to its installation across runs. When an applicati
 
 The square number on **Operators** counts unread run notifications, available updates and requested changes. Each run counts once even if it is both new and running. **Catalog** and **My Operators** show the same available updates; the total counts each update just once. **My Operators** also includes changes requested on your submissions. An interrupted PR review awaiting a run summary counts once for its owner ([REQ-OPERATOR-059 AC5](../../sdd/spec/operators.md#req-operator-059-new-activity-observation)). Opening **Runs** acknowledges new arrivals, not ongoing work or failures.
 
-To clear the remaining run badge, choose **Mark all as read** beside **Recent runs** or in **Administration → Operators → My activity**. This applies across all pages, even with a filter. It doesn’t stop runs, delete history or clear updates and submissions. A new run or a later failure can bring the badge back. If the count changed while you were reading, check it and try again.
+To clear the remaining run badge, choose **Mark all as read** beside **Recent runs** or in **Administration → Operators → My activity**. This applies across all pages, even with a filter. It doesn’t stop runs, delete history or clear updates and submissions. A new run, a newly blocked run or a later failure can bring the badge back, even after the run leaves the list. If the count changed while you were reading, check it and try again.
 
 Administrators also see **Submissions awaiting review**. It includes first releases, updates and flagged submissions, once per pending decision. Use the shortcut to open **Administration → Operators → Submissions**. Counts refresh while the page is visible, without replacing an open form, run or diagnostic view.
 
@@ -297,7 +297,7 @@ Compare new access, destinations, setup and source indicators with the Operator�
 
 ### Remove an Operator from the Catalog
 
-In **Administration → Operators → Catalog**, choose **Remove from Catalog** on any Operator card, including unpublished approvals and disabled registrations. Check the name, published version count and shared automation warning before confirming. If anything changed, refresh and check again.
+In **Administration → Operators → Catalog**, choose **Remove from Catalog** on any Operator card, including unpublished approvals and disabled registrations ([REQ-OPERATOR-253](../../sdd/spec/operators.md#req-operator-253-recoverable-catalog-removal)). Check the name, published version count and shared automation warning before confirming. If anything changed, refresh and check again.
 
 [Removal](api-reference.md#remove-or-restore-a-catalog-listing) hides the listing and withdraws every published version. Users cannot activate those versions or start new runs of those Catalog copies. Approvals, private copies, settings and history stay intact. **Enabled shared automation can still run.** Choose **Manage** to change its configurations separately.
 

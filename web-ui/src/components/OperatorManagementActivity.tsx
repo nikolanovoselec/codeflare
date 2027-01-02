@@ -184,7 +184,7 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
             fallback={<OperatorActivityResult result={run.result} />}>{outcome => <p>{outcome()}</p>}</Show>
           <RunData label="Result data" value={run.result} />
         </Show>
-        <Show when={run.sessionId}><a href={`/app?session=${encodeURIComponent(run.sessionId!)}`}>Open owned session</a></Show>
+        <Show when={run.sessionId}><a data-tour="operator-owned-session" href={`/app?session=${encodeURIComponent(run.sessionId!)}`}>Open owned session</a></Show>
       </div>
       <OperatorActivityDiagnostics activityId={run.activityId} run={run} />
     </section>}</Show>

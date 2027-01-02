@@ -1,5 +1,5 @@
 // Shared wire constraints. Step names belong to the UI and can evolve independently.
-export const operatorTourIds = [
+const operatorTourIds = [
   'operator-runs', 'operator-catalog', 'operator-installed', 'operator-release', 'operator-updates',
   'operator-import', 'operator-create', 'operator-configure', 'operator-schedule', 'operator-submit',
   'operator-run', 'operator-remove', 'operator-result', 'operator-diagnostics', 'operator-recovery',
